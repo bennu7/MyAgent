@@ -1,0 +1,40 @@
+# Dependencies
+node_modules
+node_modules.bun
+
+# Build output
+dist
+out
+release
+
+# IDEs/Editors
+.vscode/
+.idea/
+.DS_Store
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?
+
+# Logs
+*.log*
+npm-debug.log*
+yarn-debug.log*
+pnpm-debug.log*
+
+# Caches
+.eslintcache
+.cache
+.vite
+*.tsbuildinfo
+
+# Environment variables
+.env
+.env.*
+!.env.example
+env.txt
+
+# Project specific ignores
+PRD.md
+ISSUES.md

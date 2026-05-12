@@ -1,0 +1,136 @@
+import Database from 'better-sqlite3'
+import { join } from 'path'
+import { mkdirSync, existsSync } from 'fs'
+import * as os from 'os'
+
+const DB_DIR = join(os.homedir(), '.myagent')
+const DB_PATH = join(DB_DIR, 'data.db')
+
+if (!existsSync(DB_DIR)) {
+  mkdirSync(DB_DIR, { recursive: true })
+}
+
+const db: Database.Database = new Database(DB_PATH)
+db.pragma('journal_mode = WAL')
+
+export function initDb(): void {
+  // Create migrations table
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS _migrations (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      name TEXT NOT NULL UNIQUE,
+      executed_at DATETIME DEFAULT CURRENT_TIMESTAMP
+    )
+  `)
+
+  const migrations = [
+    {
+      name: '001_initial_schema',
+      sql: `
+        CREATE TABLE IF NOT EXISTS projects (
+          id TEXT PRIMARY KEY,
+          name TEXT NOT NULL,
+          path TEXT NOT NULL,
+          created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+          updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+        );
+
+        CREATE TABLE IF NOT EXISTS agents (
+          id TEXT PRIMARY KEY,
+          name TEXT NOT NULL,
+          model TEXT NOT NULL,
+          role TEXT NOT NULL,
+          system_prompt TEXT,
+          tools TEXT, -- JSON
+          permissions TEXT, -- JSON
+          safety_mode TEXT,
+          config TEXT -- JSON
+        );
+
+        CREATE TABLE IF NOT EXISTS terminal_sessions (
+          id TEXT PRIMARY KEY,
+          project_id TEXT,
+          shell TEXT,
+          cwd TEXT,
+          status TEXT, -- active, detached, ended
+          started_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+          ended_at DATETIME,
+          FOREIGN KEY(project_id) REFERENCES projects(id)
+        );
+
+        CREATE TABLE IF NOT EXISTS artifacts (
+          id TEXT PRIMARY KEY,
+          project_id TEXT,
+          type TEXT, -- markdown, mermaid, patch, plan
+          title TEXT,
+          path TEXT,
+          created_by_agent TEXT,
+          created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+          FOREIGN KEY(project_id) REFERENCES projects(id)
+        );
+
+        CREATE TABLE IF NOT EXISTS conversations (
+          id TEXT PRIMARY KEY,
+          project_id TEXT,
+          agent_id TEXT,
+          role TEXT, -- user, assistant, tool
+          content TEXT,
+          tool_calls TEXT, -- JSON
+          created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+          FOREIGN KEY(project_id) REFERENCES projects(id),
+          FOREIGN KEY(agent_id) REFERENCES agents(id)
+        );
+
+        CREATE TABLE IF NOT EXISTS plugins (
+          id TEXT PRIMARY KEY,
+          name TEXT NOT NULL,
+          type TEXT, -- mcp
+          transport TEXT, -- stdio, sse, ws
+          config TEXT, -- JSON
+          enabled INTEGER DEFAULT 1
+        );
+
+        CREATE TABLE IF NOT EXISTS workspace_memory (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          project_id TEXT,
+          key TEXT NOT NULL,
+          value TEXT,
+          updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+          FOREIGN KEY(project_id) REFERENCES projects(id)
+        );
+      `
+    },
+    {
+      name: '002_seed_default_agents',
+      sql: `
+        INSERT OR IGNORE INTO agents (id, name, model, role, system_prompt, tools, permissions, safety_mode)
+        VALUES
+          ('planner-agent', 'Planner', 'gemini-3.1-pro', 'planner',
+           'You are a senior software architect. Plan tasks, create architecture docs, and generate diagrams.',
+           '["readFile","writeFile","readMemory","writeMemory","createDiagram","searchCode"]',
+           '{"terminal":false,"write":true,"delete":false}', 'approval'),
+          ('executor-agent', 'Executor', 'gemini-3-flash', 'executor',
+           'You are a fast code executor. Write code, run commands, and generate files efficiently.',
+           '["readFile","writeFile","executeCommand","searchCode","listFiles"]',
+           '{"terminal":true,"write":true,"delete":false}', 'approval'),
+          ('reviewer-agent', 'Reviewer', 'gemini-3.1-pro', 'reviewer',
+           'You are a code reviewer. Audit code quality, find bugs, and suggest improvements.',
+           '["readFile","searchCode","readMemory"]',
+           '{"terminal":false,"write":false,"delete":false}', 'safe');
+      `
+    }
+  ]
+
+  for (const m of migrations) {
+    const executed = db.prepare('SELECT id FROM _migrations WHERE name = ?').get(m.name)
+    if (!executed) {
+      console.log(`Running migration: ${m.name}`)
+      db.transaction(() => {
+        db.exec(m.sql)
+        db.prepare('INSERT INTO _migrations (name) VALUES (?)').run(m.name)
+      })()
+    }
+  }
+}
+
+export default db
