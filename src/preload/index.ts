@@ -10,7 +10,8 @@ const api = {
     list: () => ipcRenderer.invoke('terminal:list')
   },
   agent: {
-    execute: (agentId, prompt) => ipcRenderer.invoke('agent:execute', { agentId, prompt }),
+    execute: (agentId, prompt, model) =>
+      ipcRenderer.invoke('agent:execute', { agentId, prompt, model }),
     onStream: (cb) => ipcRenderer.on('agent:stream', (_, data) => cb(data)),
     stop: (agentId) => ipcRenderer.invoke('agent:stop', agentId)
   },
@@ -20,6 +21,9 @@ const api = {
   settings: {
     getApiKey: () => ipcRenderer.invoke('settings:get-api-key'),
     setApiKey: (key) => ipcRenderer.invoke('settings:set-api-key', key)
+  },
+  models: {
+    list: () => ipcRenderer.invoke('models:list')
   }
 }
 

@@ -1,3 +1,11 @@
+export interface GeminiModel {
+  name: string
+  displayName: string
+  description: string
+  supportedMethods: string[]
+  type: 'text' | 'vision' | 'unknown'
+}
+
 export interface IpcApi {
   terminal: {
     spawn: (opts: unknown) => Promise<string>
@@ -7,7 +15,7 @@ export interface IpcApi {
     list: () => Promise<unknown[]>
   }
   agent: {
-    execute: (agentId: string, prompt: string) => Promise<unknown>
+    execute: (agentId: string, prompt: string, model?: string) => Promise<unknown>
     onStream: (callback: (data: unknown) => void) => void
     stop: (agentId: string) => Promise<void>
   }
@@ -17,6 +25,9 @@ export interface IpcApi {
   settings: {
     getApiKey: () => Promise<string | null>
     setApiKey: (key: string) => Promise<void>
+  }
+  models: {
+    list: () => Promise<{ success: boolean; models: GeminiModel[] }>
   }
 }
 

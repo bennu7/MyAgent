@@ -40,8 +40,41 @@ export function useSettings(): {
   theme: 'dark' | 'light'
   setApiKey: (key: string) => Promise<void>
   setTheme: (theme: 'dark' | 'light') => void
+  selectedModel: string
+  availableModels: Array<{
+    name: string
+    displayName: string
+    description: string
+    supportedMethods: string[]
+    type: 'text' | 'vision' | 'unknown'
+  }>
+  modelsError: string | null
+  setSelectedModel: (model: string) => void
+  setAvailableModels: (
+    models: Array<{
+      name: string
+      displayName: string
+      description: string
+      supportedMethods: string[]
+      type: 'text' | 'vision' | 'unknown'
+    }>
+  ) => void
+  setModelsError: (error: string | null) => void
 } {
-  const { apiKey, theme, loadSettings, setApiKey, setTheme, isLoaded } = useSettingsStore()
+  const {
+    apiKey,
+    theme,
+    loadSettings,
+    setApiKey,
+    setTheme,
+    selectedModel,
+    availableModels,
+    modelsError,
+    setSelectedModel,
+    setAvailableModels,
+    setModelsError,
+    isLoaded
+  } = useSettingsStore()
 
   useEffect(() => {
     if (!isLoaded) {
@@ -49,5 +82,16 @@ export function useSettings(): {
     }
   }, [isLoaded, loadSettings])
 
-  return { apiKey, theme, setApiKey, setTheme }
+  return {
+    apiKey,
+    theme,
+    setApiKey,
+    setTheme,
+    selectedModel,
+    availableModels,
+    modelsError,
+    setSelectedModel,
+    setAvailableModels,
+    setModelsError
+  }
 }
