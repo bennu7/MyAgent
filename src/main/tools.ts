@@ -53,6 +53,61 @@ export const FILESYSTEM_TOOL_DECLARATIONS: FunctionDeclaration[] = [
       },
       required: ['pattern']
     }
+  },
+  {
+    name: 'gitStatus',
+    description:
+      'Lihat status repository git. Menampilkan file yang berubah, staged, dan untracked.',
+    parameters: {
+      type: Type.OBJECT,
+      properties: {}
+    }
+  },
+  {
+    name: 'gitLog',
+    description:
+      'Lihat commit history dari repository. Menampilkan commit terbaru dengan pesan dan author.',
+    parameters: {
+      type: Type.OBJECT,
+      properties: {
+        limit: {
+          type: Type.NUMBER,
+          description: 'Jumlah commit yang ditampilkan. Default: 10'
+        }
+      }
+    }
+  },
+  {
+    name: 'gitDiff',
+    description:
+      'Lihat perubahan yang belum di-commit. Menampilkan diff dari working directory.',
+    parameters: {
+      type: Type.OBJECT,
+      properties: {
+        file: {
+          type: Type.STRING,
+          description: 'Opsional: lihat diff untuk file tertentu saja.'
+        }
+      }
+    }
+  },
+  {
+    name: 'gitBranch',
+    description:
+      'Lihat daftar branch dan branch yang sedang aktif di repository.',
+    parameters: {
+      type: Type.OBJECT,
+      properties: {}
+    }
+  },
+  {
+    name: 'gitRemote',
+    description:
+      'Lihat informasi remote repository (origin, upstream, dll).',
+    parameters: {
+      type: Type.OBJECT,
+      properties: {}
+    }
   }
 ]
 
@@ -165,6 +220,81 @@ export function executeFilesystemTool(
 
         const files = output ? output.split('\n').filter(Boolean) : []
         return { files, pattern, count: files.length }
+      }
+
+      case 'gitStatus': {
+        try {
+          const output = execSync('git status --porcelain', {
+            cwd: projectRoot,
+            encoding: 'utf-8',
+            maxBuffer: 1024 * 1024
+          })
+          const lines = output.trim().split('\n').filter(Boolean)
+          return { status: lines, count: lines.length }
+        } catch (err) {
+          return { error: 'Git repository tidak ditemukan atau git tidak terinstall' }
+        }
+      }
+
+      case 'gitLog': {
+        try {
+          const limit = Number(args.limit ?? 10)
+          const output = execSync(
+            `git log --oneline -${limit} --format="%h | %an | %ar | %s"`,
+            {
+              cwd: projectRoot,
+              encoding: 'utf-8',
+              maxBuffer: 1024 * 1024
+            }
+          )
+          const commits = output.trim().split('\n').filter(Boolean)
+          return { commits, count: commits.length }
+        } catch (err) {
+          return { error: 'Git repository tidak ditemukan atau git tidak terinstall' }
+        }
+      }
+
+      case 'gitDiff': {
+        try {
+          const file = args.file ? String(args.file) : undefined
+          const cmd = file ? `git diff -- "${file}"` : 'git diff'
+          const output = execSync(cmd, {
+            cwd: projectRoot,
+            encoding: 'utf-8',
+            maxBuffer: 5 * 1024 * 1024
+          })
+          return { diff: output || 'Tidak ada perubahan' }
+        } catch (err) {
+          return { error: 'Git repository tidak ditemukan atau git tidak terinstall' }
+        }
+      }
+
+      case 'gitBranch': {
+        try {
+          const output = execSync('git branch -a', {
+            cwd: projectRoot,
+            encoding: 'utf-8',
+            maxBuffer: 1024 * 1024
+          })
+          const branches = output.trim().split('\n').filter(Boolean)
+          return { branches, count: branches.length }
+        } catch (err) {
+          return { error: 'Git repository tidak ditemukan atau git tidak terinstall' }
+        }
+      }
+
+      case 'gitRemote': {
+        try {
+          const output = execSync('git remote -v', {
+            cwd: projectRoot,
+            encoding: 'utf-8',
+            maxBuffer: 1024 * 1024
+          })
+          const remotes = output.trim().split('\n').filter(Boolean)
+          return { remotes, count: remotes.length }
+        } catch (err) {
+          return { error: 'Git repository tidak ditemukan atau git tidak terinstall' }
+        }
       }
 
       default:
