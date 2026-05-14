@@ -218,7 +218,7 @@ ipcMain.handle('settings:get-api-key', async () => getApiKey())
 
         // ── 4. Agentic loop dengan streaming ────────────────────────
         const contents: Content[] = [{ role: 'user', parts: [{ text: prompt }] }]
-        const MAX_STEPS = 10
+        const MAX_STEPS = 20
         let steps = 0
         let fullResponse = ''
         const toolCallsToSave: Array<{
@@ -245,6 +245,11 @@ ipcMain.handle('settings:get-api-key', async () => getApiKey())
         while (steps < MAX_STEPS) {
           const functionCalls = response.functionCalls
           if (!functionCalls || functionCalls.length === 0) break
+          
+          if (steps >= MAX_STEPS - 1) {
+            console.warn(`Agent reached maximum steps (${MAX_STEPS}), stopping execution`)
+            break
+          }
 
           // Tambahkan respons model (termasuk function call) ke history
           const modelContent = response.candidates?.[0]?.content
@@ -329,11 +334,17 @@ ipcMain.handle('settings:get-api-key', async () => getApiKey())
         }
         
         // Fallback ke response.text jika tidak ada parts
-        if (!responseText && response.text) {
-          responseText = response.text
+        if (!responseText) {
+          try {
+            responseText = response.text || ''
+          } catch (e) {
+            // response.text might throw if there are non-text parts
+            console.warn('Could not extract text from response:', e)
+            responseText = ''
+          }
         }
         
-        fullResponse = responseText || 'No response'
+        fullResponse = responseText || 'Agent completed execution'
 
         // ── 6. Kirim response via streaming (chunk by sentence) ──────
         // Split response by sentences untuk streaming effect
@@ -353,15 +364,16 @@ ipcMain.handle('settings:get-api-key', async () => getApiKey())
           ).run(messageId, projectId, agentId, 'user', prompt)
         }
 
+        let assistantId = ''
         if (projectId) {
-          const assistantId = randomUUID()
+          assistantId = randomUUID()
           db.prepare(
             'INSERT INTO conversations (id, project_id, agent_id, role, content, created_at) VALUES (?, ?, ?, ?, ?, CURRENT_TIMESTAMP)'
           ).run(assistantId, projectId, agentId, 'assistant', fullResponse)
         }
 
         // ── 8. Simpan tool calls ke database (setelah conversations) ─
-        if (projectId && toolCallsToSave.length > 0) {
+        if (projectId && assistantId && toolCallsToSave.length > 0) {
           const insertToolCall = db.prepare(`
             INSERT INTO tool_calls (id, conversation_id, project_id, agent_id, step, tool_name, tool_args, tool_result, status)
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -369,7 +381,7 @@ ipcMain.handle('settings:get-api-key', async () => getApiKey())
           for (const tc of toolCallsToSave) {
             insertToolCall.run(
               tc.id,
-              tc.conversationId,
+              assistantId,
               tc.projectId,
               tc.agentId,
               tc.step,

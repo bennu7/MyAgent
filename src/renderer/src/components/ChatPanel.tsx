@@ -465,6 +465,12 @@ export default function ChatPanel({ onOpenSettings }: Props): React.JSX.Element 
             ) : (
               // User/Assistant message
               <div className="flex flex-col gap-2 max-w-[80%]">
+                {/* Tool Calls Accordion - render first */}
+                {msg.role === 'assistant' && toolCallsMap[msg.id] && toolCallsMap[msg.id].length > 0 && (
+                  <ToolCallsAccordion toolCalls={toolCallsMap[msg.id]} />
+                )}
+
+                {/* Message content - render after tool calls */}
                 <div
                   className={`px-4 py-3 rounded-2xl text-sm leading-relaxed ${
                     msg.role === 'user'
@@ -482,11 +488,6 @@ export default function ChatPanel({ onOpenSettings }: Props): React.JSX.Element 
                     {msg.timestamp.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })}
                   </p>
                 </div>
-
-                {/* Tool Calls Accordion */}
-                {msg.role === 'assistant' && toolCallsMap[msg.id] && toolCallsMap[msg.id].length > 0 && (
-                  <ToolCallsAccordion toolCalls={toolCallsMap[msg.id]} />
-                )}
               </div>
             )}
           </div>
