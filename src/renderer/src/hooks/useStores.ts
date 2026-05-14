@@ -60,6 +60,7 @@ export function useSettings(): {
     }>
   ) => void
   setModelsError: (error: string | null) => void
+  loadModels: () => Promise<void>
 } {
   const {
     apiKey,
@@ -73,6 +74,7 @@ export function useSettings(): {
     setSelectedModel,
     setAvailableModels,
     setModelsError,
+    loadModels,
     isLoaded
   } = useSettingsStore()
 
@@ -92,6 +94,7 @@ export function useSettings(): {
     modelsError,
     setSelectedModel,
     setAvailableModels,
-    setModelsError
+    setModelsError,
+    loadModels
   }
 }

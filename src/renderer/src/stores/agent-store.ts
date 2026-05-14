@@ -3,9 +3,14 @@ import { create } from 'zustand'
 export interface Agent {
   id: string
   name: string
-  model: string
   role: string
 }
+
+export const AGENT_MANIFEST: Agent[] = [
+  { id: 'planner-agent', name: 'Planner', role: 'planner' },
+  { id: 'executor-agent', name: 'Executor', role: 'executor' },
+  { id: 'reviewer-agent', name: 'Reviewer', role: 'reviewer' }
+]
 
 interface AgentState {
   agents: Agent[]
@@ -16,12 +21,11 @@ interface AgentState {
 }
 
 export const useAgentStore = create<AgentState>((set) => ({
-  agents: [],
-  activeAgent: null,
+  agents: AGENT_MANIFEST,
+  activeAgent: AGENT_MANIFEST[1],
   isLoaded: false,
   loadAgents: async () => {
-    const agents = await window.api.db.query<Agent>('SELECT * FROM agents')
-    set({ agents, isLoaded: true })
+    set({ isLoaded: true })
   },
   setActiveAgent: (agent) => set({ activeAgent: agent })
 }))

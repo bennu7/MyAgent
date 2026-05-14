@@ -1,5 +1,7 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { useAgents, useSettings } from '../hooks/useStores'
+import AgentDropdown from './dropdowns/AgentDropdown'
+import ModelDropdown from './dropdowns/ModelDropdown'
 
 interface Message {
   id: string
@@ -13,53 +15,33 @@ interface Props {
   onOpenSettings: () => void
 }
 
+// Derive subtitle string from agents and selected model
+function buildSubtitle(
+  agents: ReturnType<typeof useAgents>['agents'],
+  selectedModel: string
+): string {
+  const agentNames = agents.map((a) => a.name).join(' → ')
+  return `${agentNames} • ${selectedModel}`
+}
+
 export default function ChatPanel({ onOpenSettings }: Props): React.JSX.Element {
-  const { agents, activeAgent, setActiveAgent } = useAgents()
-  const {
-    apiKey,
-    selectedModel,
-    availableModels,
-    modelsError,
-    setSelectedModel,
-    setAvailableModels,
-    setModelsError
-  } = useSettings()
+  const { agents, activeAgent } = useAgents()
+  const { apiKey, selectedModel } = useSettings()
   const [messages, setMessages] = useState<Message[]>([])
   const [input, setInput] = useState('')
   const [isLoading, setIsLoading] = useState(false)
-  const [isModelsLoading, setIsModelsLoading] = useState(false)
+  // track which dropdown is open to auto-close the other
+  const [openDropdown, setOpenDropdown] = useState<'agent' | 'model' | null>(null)
+  const messagesEndRef = useRef<HTMLDivElement>(null)
 
-  const fetchModels = async () => {
-    if (!apiKey) return
-    setIsModelsLoading(true)
-    setModelsError(null)
-    try {
-      const result = (await window.api.models.list()) as {
-        success: boolean
-        models: Array<{
-          name: string
-          displayName: string
-          description: string
-          supportedMethods: string[]
-          type: 'text' | 'vision' | 'unknown'
-        }>
-      }
-      if (result.success && result.models) {
-        setAvailableModels(result.models)
-      }
-    } catch (err) {
-      const errorMessage = err instanceof Error ? err.message : 'Failed to load models'
-      setModelsError(errorMessage)
-    } finally {
-      setIsModelsLoading(false)
-    }
-  }
+  // Approximate token count (4 chars ≈ 1 token)
+  const tokenCount = Math.round(input.length / 4)
+
+  const sessionName = 'MyAgent Session'
 
   useEffect(() => {
-    if (apiKey) {
-      fetchModels()
-    }
-  }, [apiKey])
+    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' })
+  }, [messages, isLoading])
 
   const handleSend = async (): Promise<void> => {
     if (!input.trim() || isLoading) return
@@ -82,7 +64,6 @@ export default function ChatPanel({ onOpenSettings }: Props): React.JSX.Element 
     try {
       const agentId = activeAgent?.id || 'executor-agent'
       const result = await window.api.agent.execute(agentId, userMsg.content, selectedModel)
-      console.log('result ==>> ', result)
       const assistantMsg: Message = {
         id: crypto.randomUUID(),
         role: 'assistant',
@@ -93,8 +74,6 @@ export default function ChatPanel({ onOpenSettings }: Props): React.JSX.Element 
         agentName: activeAgent?.name || 'Executor',
         timestamp: new Date()
       }
-      console.log('assistantMsg ==>> ', assistantMsg)
-
       setMessages((prev) => [...prev, assistantMsg])
     } catch (err) {
       const errorMsg: Message = {
@@ -110,59 +89,123 @@ export default function ChatPanel({ onOpenSettings }: Props): React.JSX.Element 
     }
   }
 
-  const handleModelChange = (e: React.ChangeEvent<HTMLSelectElement>) => {
-    setSelectedModel(e.target.value)
-  }
-
-  const getModelBadgeClass = (type: 'text' | 'vision' | 'unknown') => {
-    switch (type) {
-      case 'vision':
-        return 'bg-blue-500/20 text-blue-400 border-blue-500/30'
-      case 'text':
-        return 'bg-emerald-500/20 text-emerald-400 border-emerald-500/30'
-      default:
-        return 'bg-zinc-500/20 text-zinc-400 border-zinc-500/30'
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    if (e.key === 'Enter' && !e.shiftKey) {
+      e.preventDefault()
+      handleSend()
     }
   }
-
-  const getModelBadgeLabel = (type: 'text' | 'vision' | 'unknown') => {
-    switch (type) {
-      case 'vision':
-        return 'IMAGE'
-      case 'text':
-        return 'TEXT'
-      default:
-        return 'UNKNOWN'
-    }
-  }
-
-  const visionModels = availableModels.filter((m) => m.type === 'vision')
-  const textModels = availableModels.filter((m) => m.type === 'text')
 
   return (
     <div className="flex flex-col h-full">
-      {/* Agent selector tabs */}
-      <div className="flex items-center gap-1 px-4 py-2 border-b border-zinc-800 bg-zinc-900/40">
-        {agents.length > 0 ? (
-          agents.map((a) => (
-            <button
-              key={a.id}
-              onClick={() => setActiveAgent(a)}
-              className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-all ${
-                activeAgent?.id === a.id
-                  ? 'bg-emerald-500/15 text-emerald-400 ring-1 ring-emerald-500/30'
-                  : 'text-zinc-500 hover:text-zinc-300 hover:bg-zinc-800/50'
-              }`}
+      {/* ── TopBar ─────────────────────────────────────────────── */}
+      <div
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          padding: '8px 16px',
+          borderBottom: '1px solid #27272a',
+          background: 'rgba(24,24,27,0.4)',
+          flexShrink: 0
+        }}
+      >
+        {/* Left: session name + subtitle */}
+        <div>
+          <p style={{ fontSize: 13, fontWeight: 500, color: '#f4f4f5', lineHeight: 1.3 }}>
+            {sessionName}
+          </p>
+          <p style={{ fontSize: 11, color: '#71717a', lineHeight: 1.3, marginTop: 1 }}>
+            {buildSubtitle(agents, selectedModel)}
+          </p>
+        </div>
+
+        {/* Right: Download + Maximize icon buttons */}
+        <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+          {/* Download */}
+          <button
+            title="Download"
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              width: 28,
+              height: 28,
+              borderRadius: 6,
+              background: 'transparent',
+              border: '0.5px solid #2a2a2a',
+              color: '#71717a',
+              cursor: 'pointer'
+            }}
+            onMouseEnter={(e) => {
+              ;(e.currentTarget as HTMLButtonElement).style.color = '#a1a1aa'
+              ;(e.currentTarget as HTMLButtonElement).style.background = '#222'
+            }}
+            onMouseLeave={(e) => {
+              ;(e.currentTarget as HTMLButtonElement).style.color = '#71717a'
+              ;(e.currentTarget as HTMLButtonElement).style.background = 'transparent'
+            }}
+          >
+            <svg
+              width="13"
+              height="13"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth={2}
+              strokeLinecap="round"
+              strokeLinejoin="round"
             >
-              {a.name}
-            </button>
-          ))
-        ) : (
-          <span className="text-xs text-zinc-600 italic">No agents configured</span>
-        )}
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+              <polyline points="7 10 12 15 17 10" />
+              <line x1="12" y1="15" x2="12" y2="3" />
+            </svg>
+          </button>
+
+          {/* Maximize */}
+          <button
+            title="Maximize"
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              width: 28,
+              height: 28,
+              borderRadius: 6,
+              background: 'transparent',
+              border: '0.5px solid #2a2a2a',
+              color: '#71717a',
+              cursor: 'pointer'
+            }}
+            onMouseEnter={(e) => {
+              ;(e.currentTarget as HTMLButtonElement).style.color = '#a1a1aa'
+              ;(e.currentTarget as HTMLButtonElement).style.background = '#222'
+            }}
+            onMouseLeave={(e) => {
+              ;(e.currentTarget as HTMLButtonElement).style.color = '#71717a'
+              ;(e.currentTarget as HTMLButtonElement).style.background = 'transparent'
+            }}
+          >
+            <svg
+              width="13"
+              height="13"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth={2}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            >
+              <polyline points="15 3 21 3 21 9" />
+              <polyline points="9 21 3 21 3 15" />
+              <line x1="21" y1="3" x2="14" y2="10" />
+              <line x1="3" y1="21" x2="10" y2="14" />
+            </svg>
+          </button>
+        </div>
       </div>
 
-      {/* Messages area */}
+      {/* ── Messages area ──────────────────────────────────────── */}
       <div className="flex-1 overflow-y-auto p-4 space-y-4">
         {messages.length === 0 && (
           <div className="flex flex-col items-center justify-center h-full text-center">
@@ -227,105 +270,106 @@ export default function ChatPanel({ onOpenSettings }: Props): React.JSX.Element 
             </div>
           </div>
         )}
+        <div ref={messagesEndRef} />
       </div>
 
-      {/* Input area */}
-      <div className="p-4 border-t border-zinc-800 bg-zinc-900/40">
-        <div className="flex gap-2 items-center">
-          {/* Model selector */}
-          <div className="flex items-center gap-2">
-            <select
-              value={selectedModel}
-              onChange={handleModelChange}
-              disabled={isLoading || isModelsLoading || !!modelsError}
-              className="px-3 py-3 rounded-xl bg-zinc-950 border border-zinc-800 focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500/30 focus:outline-none transition-all text-sm text-zinc-100 disabled:opacity-50 disabled:cursor-not-allowed min-w-[180px] max-w-[240px]"
-            >
-              {availableModels.length === 0 && !isModelsLoading && !modelsError && (
-                <option value={selectedModel}>{selectedModel}</option>
-              )}
-              {textModels.length > 0 && (
-                <optgroup label="TEXT MODELS">
-                  {textModels.map((model) => (
-                    <option key={model.name} value={model.name}>
-                      {model.displayName}
-                    </option>
-                  ))}
-                </optgroup>
-              )}
-              {visionModels.length > 0 && (
-                <optgroup label="IMAGE MODELS">
-                  {visionModels.map((model) => (
-                    <option key={model.name} value={model.name}>
-                      {model.displayName}
-                    </option>
-                  ))}
-                </optgroup>
-              )}
-            </select>
-            {/* Refresh button */}
-            <button
-              onClick={fetchModels}
-              disabled={isLoading || isModelsLoading || !apiKey}
-              className="p-3 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-zinc-400 hover:text-zinc-300 transition-all disabled:opacity-50 disabled:cursor-not-allowed"
-              title="Refresh models"
-            >
-              <svg
-                className={`w-4 h-4 ${isModelsLoading ? 'animate-spin' : ''}`}
-                fill="none"
-                stroke="currentColor"
-                viewBox="0 0 24 24"
-              >
-                <path
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  strokeWidth={2}
-                  d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"
-                />
-              </svg>
-            </button>
-            {/* Model type badge */}
-            {availableModels.find((m) => m.name === selectedModel) && (
-              <span
-                className={`px-2 py-1 rounded-md text-[10px] font-bold border ${getModelBadgeClass(
-                  availableModels.find((m) => m.name === selectedModel)?.type || 'unknown'
-                )}`}
-              >
-                {getModelBadgeLabel(
-                  availableModels.find((m) => m.name === selectedModel)?.type || 'unknown'
-                )}
-              </span>
-            )}
-            {/* Error indicator */}
-            {modelsError && (
-              <span
-                className="px-2 py-1 rounded-md text-[10px] font-bold bg-red-500/20 text-red-400 border border-red-500/30"
-                title={modelsError}
-              >
-                ERROR
-              </span>
-            )}
-          </div>
-          {/* Input field */}
-          <input
-            type="text"
-            value={input}
-            onChange={(e) => setInput(e.target.value)}
-            onKeyDown={(e) => e.key === 'Enter' && !e.shiftKey && handleSend()}
-            placeholder={apiKey ? 'Ketik perintah...' : 'Konfigurasi API Key dulu...'}
-            disabled={isLoading}
-            className="flex-1 px-4 py-3 rounded-xl bg-zinc-950 border border-zinc-800 focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500/30 focus:outline-none transition-all text-sm text-zinc-100 placeholder-zinc-600 disabled:opacity-50"
-          />
+      {/* ── InputBar ───────────────────────────────────────────── */}
+      <div
+        style={{
+          padding: '12px 16px',
+          borderTop: '1px solid #27272a',
+          background: 'rgba(24,24,27,0.4)',
+          flexShrink: 0
+        }}
+      >
+        {/* Textarea */}
+        <textarea
+          value={input}
+          onChange={(e) => setInput(e.target.value)}
+          onKeyDown={handleKeyDown}
+          placeholder="Berikan perintah kepada agent..."
+          disabled={isLoading}
+          rows={3}
+          style={{
+            width: '100%',
+            background: '#111',
+            border: '0.5px solid #2a2a2a',
+            borderRadius: 8,
+            padding: '10px 12px',
+            color: '#f4f4f5',
+            fontSize: 13,
+            resize: 'none',
+            outline: 'none',
+            fontFamily: 'inherit',
+            lineHeight: 1.5,
+            boxSizing: 'border-box'
+          }}
+          onFocus={(e) => {
+            e.currentTarget.style.borderColor = '#3f3f46'
+          }}
+          onBlur={(e) => {
+            e.currentTarget.style.borderColor = '#2a2a2a'
+          }}
+        />
+
+        {/* Meta row: AgentDropdown + ModelDropdown + token counter */}
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: 6,
+            marginTop: 8,
+            position: 'relative'
+          }}
+        >
+          <AgentDropdown onOpen={() => setOpenDropdown('agent')} />
+          <ModelDropdown onOpen={() => setOpenDropdown('model')} />
+          <span
+            style={{
+              fontSize: 11,
+              color: '#52525b',
+              marginLeft: 'auto'
+            }}
+          >
+            {tokenCount > 0 ? `~${tokenCount} tokens` : ''}
+          </span>
+
           {/* Send button */}
           <button
             onClick={handleSend}
             disabled={isLoading || !input.trim()}
-            className="px-5 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-medium text-sm transition-all disabled:opacity-40 disabled:cursor-not-allowed shadow-md shadow-emerald-500/10"
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              width: 28,
+              height: 28,
+              borderRadius: 6,
+              background: input.trim() && !isLoading ? '#10b981' : '#1a1a1a',
+              border: '0.5px solid #2a2a2a',
+              color: input.trim() && !isLoading ? '#fff' : '#3f3f46',
+              cursor: input.trim() && !isLoading ? 'pointer' : 'not-allowed',
+              transition: 'background 0.15s, color 0.15s',
+              flexShrink: 0
+            }}
           >
-            Kirim
+            <svg
+              width="13"
+              height="13"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth={2.5}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            >
+              <line x1="22" y1="2" x2="11" y2="13" />
+              <polygon points="22 2 15 22 11 13 2 9 22 2" />
+            </svg>
           </button>
         </div>
-        {/* Error message */}
-        {modelsError && <p className="text-xs text-red-400 mt-2">{modelsError}</p>}
+        {/* suppress unused variable warning */}
+        {openDropdown === null && null}
       </div>
     </div>
   )

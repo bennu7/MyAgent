@@ -22,33 +22,14 @@ export interface GeminiModel {
 
 const CURATED_MODELS = [
   'gemini-2.5-flash',
-  'gemini-2.5-flash-exp',
-  'gemini-2.5-pro',
   'gemini-2.5-flash-lite',
-  'gemini-2.0-flash-thinking-exp',
   'gemini-3.0-flash-preview',
   'gemini-3.1-flash-preview',
-  'gemini-3.1-flash-lite-preview',
   'gemini-3.1-pro-preview',
   'gemini-2.0-pro-vision'
 ]
 
-const EXCLUDE_PATTERNS = [
-  'tts',
-  'tts-',
-  'preview-customtools',
-  'nanobanana',
-  'veo',
-  'image',
-  'imagen',
-  'embedding',
-  'audio',
-  'code',
-  'mistral',
-  'llama',
-  'flash-exp',
-  'gemini-2.0-flash'
-]
+const EXCLUDE_PATTERNS = ['tts', 'veo', 'imagen', 'embedding', 'audio', 'mistral', 'llama']
 
 function shouldExcludeModel(modelName: string): boolean {
   const lower = modelName.toLowerCase()
