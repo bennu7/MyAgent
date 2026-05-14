@@ -6,9 +6,7 @@ import tailwindcss from '@tailwindcss/vite'
 export default defineConfig({
   main: {
     build: {
-      externalizeDeps: {
-        exclude: ['@electron-toolkit/utils']
-      }
+      externalizeDeps: true
     }
   },
   preload: {},

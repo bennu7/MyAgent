@@ -7,8 +7,10 @@ export function useProjects(): {
   projects: Project[]
   activeProject: Project | null
   setActiveProject: (project: Project | null) => void
+  deleteProject: (id: string) => Promise<void>
 } {
-  const { projects, activeProject, loadProjects, setActiveProject, isLoaded } = useProjectStore()
+  const { projects, activeProject, loadProjects, setActiveProject, deleteProject, isLoaded } =
+    useProjectStore()
 
   useEffect(() => {
     if (!isLoaded) {
@@ -16,7 +18,7 @@ export function useProjects(): {
     }
   }, [isLoaded, loadProjects])
 
-  return { projects, activeProject, setActiveProject }
+  return { projects, activeProject, setActiveProject, deleteProject }
 }
 
 export function useAgents(): {

@@ -1,4 +1,7 @@
+import { useState } from 'react'
 import { useProjects, useAgents } from '../hooks/useStores'
+import ProjectCreateModal from './ProjectCreateModal'
+import DeleteProjectModal from './DeleteProjectModal'
 
 interface Props {
   activeTab: string
@@ -13,8 +16,12 @@ export default function Sidebar({
   onOpenSettings,
   hasApiKey
 }: Props): React.JSX.Element {
-  const { projects, activeProject, setActiveProject } = useProjects()
+  const { projects, activeProject, setActiveProject, deleteProject } = useProjects()
   const { agents } = useAgents()
+  console.log('agents ==>> ', agents)
+  const [showCreateModal, setShowCreateModal] = useState(false)
+  const [showDeleteModal, setShowDeleteModal] = useState(false)
+  const [projectToDelete, setProjectToDelete] = useState<typeof activeProject>(null)
 
   const navItems = [
     { id: 'chat', label: 'Chat', icon: '💬' },
@@ -47,27 +54,55 @@ export default function Sidebar({
 
       {/* Project selector */}
       <div className="p-3 border-b border-zinc-800">
-        <label className="text-[10px] uppercase tracking-wider text-zinc-600 font-medium mb-1.5 block">
-          Project
-        </label>
-        {projects.length > 0 ? (
-          <select
-            value={activeProject?.id || ''}
-            onChange={(e) => {
-              const p = projects.find((proj) => proj.id === e.target.value)
-              setActiveProject(p || null)
-            }}
-            className="w-full px-2 py-1.5 rounded-lg bg-zinc-950 border border-zinc-800 text-sm text-zinc-300 focus:outline-none focus:border-emerald-500 cursor-pointer"
+        <div className="flex items-center justify-between mb-1.5">
+          <label className="text-[10px] uppercase tracking-wider text-zinc-600 font-medium">
+            Project
+          </label>
+          <button
+            onClick={() => setShowCreateModal(true)}
+            title="Buat project baru"
+            className="w-4 h-4 rounded flex items-center justify-center text-zinc-600 hover:text-emerald-400 hover:bg-zinc-800 transition-colors text-xs font-bold"
           >
-            <option value="">Pilih project...</option>
-            {projects.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.name}
-              </option>
-            ))}
-          </select>
+            +
+          </button>
+        </div>
+        {projects.length > 0 ? (
+          <div className="flex gap-2">
+            <select
+              value={activeProject?.id || ''}
+              onChange={(e) => {
+                const p = projects.find((proj) => proj.id === e.target.value)
+                setActiveProject(p || null)
+              }}
+              className="flex-1 px-2 py-1.5 rounded-lg bg-zinc-950 border border-zinc-800 text-sm text-zinc-300 focus:outline-none focus:border-emerald-500 cursor-pointer"
+            >
+              {projects.length < 1 && <option value="">Pilih project...</option>}
+              {projects.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name}
+                </option>
+              ))}
+            </select>
+            {activeProject && (
+              <button
+                onClick={() => {
+                  setProjectToDelete(activeProject)
+                  setShowDeleteModal(true)
+                }}
+                title="Hapus project"
+                className="px-2 py-1.5 rounded-lg bg-zinc-950 border border-zinc-800 text-zinc-600 hover:text-red-400 hover:border-red-500/30 hover:bg-red-500/5 transition-colors text-xs font-bold"
+              >
+                🗑️
+              </button>
+            )}
+          </div>
         ) : (
-          <p className="text-xs text-zinc-600 italic">Belum ada project</p>
+          <button
+            onClick={() => setShowCreateModal(true)}
+            className="text-xs text-zinc-600 italic hover:text-emerald-400 transition-colors"
+          >
+            + Buat project pertama
+          </button>
         )}
       </div>
 
@@ -90,7 +125,7 @@ export default function Sidebar({
       </nav>
 
       {/* Agents status */}
-      <div className="p-3 border-t border-zinc-800">
+      {/* <div className="p-3 border-t border-zinc-800">
         <label className="text-[10px] uppercase tracking-wider text-zinc-600 font-medium mb-2 block">
           Agents
         </label>
@@ -107,7 +142,7 @@ export default function Sidebar({
             <p className="text-[11px] text-zinc-700 italic">Idle</p>
           )}
         </div>
-      </div>
+      </div> */}
 
       {/* Settings button */}
       <div className="p-2 border-t border-zinc-800">
@@ -119,6 +154,24 @@ export default function Sidebar({
           Pengaturan
         </button>
       </div>
+
+      {/* Project Create Modal */}
+      <ProjectCreateModal isOpen={showCreateModal} onClose={() => setShowCreateModal(false)} />
+
+      {/* Project Delete Modal */}
+      <DeleteProjectModal
+        isOpen={showDeleteModal}
+        project={projectToDelete}
+        onConfirm={async () => {
+          if (projectToDelete?.id) {
+            await deleteProject(projectToDelete.id)
+          }
+        }}
+        onCancel={() => {
+          setShowDeleteModal(false)
+          setProjectToDelete(null)
+        }}
+      />
     </aside>
   )
 }

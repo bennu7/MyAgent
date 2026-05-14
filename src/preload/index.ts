@@ -10,8 +10,8 @@ const api = {
     list: () => ipcRenderer.invoke('terminal:list')
   },
   agent: {
-    execute: (agentId, prompt, model) =>
-      ipcRenderer.invoke('agent:execute', { agentId, prompt, model }),
+    execute: (agentId, prompt, model, options?: { projectId?: string; messageId?: string }) =>
+      ipcRenderer.invoke('agent:execute', { agentId, prompt, model, ...options }),
     onStream: (cb) => ipcRenderer.on('agent:stream', (_, data) => cb(data)),
     stop: (agentId) => ipcRenderer.invoke('agent:stop', agentId)
   },
@@ -24,6 +24,28 @@ const api = {
   },
   models: {
     list: () => ipcRenderer.invoke('models:list')
+  },
+  project: {
+    list: () => ipcRenderer.invoke('project:list'),
+    create: (data: { id: string; name: string; path: string }) =>
+      ipcRenderer.invoke('project:create', data),
+    delete: (id: string) => ipcRenderer.invoke('project:delete', id)
+  },
+  dialog: {
+    openDirectory: () => ipcRenderer.invoke('dialog:open-directory')
+  },
+  conversation: {
+    list: (params: { projectId: string; agentId?: string; limit?: number }) =>
+      ipcRenderer.invoke('conversation:list', params),
+    save: (data: {
+      id: string
+      projectId: string
+      agentId: string
+      role: string
+      content: string
+    }) => ipcRenderer.invoke('conversation:save', data),
+    clear: (params: { projectId: string; agentId?: string }) =>
+      ipcRenderer.invoke('conversation:clear', params)
   }
 }
 

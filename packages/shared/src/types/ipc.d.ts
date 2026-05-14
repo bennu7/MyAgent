@@ -15,7 +15,12 @@ export interface IpcApi {
     list: () => Promise<unknown[]>
   }
   agent: {
-    execute: (agentId: string, prompt: string, model?: string) => Promise<unknown>
+    execute: (
+      agentId: string,
+      prompt: string,
+      model?: string,
+      options?: { projectId?: string; messageId?: string }
+    ) => Promise<unknown>
     onStream: (callback: (data: unknown) => void) => void
     stop: (agentId: string) => Promise<void>
   }
@@ -28,6 +33,43 @@ export interface IpcApi {
   }
   models: {
     list: () => Promise<{ success: boolean; models: GeminiModel[] }>
+  }
+  project: {
+    list: () => Promise<
+      Array<{ id: string; name: string; path: string; created_at: string; updated_at: string }>
+    >
+    create: (data: { id: string; name: string; path: string }) => Promise<{
+      id: string
+      name: string
+      path: string
+      created_at: string
+      updated_at: string
+    }>
+    delete: (id: string) => Promise<{ success: boolean }>
+  }
+  dialog: {
+    openDirectory: () => Promise<string | null>
+  }
+  conversation: {
+    list: (params: { projectId: string; agentId?: string; limit?: number }) => Promise<
+      Array<{
+        id: string
+        project_id: string
+        agent_id: string
+        role: 'user' | 'assistant'
+        content: string
+        tool_calls: string | null
+        created_at: string
+      }>
+    >
+    save: (data: {
+      id: string
+      projectId: string
+      agentId: string
+      role: string
+      content: string
+    }) => Promise<{ success: boolean }>
+    clear: (params: { projectId: string; agentId?: string }) => Promise<{ success: boolean }>
   }
 }
 

@@ -1,5 +1,7 @@
 import { useState, useEffect, useRef } from 'react'
 import { useAgents, useSettings } from '../hooks/useStores'
+import { useProjects } from '../hooks/useStores'
+import { useChatHistory } from '../hooks/useChatHistory'
 import AgentDropdown from './dropdowns/AgentDropdown'
 import ModelDropdown from './dropdowns/ModelDropdown'
 
@@ -15,18 +17,11 @@ interface Props {
   onOpenSettings: () => void
 }
 
-// Derive subtitle string from agents and selected model
-function buildSubtitle(
-  agents: ReturnType<typeof useAgents>['agents'],
-  selectedModel: string
-): string {
-  const agentNames = agents.map((a) => a.name).join(' → ')
-  return `${agentNames} • ${selectedModel}`
-}
-
 export default function ChatPanel({ onOpenSettings }: Props): React.JSX.Element {
-  const { agents, activeAgent } = useAgents()
+  const { activeAgent } = useAgents()
   const { apiKey, selectedModel } = useSettings()
+  const { activeProject } = useProjects()
+  const { loadHistory, clearHistory } = useChatHistory()
   const [messages, setMessages] = useState<Message[]>([])
   const [input, setInput] = useState('')
   const [isLoading, setIsLoading] = useState(false)
@@ -38,6 +33,19 @@ export default function ChatPanel({ onOpenSettings }: Props): React.JSX.Element 
   const tokenCount = Math.round(input.length / 4)
 
   const sessionName = 'MyAgent Session'
+
+  // Load chat history when project or agent changes
+  useEffect(() => {
+    const loadChatHistory = async () => {
+      if (activeProject?.id && activeAgent?.id) {
+        const history = await loadHistory(activeProject.id, activeAgent.id, activeAgent.name)
+        setMessages(history)
+      } else {
+        setMessages([])
+      }
+    }
+    loadChatHistory()
+  }, [activeProject?.id, activeAgent?.id, loadHistory])
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' })
@@ -63,7 +71,10 @@ export default function ChatPanel({ onOpenSettings }: Props): React.JSX.Element 
 
     try {
       const agentId = activeAgent?.id || 'executor-agent'
-      const result = await window.api.agent.execute(agentId, userMsg.content, selectedModel)
+      const result = await window.api.agent.execute(agentId, userMsg.content, selectedModel, {
+        projectId: activeProject?.id,
+        messageId: userMsg.id
+      })
       const assistantMsg: Message = {
         id: crypto.randomUUID(),
         role: 'assistant',
@@ -116,12 +127,60 @@ export default function ChatPanel({ onOpenSettings }: Props): React.JSX.Element 
             {sessionName}
           </p>
           <p style={{ fontSize: 11, color: '#71717a', lineHeight: 1.3, marginTop: 1 }}>
-            {buildSubtitle(agents, selectedModel)}
+            {/* {buildSubtitle(agents, selectedModel)} */}
+            {selectedModel.split('/')[1]}
           </p>
         </div>
 
-        {/* Right: Download + Maximize icon buttons */}
+        {/* Right: Clear + Download + Maximize icon buttons */}
         <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+          {/* Clear history */}
+          <button
+            title="Clear chat history"
+            onClick={async () => {
+              if (activeProject?.id && activeAgent?.id) {
+                await clearHistory(activeProject.id, activeAgent.id)
+                setMessages([])
+              }
+            }}
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              width: 28,
+              height: 28,
+              borderRadius: 6,
+              background: 'transparent',
+              border: '0.5px solid #2a2a2a',
+              color: '#71717a',
+              cursor: 'pointer'
+            }}
+            onMouseEnter={(e) => {
+              ;(e.currentTarget as HTMLButtonElement).style.color = '#a1a1aa'
+              ;(e.currentTarget as HTMLButtonElement).style.background = '#222'
+            }}
+            onMouseLeave={(e) => {
+              ;(e.currentTarget as HTMLButtonElement).style.color = '#71717a'
+              ;(e.currentTarget as HTMLButtonElement).style.background = 'transparent'
+            }}
+          >
+            <svg
+              width="13"
+              height="13"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth={2}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            >
+              <polyline points="3 6 5 4 21 4" />
+              <path d="M19 4v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V4m3 0v-1a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v1" />
+              <line x1="10" y1="11" x2="10" y2="17" />
+              <line x1="14" y1="11" x2="14" y2="17" />
+            </svg>
+          </button>
+
           {/* Download */}
           <button
             title="Download"
