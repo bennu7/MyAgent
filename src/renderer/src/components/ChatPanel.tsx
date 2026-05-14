@@ -84,7 +84,8 @@ export default function ChatPanel({ onOpenSettings }: Props): React.JSX.Element 
                 id: tc.id,
                 step: tc.step,
                 toolName: tc.tool_name,
-                toolArgs: typeof tc.tool_args === 'string' ? JSON.parse(tc.tool_args) : tc.tool_args,
+                toolArgs:
+                  typeof tc.tool_args === 'string' ? JSON.parse(tc.tool_args) : tc.tool_args,
                 toolResult: tc.tool_result
                   ? typeof tc.tool_result === 'string'
                     ? JSON.parse(tc.tool_result)
@@ -156,14 +157,9 @@ export default function ChatPanel({ onOpenSettings }: Props): React.JSX.Element 
         }
       )
 
-      const unsubscribeStreamEnd = window.api.agent.onStreamEnd((data: { messageId: string }) => {
-        if (data.messageId === userMsg.id) {
-          unsubscribeStream()
-          unsubscribeStreamEnd()
-        }
-      })
+      // Track tool calls during execution
+      const toolCallsDuringExecution: Record<string, ToolCall> = {}
 
-      // Setup tool call listeners
       const unsubscribeToolCall = window.api.agent.onToolCall(
         (data: {
           step: number
@@ -173,17 +169,19 @@ export default function ChatPanel({ onOpenSettings }: Props): React.JSX.Element 
           status: 'executing'
         }) => {
           if (data.messageId === userMsg.id) {
-            const toolMsg: Message = {
-              id: `tool-${data.step}-${data.toolName}`,
-              role: 'tool',
-              content: '',
+            const toolCallId = `tool-${data.step}-${data.toolName}`
+            toolCallsDuringExecution[toolCallId] = {
+              id: toolCallId,
+              step: data.step,
               toolName: data.toolName,
               toolArgs: data.toolArgs,
-              toolStatus: 'executing',
-              step: data.step,
-              timestamp: new Date()
+              status: 'executing'
             }
-            setMessages((prev) => [...prev, toolMsg])
+            // Update tool calls map to show executing state
+            setToolCallsMap((prev) => ({
+              ...prev,
+              [assistantMsgId]: Object.values(toolCallsDuringExecution)
+            }))
           }
         }
       )
@@ -198,13 +196,71 @@ export default function ChatPanel({ onOpenSettings }: Props): React.JSX.Element 
           result: unknown
         }) => {
           if (data.messageId === userMsg.id) {
-            setMessages((prev) =>
-              prev.map((msg) =>
-                msg.id === `tool-${data.step}-${data.toolName}`
-                  ? { ...msg, toolStatus: 'completed', content: JSON.stringify(data.result, null, 2) }
-                  : msg
+            const toolCallId = `tool-${data.step}-${data.toolName}`
+            if (toolCallsDuringExecution[toolCallId]) {
+              toolCallsDuringExecution[toolCallId].status = 'completed'
+              toolCallsDuringExecution[toolCallId].toolResult = data.result
+              // Update tool calls map to show completed state
+              setToolCallsMap((prev) => ({
+                ...prev,
+                [assistantMsgId]: Object.values(toolCallsDuringExecution)
+              }))
+            }
+          }
+        }
+      )
+
+      const unsubscribeStreamEnd = window.api.agent.onStreamEnd(
+        async (data: { messageId: string; assistantId?: string }) => {
+          if (data.messageId === userMsg.id) {
+            unsubscribeStream()
+            unsubscribeStreamEnd()
+            unsubscribeToolCall()
+            unsubscribeToolCallComplete()
+
+            // Update assistant message ID
+            if (data.assistantId) {
+              const newAssistantId = data.assistantId
+              setMessages((prev) =>
+                prev.map((msg) =>
+                  msg.id === assistantMsgId ? { ...msg, id: newAssistantId } : msg
+                )
               )
-            )
+
+              // Load tool calls from database for the assistant message to get final state
+              if (activeProject?.id) {
+                try {
+                  const toolCalls = (await window.electron.ipcRenderer.invoke('tool-call:list', {
+                    conversationId: newAssistantId,
+                    projectId: activeProject.id
+                  })) as any[]
+
+                  if (toolCalls && Array.isArray(toolCalls) && toolCalls.length > 0) {
+                    const formattedToolCalls = toolCalls.map((tc: any) => ({
+                      id: tc.id,
+                      step: tc.step,
+                      toolName: tc.tool_name,
+                      toolArgs:
+                        typeof tc.tool_args === 'string' ? JSON.parse(tc.tool_args) : tc.tool_args,
+                      toolResult: tc.tool_result
+                        ? typeof tc.tool_result === 'string'
+                          ? JSON.parse(tc.tool_result)
+                          : tc.tool_result
+                        : undefined,
+                      status: tc.status
+                    }))
+
+                    // Update with database version (authoritative source)
+                    setToolCallsMap((prev) => ({
+                      ...prev,
+                      [newAssistantId]: formattedToolCalls
+                    }))
+                  }
+                } catch (error) {
+                  console.error('Failed to load tool calls:', error)
+                }
+              }
+            }
           }
         }
       )
@@ -214,10 +270,6 @@ export default function ChatPanel({ onOpenSettings }: Props): React.JSX.Element 
         projectId: activeProject?.id,
         messageId: userMsg.id
       })
-
-      // Cleanup listeners
-      unsubscribeToolCall()
-      unsubscribeToolCallComplete()
     } catch (err) {
       // Remove placeholder dan add error message
       setMessages((prev) => prev.filter((msg) => msg.id !== assistantMsgId))
@@ -443,9 +495,7 @@ export default function ChatPanel({ onOpenSettings }: Props): React.JSX.Element 
                     </>
                   )}
                 </div>
-                <div className="text-[10px] text-blue-400/80 font-mono mb-1">
-                  Step {msg.step}
-                </div>
+                <div className="text-[10px] text-blue-400/80 font-mono mb-1">Step {msg.step}</div>
                 {msg.toolArgs && (
                   <div className="text-[10px] text-blue-300/60 mb-1">
                     Args: {JSON.stringify(msg.toolArgs).substring(0, 100)}...
@@ -466,9 +516,11 @@ export default function ChatPanel({ onOpenSettings }: Props): React.JSX.Element 
               // User/Assistant message
               <div className="flex flex-col gap-2 max-w-[80%]">
                 {/* Tool Calls Accordion - render first */}
-                {msg.role === 'assistant' && toolCallsMap[msg.id] && toolCallsMap[msg.id].length > 0 && (
-                  <ToolCallsAccordion toolCalls={toolCallsMap[msg.id]} />
-                )}
+                {msg.role === 'assistant' &&
+                  toolCallsMap[msg.id] &&
+                  toolCallsMap[msg.id].length > 0 && (
+                    <ToolCallsAccordion toolCalls={toolCallsMap[msg.id]} />
+                  )}
 
                 {/* Message content - render after tool calls */}
                 <div
@@ -485,7 +537,10 @@ export default function ChatPanel({ onOpenSettings }: Props): React.JSX.Element 
                   )}
                   <p className="whitespace-pre-wrap">{msg.content}</p>
                   <p className="text-[10px] text-zinc-600 mt-1.5">
-                    {msg.timestamp.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })}
+                    {msg.timestamp.toLocaleTimeString('id-ID', {
+                      hour: '2-digit',
+                      minute: '2-digit'
+                    })}
                   </p>
                 </div>
               </div>

@@ -76,8 +76,7 @@ const api = {
       toolResult?: unknown
       status: 'executing' | 'completed'
     }) => ipcRenderer.invoke('tool-call:save', data),
-    list: (params: { conversationId: string }) =>
-      ipcRenderer.invoke('tool-call:list', params)
+    list: (params: { conversationId: string }) => ipcRenderer.invoke('tool-call:list', params)
   }
 }
 

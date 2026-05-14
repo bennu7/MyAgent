@@ -61,11 +61,7 @@ export default function ToolCallsAccordion({ toolCalls }: Props): React.JSX.Elem
   return (
     <div className="mt-3 space-y-1.5 border-l-2 border-zinc-700/50 pl-3">
       {/* Summary when all collapsed */}
-      {summaryText && (
-        <div className="text-[11px] text-zinc-500 italic py-1.5">
-          {summaryText}
-        </div>
-      )}
+      {summaryText && <div className="text-[11px] text-zinc-500 italic py-1.5">{summaryText}</div>}
 
       {/* Accordion items */}
       {toolCalls.map((toolCall) => {
@@ -91,7 +87,12 @@ export default function ToolCallsAccordion({ toolCalls }: Props): React.JSX.Elem
                   stroke="currentColor"
                   viewBox="0 0 24 24"
                 >
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
+                  <path
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    strokeWidth={2}
+                    d="M9 5l7 7-7 7"
+                  />
                 </svg>
 
                 {/* Step number and tool name */}

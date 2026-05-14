@@ -148,7 +148,7 @@ export function registerIpcHandlers(): void {
     }
   })
 
-ipcMain.handle('settings:get-api-key', async () => getApiKey())
+  ipcMain.handle('settings:get-api-key', async () => getApiKey())
   ipcMain.handle('settings:set-api-key', async (_, key) => saveApiKey(key))
   ipcMain.handle('terminal:spawn', async () => 'session-1')
   ipcMain.handle('terminal:list', async () => [])
@@ -245,7 +245,7 @@ ipcMain.handle('settings:get-api-key', async () => getApiKey())
         while (steps < MAX_STEPS) {
           const functionCalls = response.functionCalls
           if (!functionCalls || functionCalls.length === 0) break
-          
+
           if (steps >= MAX_STEPS - 1) {
             console.warn(`Agent reached maximum steps (${MAX_STEPS}), stopping execution`)
             break
@@ -332,7 +332,7 @@ ipcMain.handle('settings:get-api-key', async () => getApiKey())
             .map((part: any) => part.text)
           responseText = textParts.join(' ')
         }
-        
+
         // Fallback ke response.text jika tidak ada parts
         if (!responseText) {
           try {
@@ -343,7 +343,7 @@ ipcMain.handle('settings:get-api-key', async () => getApiKey())
             responseText = ''
           }
         }
-        
+
         fullResponse = responseText || 'Agent completed execution'
 
         // ── 6. Kirim response via streaming (chunk by sentence) ──────
@@ -394,7 +394,7 @@ ipcMain.handle('settings:get-api-key', async () => getApiKey())
         }
 
         // ── 9. Send completion signal ────────────────────────────────
-        event.sender.send('agent:stream-end', { messageId })
+        event.sender.send('agent:stream-end', { messageId, assistantId })
 
         return { success: true, response: fullResponse }
       } catch (error: unknown) {
@@ -409,47 +409,59 @@ ipcMain.handle('settings:get-api-key', async () => getApiKey())
   })
 
   // ── Tool Call handlers ───────────────────────────────────────
-  ipcMain.handle('tool-call:save', async (_, data: {
-    id: string
-    conversationId: string
-    projectId: string
-    agentId: string
-    step: number
-    toolName: string
-    toolArgs: Record<string, unknown>
-    toolResult?: unknown
-    status: 'executing' | 'completed'
-  }) => {
-    try {
-      db.prepare(`
+  ipcMain.handle(
+    'tool-call:save',
+    async (
+      _,
+      data: {
+        id: string
+        conversationId: string
+        projectId: string
+        agentId: string
+        step: number
+        toolName: string
+        toolArgs: Record<string, unknown>
+        toolResult?: unknown
+        status: 'executing' | 'completed'
+      }
+    ) => {
+      try {
+        db.prepare(
+          `
         INSERT INTO tool_calls (id, conversation_id, project_id, agent_id, step, tool_name, tool_args, tool_result, status)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-      `).run(
-        data.id,
-        data.conversationId,
-        data.projectId,
-        data.agentId,
-        data.step,
-        data.toolName,
-        JSON.stringify(data.toolArgs),
-        data.toolResult ? JSON.stringify(data.toolResult) : null,
-        data.status
-      )
-      return { success: true }
-    } catch (error: unknown) {
-      console.error('Tool call save error:', error)
-      throw error
+      `
+        ).run(
+          data.id,
+          data.conversationId,
+          data.projectId,
+          data.agentId,
+          data.step,
+          data.toolName,
+          JSON.stringify(data.toolArgs),
+          data.toolResult ? JSON.stringify(data.toolResult) : null,
+          data.status
+        )
+        return { success: true }
+      } catch (error: unknown) {
+        console.error('Tool call save error:', error)
+        throw error
+      }
     }
-  })
+  )
 
   ipcMain.handle('tool-call:list', async (_, { conversationId }: { conversationId: string }) => {
     try {
-      const toolCalls = db.prepare(`
+      const toolCalls = db
+        .prepare(
+          `
         SELECT id, conversation_id, project_id, agent_id, step, tool_name, tool_args, tool_result, status, created_at
         FROM tool_calls
         WHERE conversation_id = ?
         ORDER BY step ASC
-      `).all(conversationId) as Array<{
+      `
+        )
+        .all(conversationId) as Array<{
         id: string
         conversation_id: string
         project_id: string
@@ -543,12 +555,22 @@ ipcMain.handle('settings:get-api-key', async () => getApiKey())
 
   ipcMain.handle('conversation:clear', async (_, { projectId, agentId }) => {
     if (!projectId) return { success: false }
+
+    // Delete tool calls first (they reference conversations)
     if (agentId) {
+      db.prepare(
+        `
+        DELETE FROM tool_calls 
+        WHERE project_id = ? AND agent_id = ?
+      `
+      ).run(projectId, agentId)
+
       db.prepare('DELETE FROM conversations WHERE project_id = ? AND agent_id = ?').run(
         projectId,
         agentId
       )
     } else {
+      db.prepare('DELETE FROM tool_calls WHERE project_id = ?').run(projectId)
       db.prepare('DELETE FROM conversations WHERE project_id = ?').run(projectId)
     }
     return { success: true }
