@@ -79,8 +79,7 @@ export const FILESYSTEM_TOOL_DECLARATIONS: FunctionDeclaration[] = [
   },
   {
     name: 'gitDiff',
-    description:
-      'Lihat perubahan yang belum di-commit. Menampilkan diff dari working directory.',
+    description: 'Lihat perubahan yang belum di-commit. Menampilkan diff dari working directory.',
     parameters: {
       type: Type.OBJECT,
       properties: {
@@ -93,8 +92,7 @@ export const FILESYSTEM_TOOL_DECLARATIONS: FunctionDeclaration[] = [
   },
   {
     name: 'gitBranch',
-    description:
-      'Lihat daftar branch dan branch yang sedang aktif di repository.',
+    description: 'Lihat daftar branch dan branch yang sedang aktif di repository.',
     parameters: {
       type: Type.OBJECT,
       properties: {}
@@ -102,8 +100,7 @@ export const FILESYSTEM_TOOL_DECLARATIONS: FunctionDeclaration[] = [
   },
   {
     name: 'gitRemote',
-    description:
-      'Lihat informasi remote repository (origin, upstream, dll).',
+    description: 'Lihat informasi remote repository (origin, upstream, dll).',
     parameters: {
       type: Type.OBJECT,
       properties: {}
@@ -239,14 +236,11 @@ export function executeFilesystemTool(
       case 'gitLog': {
         try {
           const limit = Number(args.limit ?? 10)
-          const output = execSync(
-            `git log --oneline -${limit} --format="%h | %an | %ar | %s"`,
-            {
-              cwd: projectRoot,
-              encoding: 'utf-8',
-              maxBuffer: 1024 * 1024
-            }
-          )
+          const output = execSync(`git log --oneline -${limit} --format="%h | %an | %ar | %s"`, {
+            cwd: projectRoot,
+            encoding: 'utf-8',
+            maxBuffer: 1024 * 1024
+          })
           const commits = output.trim().split('\n').filter(Boolean)
           return { commits, count: commits.length }
         } catch (err) {

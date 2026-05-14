@@ -148,7 +148,7 @@ export function registerIpcHandlers(): void {
     }
   })
 
-  ipcMain.handle('settings:get-api-key', async () => getApiKey())
+ipcMain.handle('settings:get-api-key', async () => getApiKey())
   ipcMain.handle('settings:set-api-key', async (_, key) => saveApiKey(key))
   ipcMain.handle('terminal:spawn', async () => 'session-1')
   ipcMain.handle('terminal:list', async () => [])
@@ -167,96 +167,73 @@ export function registerIpcHandlers(): void {
     }
   })
 
-  ipcMain.handle('agent:execute', async (_, { agentId, prompt, model, projectId, messageId }) => {
-    console.log(`Executing agent ${agentId} with prompt: ${prompt}, model: ${model || 'default'}`)
-    try {
-      const ai = createGeminiClient()
-      const selectedModel = model || 'gemini-2.5-flash'
+  ipcMain.handle(
+    'agent:execute',
+    async (event, { agentId, prompt, model, projectId, messageId }) => {
+      console.log(`Executing agent ${agentId} with prompt: ${prompt}, model: ${model || 'default'}`)
+      try {
+        const ai = createGeminiClient()
+        const selectedModel = model || 'gemini-2.5-flash'
 
-      // ── 1. Ambil data project dari DB ──────────────────────────
-      let projectPath: string | null = null
-      let projectName: string | null = null
-      if (projectId) {
-        const project = db
-          .prepare('SELECT * FROM projects WHERE id = ?')
-          .get(projectId) as { id: string; name: string; path: string } | undefined
-        if (project) {
-          projectPath = project.path
-          projectName = project.name
-        }
-      }
-
-      // ── 2. Bangun system prompt dengan konteks project ─────────
-      let systemPrompt =
-        'Kamu adalah MyAgent — AI engineering assistant yang membantu developer mengerjakan project coding.\n\n'
-
-      if (projectPath && projectName) {
-        systemPrompt += `## Project Aktif\n- Nama: ${projectName}\n- Path: ${projectPath}\n\n`
-
-        // Baca workspace memory
-        const memoryPath = join(projectPath, '.workspace', 'memory.md')
-        if (existsSync(memoryPath)) {
-          const memory = readFileSync(memoryPath, 'utf-8')
-          systemPrompt += `## Workspace Memory\n${memory}\n\n`
-        }
-
-        // Baca architecture notes
-        const archPath = join(projectPath, '.workspace', 'architecture.md')
-        if (existsSync(archPath)) {
-          const arch = readFileSync(archPath, 'utf-8')
-          systemPrompt += `## Architecture\n${arch}\n\n`
-        }
-
-        systemPrompt +=
-          'Gunakan tools yang tersedia untuk membaca file dan menjelajahi struktur project sesuai kebutuhan.\n'
-      }
-
-      // ── 3. Setup tools (hanya jika ada project path) ──────────
-      const tools = projectPath ? getFilesystemTools() : []
-
-      // ── 4. Agentic loop ────────────────────────────────────────
-      const contents: Content[] = [{ role: 'user', parts: [{ text: prompt }] }]
-      const MAX_STEPS = 10
-      let steps = 0
-
-      let response = await ai.models.generateContent({
-        model: selectedModel,
-        contents,
-        config: {
-          systemInstruction: systemPrompt,
-          tools: tools.length > 0 ? tools : undefined
-        }
-      })
-
-      while (steps < MAX_STEPS) {
-        const functionCalls = response.functionCalls
-        if (!functionCalls || functionCalls.length === 0) break
-
-        // Tambahkan respons model (termasuk function call) ke history
-        const modelContent = response.candidates?.[0]?.content
-        if (modelContent) contents.push(modelContent)
-
-        // Eksekusi semua function call, kumpulkan hasilnya
-        const functionResponseParts = functionCalls.map((fc) => {
-          const toolName = fc.name ?? ''
-          const toolArgs = fc.args ?? {}
-          console.log(`Tool call [step ${steps + 1}]: ${toolName}(${JSON.stringify(toolArgs)})`)
-
-          const result = executeFilesystemTool(toolName, toolArgs, projectPath!)
-          return {
-            functionResponse: {
-              id: fc.id,
-              name: toolName,
-              response: result
-            }
+        // ── 1. Ambil data project dari DB ──────────────────────────
+        let projectPath: string | null = null
+        let projectName: string | null = null
+        if (projectId) {
+          const project = db.prepare('SELECT * FROM projects WHERE id = ?').get(projectId) as
+            | { id: string; name: string; path: string }
+            | undefined
+          if (project) {
+            projectPath = project.path
+            projectName = project.name
           }
-        })
+        }
 
-        // Tambahkan hasil tool sebagai giliran 'user'
-        contents.push({ role: 'user', parts: functionResponseParts })
+        // ── 2. Bangun system prompt dengan konteks project ─────────
+        let systemPrompt =
+          'Kamu adalah MyAgent — AI engineering assistant yang membantu developer mengerjakan project coding.\n\n'
 
-        // Lanjutkan percakapan
-        response = await ai.models.generateContent({
+        if (projectPath && projectName) {
+          systemPrompt += `## Project Aktif\n- Nama: ${projectName}\n- Path: ${projectPath}\n\n`
+
+          // Baca workspace memory
+          const memoryPath = join(projectPath, '.workspace', 'memory.md')
+          if (existsSync(memoryPath)) {
+            const memory = readFileSync(memoryPath, 'utf-8')
+            systemPrompt += `## Workspace Memory\n${memory}\n\n`
+          }
+
+          // Baca architecture notes
+          const archPath = join(projectPath, '.workspace', 'architecture.md')
+          if (existsSync(archPath)) {
+            const arch = readFileSync(archPath, 'utf-8')
+            systemPrompt += `## Architecture\n${arch}\n\n`
+          }
+
+          systemPrompt +=
+            'Gunakan tools yang tersedia untuk membaca file dan menjelajahi struktur project sesuai kebutuhan.\n'
+        }
+
+        // ── 3. Setup tools (hanya jika ada project path) ──────────
+        const tools = projectPath ? getFilesystemTools() : []
+
+        // ── 4. Agentic loop dengan streaming ────────────────────────
+        const contents: Content[] = [{ role: 'user', parts: [{ text: prompt }] }]
+        const MAX_STEPS = 10
+        let steps = 0
+        let fullResponse = ''
+        const toolCallsToSave: Array<{
+          id: string
+          conversationId: string
+          projectId: string
+          agentId: string
+          step: number
+          toolName: string
+          toolArgs: Record<string, unknown>
+          toolResult?: unknown
+          status: 'executing' | 'completed'
+        }> = []
+
+        let response = await ai.models.generateContent({
           model: selectedModel,
           contents,
           config: {
@@ -265,34 +242,224 @@ export function registerIpcHandlers(): void {
           }
         })
 
-        steps++
+        while (steps < MAX_STEPS) {
+          const functionCalls = response.functionCalls
+          if (!functionCalls || functionCalls.length === 0) break
+
+          // Tambahkan respons model (termasuk function call) ke history
+          const modelContent = response.candidates?.[0]?.content
+          if (modelContent) contents.push(modelContent)
+
+          // Eksekusi semua function call, kumpulkan hasilnya
+          const functionResponseParts = functionCalls.map((fc, index) => {
+            const toolName = fc.name ?? ''
+            const toolArgs = fc.args ?? {}
+            console.log(`Tool call [step ${steps + 1}]: ${toolName}(${JSON.stringify(toolArgs)})`)
+
+            // ── Kirim tool call event ke renderer ──────────────────
+            event.sender.send('agent:tool-call', {
+              step: steps + 1,
+              toolName,
+              toolArgs,
+              messageId,
+              status: 'executing'
+            })
+
+            const result = executeFilesystemTool(toolName, toolArgs, projectPath!)
+
+            // ── Kirim tool call completed event ───────────────────
+            event.sender.send('agent:tool-call-complete', {
+              step: steps + 1,
+              toolName,
+              toolArgs,
+              messageId,
+              status: 'completed',
+              result
+            })
+
+            // ── Track tool call untuk di-save ke database ──────────
+            if (projectId) {
+              toolCallsToSave.push({
+                id: `tool-${messageId}-${steps + 1}-${index}`,
+                conversationId: messageId,
+                projectId,
+                agentId,
+                step: steps + 1,
+                toolName,
+                toolArgs,
+                toolResult: result,
+                status: 'completed'
+              })
+            }
+
+            return {
+              functionResponse: {
+                id: fc.id,
+                name: toolName,
+                response: result
+              }
+            }
+          })
+
+          // Tambahkan hasil tool sebagai giliran 'user'
+          contents.push({ role: 'user', parts: functionResponseParts })
+
+          // Lanjutkan percakapan
+          response = await ai.models.generateContent({
+            model: selectedModel,
+            contents,
+            config: {
+              systemInstruction: systemPrompt,
+              tools: tools.length > 0 ? tools : undefined
+            }
+          })
+
+          steps++
+        }
+
+        // ── 5. Extract text response dari candidates ────────────────
+        let responseText = ''
+        const candidate = response.candidates?.[0]
+        if (candidate?.content?.parts) {
+          // Ambil semua text parts dari response
+          const textParts = candidate.content.parts
+            .filter((part: any) => part.text)
+            .map((part: any) => part.text)
+          responseText = textParts.join(' ')
+        }
+        
+        // Fallback ke response.text jika tidak ada parts
+        if (!responseText && response.text) {
+          responseText = response.text
+        }
+        
+        fullResponse = responseText || 'No response'
+
+        // ── 6. Kirim response via streaming (chunk by sentence) ──────
+        // Split response by sentences untuk streaming effect
+        const sentences = fullResponse.split(/(?<=[.!?])\s+/)
+        for (const sentence of sentences) {
+          if (sentence.trim()) {
+            event.sender.send('agent:stream', { chunk: sentence + ' ', messageId })
+            // Simulate streaming delay untuk better UX
+            await new Promise((resolve) => setTimeout(resolve, 50))
+          }
+        }
+
+        // ── 7. Simpan pesan ke conversations terlebih dahulu ────────
+        if (projectId && messageId) {
+          db.prepare(
+            'INSERT INTO conversations (id, project_id, agent_id, role, content, created_at) VALUES (?, ?, ?, ?, ?, CURRENT_TIMESTAMP)'
+          ).run(messageId, projectId, agentId, 'user', prompt)
+        }
+
+        if (projectId) {
+          const assistantId = randomUUID()
+          db.prepare(
+            'INSERT INTO conversations (id, project_id, agent_id, role, content, created_at) VALUES (?, ?, ?, ?, ?, CURRENT_TIMESTAMP)'
+          ).run(assistantId, projectId, agentId, 'assistant', fullResponse)
+        }
+
+        // ── 8. Simpan tool calls ke database (setelah conversations) ─
+        if (projectId && toolCallsToSave.length > 0) {
+          const insertToolCall = db.prepare(`
+            INSERT INTO tool_calls (id, conversation_id, project_id, agent_id, step, tool_name, tool_args, tool_result, status)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+          `)
+          for (const tc of toolCallsToSave) {
+            insertToolCall.run(
+              tc.id,
+              tc.conversationId,
+              tc.projectId,
+              tc.agentId,
+              tc.step,
+              tc.toolName,
+              JSON.stringify(tc.toolArgs),
+              tc.toolResult ? JSON.stringify(tc.toolResult) : null,
+              tc.status
+            )
+          }
+        }
+
+        // ── 9. Send completion signal ────────────────────────────────
+        event.sender.send('agent:stream-end', { messageId })
+
+        return { success: true, response: fullResponse }
+      } catch (error: unknown) {
+        console.error('Agent execution error:', error)
+        throw error
       }
+    }
+  )
 
-      const responseText = response.text || 'No response'
+  ipcMain.handle('agent:stop', async (_, agentId) => {
+    console.log(`Stopping agent ${agentId}`)
+  })
 
-      // ── 5. Simpan pesan ke conversations ──────────────────────
-      if (projectId && messageId) {
-        db.prepare(
-          'INSERT INTO conversations (id, project_id, agent_id, role, content, created_at) VALUES (?, ?, ?, ?, ?, CURRENT_TIMESTAMP)'
-        ).run(messageId, projectId, agentId, 'user', prompt)
-      }
-
-      if (projectId) {
-        const assistantId = randomUUID()
-        db.prepare(
-          'INSERT INTO conversations (id, project_id, agent_id, role, content, created_at) VALUES (?, ?, ?, ?, ?, CURRENT_TIMESTAMP)'
-        ).run(assistantId, projectId, agentId, 'assistant', responseText)
-      }
-
-      return { success: true, response: responseText }
+  // ── Tool Call handlers ───────────────────────────────────────
+  ipcMain.handle('tool-call:save', async (_, data: {
+    id: string
+    conversationId: string
+    projectId: string
+    agentId: string
+    step: number
+    toolName: string
+    toolArgs: Record<string, unknown>
+    toolResult?: unknown
+    status: 'executing' | 'completed'
+  }) => {
+    try {
+      db.prepare(`
+        INSERT INTO tool_calls (id, conversation_id, project_id, agent_id, step, tool_name, tool_args, tool_result, status)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `).run(
+        data.id,
+        data.conversationId,
+        data.projectId,
+        data.agentId,
+        data.step,
+        data.toolName,
+        JSON.stringify(data.toolArgs),
+        data.toolResult ? JSON.stringify(data.toolResult) : null,
+        data.status
+      )
+      return { success: true }
     } catch (error: unknown) {
-      console.error('Agent execution error:', error)
+      console.error('Tool call save error:', error)
       throw error
     }
   })
 
-  ipcMain.handle('agent:stop', async (_, agentId) => {
-    console.log(`Stopping agent ${agentId}`)
+  ipcMain.handle('tool-call:list', async (_, { conversationId }: { conversationId: string }) => {
+    try {
+      const toolCalls = db.prepare(`
+        SELECT id, conversation_id, project_id, agent_id, step, tool_name, tool_args, tool_result, status, created_at
+        FROM tool_calls
+        WHERE conversation_id = ?
+        ORDER BY step ASC
+      `).all(conversationId) as Array<{
+        id: string
+        conversation_id: string
+        project_id: string
+        agent_id: string
+        step: number
+        tool_name: string
+        tool_args: string
+        tool_result: string | null
+        status: string
+        created_at: string
+      }>
+
+      // Parse JSON fields
+      return toolCalls.map((tc) => ({
+        ...tc,
+        tool_args: JSON.parse(tc.tool_args),
+        tool_result: tc.tool_result ? JSON.parse(tc.tool_result) : null
+      }))
+    } catch (error: unknown) {
+      console.error('Tool call list error:', error)
+      throw error
+    }
   })
 
   // ── Project handlers ─────────────────────────────────────────
@@ -312,13 +479,16 @@ export function registerIpcHandlers(): void {
   ipcMain.handle('project:delete', async (_, id: string) => {
     try {
       // Cascade delete: hapus semua data yang mereferensi project ini
-      // 1. Hapus conversations
+      // 1. Hapus tool_calls
+      db.prepare('DELETE FROM tool_calls WHERE project_id = ?').run(id)
+
+      // 2. Hapus conversations
       db.prepare('DELETE FROM conversations WHERE project_id = ?').run(id)
 
-      // 2. Hapus artifacts
+      // 3. Hapus artifacts
       db.prepare('DELETE FROM artifacts WHERE project_id = ?').run(id)
 
-      // 3. Hapus project itu sendiri
+      // 4. Hapus project itu sendiri
       db.prepare('DELETE FROM projects WHERE id = ?').run(id)
 
       return { success: true }

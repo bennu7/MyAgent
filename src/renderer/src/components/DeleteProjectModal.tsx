@@ -57,7 +57,8 @@ export default function DeleteProjectModal({
         {/* Message */}
         <div className="mb-4 p-3 rounded-lg bg-zinc-950 border border-zinc-800">
           <p className="text-sm text-zinc-300">
-            Yakin ingin menghapus project <span className="font-semibold text-red-400">"{project.name}"</span>?
+            Yakin ingin menghapus project{' '}
+            <span className="font-semibold text-red-400">"{project.name}"</span>?
           </p>
           <p className="text-xs text-zinc-500 mt-2">
             Path: <span className="font-mono text-zinc-600">{project.path}</span>

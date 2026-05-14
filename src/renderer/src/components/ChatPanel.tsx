@@ -4,13 +4,28 @@ import { useProjects } from '../hooks/useStores'
 import { useChatHistory } from '../hooks/useChatHistory'
 import AgentDropdown from './dropdowns/AgentDropdown'
 import ModelDropdown from './dropdowns/ModelDropdown'
+import ToolCallsAccordion from './ToolCallsAccordion'
+
+interface ToolCall {
+  id: string
+  step: number
+  toolName: string
+  toolArgs: Record<string, unknown>
+  toolResult?: unknown
+  status: 'executing' | 'completed' | 'failed'
+}
 
 interface Message {
   id: string
-  role: 'user' | 'assistant'
+  role: 'user' | 'assistant' | 'tool'
   content: string
   agentName?: string
   timestamp: Date
+  toolName?: string
+  toolArgs?: Record<string, unknown>
+  toolStatus?: 'executing' | 'completed'
+  step?: number
+  toolCalls?: ToolCall[]
 }
 
 interface Props {
@@ -27,6 +42,7 @@ export default function ChatPanel({ onOpenSettings }: Props): React.JSX.Element 
   const [isLoading, setIsLoading] = useState(false)
   // track which dropdown is open to auto-close the other
   const [openDropdown, setOpenDropdown] = useState<'agent' | 'model' | null>(null)
+  const [toolCallsMap, setToolCallsMap] = useState<Record<string, ToolCall[]>>({})
   const messagesEndRef = useRef<HTMLDivElement>(null)
 
   // Approximate token count (4 chars ≈ 1 token)
@@ -46,6 +62,50 @@ export default function ChatPanel({ onOpenSettings }: Props): React.JSX.Element 
     }
     loadChatHistory()
   }, [activeProject?.id, activeAgent?.id, loadHistory])
+
+  // Load tool calls for assistant messages
+  useEffect(() => {
+    const loadToolCalls = async () => {
+      if (!activeProject?.id) return
+
+      const newToolCallsMap: Record<string, ToolCall[]> = {}
+
+      // Load tool calls for each assistant message
+      for (const msg of messages) {
+        if (msg.role === 'assistant' && !toolCallsMap[msg.id]) {
+          try {
+            const toolCalls = (await window.electron.ipcRenderer.invoke('tool-call:list', {
+              conversationId: msg.id,
+              projectId: activeProject.id
+            })) as any[]
+
+            if (toolCalls && Array.isArray(toolCalls) && toolCalls.length > 0) {
+              newToolCallsMap[msg.id] = toolCalls.map((tc: any) => ({
+                id: tc.id,
+                step: tc.step,
+                toolName: tc.tool_name,
+                toolArgs: typeof tc.tool_args === 'string' ? JSON.parse(tc.tool_args) : tc.tool_args,
+                toolResult: tc.tool_result
+                  ? typeof tc.tool_result === 'string'
+                    ? JSON.parse(tc.tool_result)
+                    : tc.tool_result
+                  : undefined,
+                status: tc.status
+              }))
+            }
+          } catch (error) {
+            console.error(`Failed to load tool calls for message ${msg.id}:`, error)
+          }
+        }
+      }
+
+      if (Object.keys(newToolCallsMap).length > 0) {
+        setToolCallsMap((prev) => ({ ...prev, ...newToolCallsMap }))
+      }
+    }
+
+    loadToolCalls()
+  }, [messages, activeProject?.id])
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' })
@@ -69,24 +129,98 @@ export default function ChatPanel({ onOpenSettings }: Props): React.JSX.Element 
     setInput('')
     setIsLoading(true)
 
+    // Create assistant message placeholder untuk streaming
+    const assistantMsgId = crypto.randomUUID()
+    const assistantMsg: Message = {
+      id: assistantMsgId,
+      role: 'assistant',
+      content: '',
+      agentName: activeAgent?.name || 'Executor',
+      timestamp: new Date()
+    }
+    setMessages((prev) => [...prev, assistantMsg])
+
     try {
       const agentId = activeAgent?.id || 'executor-agent'
-      const result = await window.api.agent.execute(agentId, userMsg.content, selectedModel, {
+
+      // Setup streaming listeners
+      const unsubscribeStream = window.api.agent.onStream(
+        (data: { chunk: string; messageId: string }) => {
+          if (data.messageId === userMsg.id) {
+            setMessages((prev) =>
+              prev.map((msg) =>
+                msg.id === assistantMsgId ? { ...msg, content: msg.content + data.chunk } : msg
+              )
+            )
+          }
+        }
+      )
+
+      const unsubscribeStreamEnd = window.api.agent.onStreamEnd((data: { messageId: string }) => {
+        if (data.messageId === userMsg.id) {
+          unsubscribeStream()
+          unsubscribeStreamEnd()
+        }
+      })
+
+      // Setup tool call listeners
+      const unsubscribeToolCall = window.api.agent.onToolCall(
+        (data: {
+          step: number
+          toolName: string
+          toolArgs: Record<string, unknown>
+          messageId: string
+          status: 'executing'
+        }) => {
+          if (data.messageId === userMsg.id) {
+            const toolMsg: Message = {
+              id: `tool-${data.step}-${data.toolName}`,
+              role: 'tool',
+              content: '',
+              toolName: data.toolName,
+              toolArgs: data.toolArgs,
+              toolStatus: 'executing',
+              step: data.step,
+              timestamp: new Date()
+            }
+            setMessages((prev) => [...prev, toolMsg])
+          }
+        }
+      )
+
+      const unsubscribeToolCallComplete = window.api.agent.onToolCallComplete(
+        (data: {
+          step: number
+          toolName: string
+          toolArgs: Record<string, unknown>
+          messageId: string
+          status: 'completed'
+          result: unknown
+        }) => {
+          if (data.messageId === userMsg.id) {
+            setMessages((prev) =>
+              prev.map((msg) =>
+                msg.id === `tool-${data.step}-${data.toolName}`
+                  ? { ...msg, toolStatus: 'completed', content: JSON.stringify(data.result, null, 2) }
+                  : msg
+              )
+            )
+          }
+        }
+      )
+
+      // Execute agent
+      await window.api.agent.execute(agentId, userMsg.content, selectedModel, {
         projectId: activeProject?.id,
         messageId: userMsg.id
       })
-      const assistantMsg: Message = {
-        id: crypto.randomUUID(),
-        role: 'assistant',
-        content:
-          typeof result === 'object' && result !== null && 'response' in result
-            ? String((result as Record<string, unknown>).response)
-            : 'Task selesai.',
-        agentName: activeAgent?.name || 'Executor',
-        timestamp: new Date()
-      }
-      setMessages((prev) => [...prev, assistantMsg])
+
+      // Cleanup listeners
+      unsubscribeToolCall()
+      unsubscribeToolCallComplete()
     } catch (err) {
+      // Remove placeholder dan add error message
+      setMessages((prev) => prev.filter((msg) => msg.id !== assistantMsgId))
       const errorMsg: Message = {
         id: crypto.randomUUID(),
         role: 'assistant',
@@ -291,23 +425,70 @@ export default function ChatPanel({ onOpenSettings }: Props): React.JSX.Element 
             key={msg.id}
             className={`flex ${msg.role === 'user' ? 'justify-end' : 'justify-start'}`}
           >
-            <div
-              className={`max-w-[80%] px-4 py-3 rounded-2xl text-sm leading-relaxed ${
-                msg.role === 'user'
-                  ? 'bg-emerald-600/20 text-emerald-100 rounded-br-md border border-emerald-500/20'
-                  : 'bg-zinc-800/80 text-zinc-300 rounded-bl-md border border-zinc-700/50'
-              }`}
-            >
-              {msg.role === 'assistant' && msg.agentName && (
-                <p className="text-[10px] uppercase tracking-wider text-emerald-500/70 font-medium mb-1">
-                  {msg.agentName}
-                </p>
-              )}
-              <p className="whitespace-pre-wrap">{msg.content}</p>
-              <p className="text-[10px] text-zinc-600 mt-1.5">
-                {msg.timestamp.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })}
-              </p>
-            </div>
+            {msg.role === 'tool' ? (
+              // Tool call message
+              <div className="max-w-[80%] px-3 py-2 rounded-lg text-xs bg-blue-950/40 border border-blue-900/50 text-blue-300">
+                <div className="flex items-center gap-2 mb-1">
+                  {msg.toolStatus === 'executing' ? (
+                    <>
+                      <span className="w-1 h-1 rounded-full bg-blue-400 animate-pulse" />
+                      <span className="font-mono font-semibold">{msg.toolName}</span>
+                      <span className="text-blue-500/70">executing...</span>
+                    </>
+                  ) : (
+                    <>
+                      <span className="w-1 h-1 rounded-full bg-green-400" />
+                      <span className="font-mono font-semibold">{msg.toolName}</span>
+                      <span className="text-green-500/70">completed</span>
+                    </>
+                  )}
+                </div>
+                <div className="text-[10px] text-blue-400/80 font-mono mb-1">
+                  Step {msg.step}
+                </div>
+                {msg.toolArgs && (
+                  <div className="text-[10px] text-blue-300/60 mb-1">
+                    Args: {JSON.stringify(msg.toolArgs).substring(0, 100)}...
+                  </div>
+                )}
+                {msg.toolStatus === 'completed' && msg.content && (
+                  <details className="mt-1">
+                    <summary className="cursor-pointer text-blue-400 hover:text-blue-300">
+                      Show result
+                    </summary>
+                    <pre className="mt-1 text-[9px] bg-black/30 p-1 rounded overflow-auto max-h-32">
+                      {msg.content}
+                    </pre>
+                  </details>
+                )}
+              </div>
+            ) : (
+              // User/Assistant message
+              <div className="flex flex-col gap-2 max-w-[80%]">
+                <div
+                  className={`px-4 py-3 rounded-2xl text-sm leading-relaxed ${
+                    msg.role === 'user'
+                      ? 'bg-emerald-600/20 text-emerald-100 rounded-br-md border border-emerald-500/20'
+                      : 'bg-zinc-800/80 text-zinc-300 rounded-bl-md border border-zinc-700/50'
+                  }`}
+                >
+                  {msg.role === 'assistant' && msg.agentName && (
+                    <p className="text-[10px] uppercase tracking-wider text-emerald-500/70 font-medium mb-1">
+                      {msg.agentName}
+                    </p>
+                  )}
+                  <p className="whitespace-pre-wrap">{msg.content}</p>
+                  <p className="text-[10px] text-zinc-600 mt-1.5">
+                    {msg.timestamp.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })}
+                  </p>
+                </div>
+
+                {/* Tool Calls Accordion */}
+                {msg.role === 'assistant' && toolCallsMap[msg.id] && toolCallsMap[msg.id].length > 0 && (
+                  <ToolCallsAccordion toolCalls={toolCallsMap[msg.id]} />
+                )}
+              </div>
+            )}
           </div>
         ))}
 

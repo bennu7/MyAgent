@@ -12,7 +12,24 @@ const api = {
   agent: {
     execute: (agentId, prompt, model, options?: { projectId?: string; messageId?: string }) =>
       ipcRenderer.invoke('agent:execute', { agentId, prompt, model, ...options }),
-    onStream: (cb) => ipcRenderer.on('agent:stream', (_, data) => cb(data)),
+    onStream: (cb) => {
+      ipcRenderer.on('agent:stream', (_, data) => cb(data))
+      return () => ipcRenderer.removeListener('agent:stream', (_, data) => cb(data))
+    },
+    onStreamEnd: (cb) => {
+      ipcRenderer.on('agent:stream-end', (_, data) => cb(data))
+      return () => ipcRenderer.removeListener('agent:stream-end', (_, data) => cb(data))
+    },
+    onToolCall: (cb) => {
+      const listener = (_: unknown, data: unknown) => cb(data)
+      ipcRenderer.on('agent:tool-call', listener)
+      return () => ipcRenderer.removeListener('agent:tool-call', listener)
+    },
+    onToolCallComplete: (cb) => {
+      const listener = (_: unknown, data: unknown) => cb(data)
+      ipcRenderer.on('agent:tool-call-complete', listener)
+      return () => ipcRenderer.removeListener('agent:tool-call-complete', listener)
+    },
     stop: (agentId) => ipcRenderer.invoke('agent:stop', agentId)
   },
   db: {
@@ -46,6 +63,21 @@ const api = {
     }) => ipcRenderer.invoke('conversation:save', data),
     clear: (params: { projectId: string; agentId?: string }) =>
       ipcRenderer.invoke('conversation:clear', params)
+  },
+  toolCall: {
+    save: (data: {
+      id: string
+      conversationId: string
+      projectId: string
+      agentId: string
+      step: number
+      toolName: string
+      toolArgs: Record<string, unknown>
+      toolResult?: unknown
+      status: 'executing' | 'completed'
+    }) => ipcRenderer.invoke('tool-call:save', data),
+    list: (params: { conversationId: string }) =>
+      ipcRenderer.invoke('tool-call:list', params)
   }
 }
 

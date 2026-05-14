@@ -7,7 +7,9 @@
 ## ⚠️ PENGINGAT KRITIS
 
 ### File yang TIDAK Boleh Di-Push
+
 File-file berikut adalah **LOCAL ONLY** dan **TIDAK BOLEH** di-commit ke git:
+
 - `PRD.md` — Product Requirements Document (referensi lokal)
 - `ISSUES.md` — Development task tracking (referensi lokal)
 - `.kiro/settings/mcp.json` — MCP server configuration dengan API credentials
@@ -15,6 +17,7 @@ File-file berikut adalah **LOCAL ONLY** dan **TIDAK BOLEH** di-commit ke git:
 File-file ini sudah ada di `.gitignore` dan akan diabaikan oleh git. Jika tidak sengaja di-commit, akan dihapus di commit cleanup berikutnya.
 
 ### File yang HARUS Di-Push
+
 - `AGENTS.md` — **HARUS** di-push ke repository sebagai dokumentasi team development
 
 ---
@@ -26,6 +29,7 @@ Semua commit harus menggunakan **Bahasa Inggris Profesional** dengan deskripsi y
 ### Tipe Commit
 
 #### 1. Feature (Fitur baru)
+
 ```
 feat: add git tools for AI agent
 
@@ -42,6 +46,7 @@ operations without receiving generic fallback responses.
 ```
 
 #### 2. Bug Fix (Perbaikan bug)
+
 ```
 fix: implement cascade delete for project deletion
 
@@ -54,6 +59,7 @@ This ensures data integrity and prevents orphaned records in the database.
 ```
 
 #### 3. Refactor (Penyusunan ulang kode)
+
 ```
 refactor: consolidate agent tool definitions
 
@@ -62,6 +68,7 @@ tool registry for better maintainability and consistency.
 ```
 
 #### 4. Documentation (Dokumentasi)
+
 ```
 docs: update API documentation for IPC handlers
 
@@ -70,6 +77,7 @@ IPC handler functions in main process.
 ```
 
 #### 5. Chore (Maintenance, cleanup)
+
 ```
 chore: remove PRD, ISSUES, and MCP config from version control
 
@@ -83,6 +91,7 @@ in future commits. Existing local copies are preserved.
 ```
 
 #### 6. Performance (Optimasi performa)
+
 ```
 perf: optimize agent tool execution with caching
 
@@ -101,6 +110,7 @@ to reduce redundant I/O and improve response time.
 ```
 
 **Aturan:**
+
 - Subject line: imperative mood ("add" bukan "added"), lowercase, tanpa titik
 - Body: jelaskan WHAT dan WHY, bukan HOW
 - Ringkas tapi informatif
@@ -143,6 +153,7 @@ MyAgent/
 ## 📊 Status Fase Pengembangan
 
 ### Phase 1: Foundation ✅ SELESAI
+
 - [x] ISSUE-001: Scaffold Electron + electron-vite
 - [x] ISSUE-002: Setup Tailwind CSS + Dark Theme
 - [x] ISSUE-003: Konfigurasi Native Modules
@@ -158,44 +169,59 @@ MyAgent/
 ### Phase 2: AI Runtime 🔄 SEDANG BERJALAN
 
 #### ISSUE-008: Integrasi Vercel AI SDK + Gemini
+
 **Status:** ✅ SELESAI
+
 - Gemini API integration berfungsi
 - Dynamic model selection implemented
 - Agent execution dengan function calling support
 
 #### ISSUE-009: Tool System
+
 **Status:** ✅ SELESAI (Partial - Filesystem & Git Tools)
+
 - Filesystem tools: `readFile`, `listFiles`, `searchCode`
 - Git tools: `gitStatus`, `gitLog`, `gitDiff`, `gitBranch`, `gitRemote`
 - Path traversal security implemented
 - Error handling untuk missing tools
 
 **Langkah Berikutnya:**
+
 - Tambah memory tools (`readMemory`, `writeMemory`)
 - Tambah terminal execution tool (`executeCommand`)
 
 #### ISSUE-010: Agent Registry
+
 **Status:** 🔲 BELUM DIKERJAKAN
+
 - Agents sudah di-seed di database (Planner, Executor, Reviewer)
 - Butuh CRUD IPC handlers
 
 #### ISSUE-011: Agentic Loop (ReAct Pattern)
+
 **Status:** ✅ SELESAI
+
 - Multi-step tool calling implemented
 - Max 10 steps per execution
 - Function calling support via Gemini
 
 #### ISSUE-012: Model Router
+
 **Status:** ✅ SELESAI
+
 - Dynamic model selection per agent
 - Support gemini-2.5-flash, gemini-1.5-pro, etc.
 
 #### ISSUE-013: Event Bus
+
 **Status:** 🔲 BELUM DIKERJAKAN
+
 - Diperlukan untuk agent-to-agent communication
 
 #### ISSUE-014: System Prompt Builder
+
 **Status:** ✅ SELESAI
+
 - Reads workspace memory dan architecture files
 - Injects context ke system prompt
 - Support project-specific instructions
@@ -205,40 +231,57 @@ MyAgent/
 ### Phase 3: Workspace 🔄 SEDANG BERJALAN
 
 #### ISSUE-015: Terminal Daemon (PTY Manager)
+
 **Status:** 🔲 BELUM DIKERJAKAN
+
 - Kritis untuk persistent terminal sessions
 
 #### ISSUE-016: Terminal UI (xterm.js)
+
 **Status:** 🔲 BELUM DIKERJAKAN
+
 - UI component untuk terminal rendering
 
 #### ISSUE-017: Terminal Session Persistence
+
 **Status:** 🔲 BELUM DIKERJAKAN
+
 - State serialization dan restore
 
 #### ISSUE-018: Markdown Editor Workspace
+
 **Status:** 🔲 BELUM DIKERJAKAN
+
 - Editor dengan preview
 
 #### ISSUE-019: Mermaid Diagram Preview
+
 **Status:** 🔲 BELUM DIKERJAKAN
+
 - Real-time diagram rendering
 
 #### ISSUE-020: Artifact System
+
 **Status:** 🔲 BELUM DIKERJAKAN
+
 - CRUD untuk artifacts (markdown, diagrams, etc.)
 
 #### ISSUE-021: Safety / Approval System
+
 **Status:** 🔲 BELUM DIKERJAKAN
+
 - 3-tier safety mode untuk tool execution
 
 #### ISSUE-022: Agent ↔ Terminal Integration
+
 **Status:** 🔲 BELUM DIKERJAKAN
+
 - Agents bisa execute commands di terminal
 
 ---
 
 ### Phase 4: Plugin & MCP 🔲 BELUM DIMULAI
+
 - ISSUE-023: MCP Client SDK Integration
 - ISSUE-024: MCP ↔ AI Tool Bridge
 - ISSUE-025: Plugin Manifest System
@@ -247,6 +290,7 @@ MyAgent/
 ---
 
 ### Phase 5: UI Polish ⚙️ PARTIAL
+
 - [x] ISSUE-027: Main Layout Shell ✅
 - [⚙️] ISSUE-028: Agent Dock & Chat Panel (Partial - needs streaming)
 - [x] ISSUE-029: Project Management UI ✅
@@ -268,10 +312,10 @@ ipcMain.handle('feature:action', async (_, payload) => {
     if (!payload.required_field) {
       throw new Error('Missing required field')
     }
-    
+
     // Perform action
     const result = await performAction(payload)
-    
+
     // Return result
     return { success: true, data: result }
   } catch (error: unknown) {
@@ -307,10 +351,10 @@ case 'toolName': {
   try {
     const param1 = String(args.param1 ?? '')
     if (!param1) return { error: 'Parameter "param1" is required' }
-    
+
     // Tool logic here
     const result = await doSomething(param1)
-    
+
     return { success: true, result }
   } catch (err) {
     return { error: err instanceof Error ? err.message : String(err) }
@@ -341,6 +385,7 @@ transaction({ id: someId })
 ### Memulai Development
 
 1. **Baca requirement terlebih dahulu**
+
    ```bash
    # Buka PRD.md dan ISSUES.md untuk memahami apa yang harus dikerjakan
    cat PRD.md | less
@@ -348,21 +393,24 @@ transaction({ id: someId })
    ```
 
 2. **Cek status saat ini**
+
    ```bash
    # Lihat issue mana yang selesai dan mana yang next
    grep "Status:" ISSUES.md | head -20
    ```
 
 3. **Mulai dev server**
+
    ```bash
    bun run dev
    ```
 
 4. **Buat changes dan test**
+
    ```bash
    # TypeScript check
    npm run typecheck
-   
+
    # Build
    npm run build
    ```
@@ -370,17 +418,20 @@ transaction({ id: someId })
 ### Sebelum Commit
 
 1. **Verifikasi changes**
+
    ```bash
    git status
    git diff
    ```
 
 2. **Check type errors**
+
    ```bash
    npm run typecheck
    ```
 
 3. **Build successfully**
+
    ```bash
    npm run build
    ```
@@ -406,6 +457,7 @@ ISSUES.md
 ```
 
 Jika tidak sengaja di-add:
+
 ```bash
 git rm --cached PRD.md ISSUES.md .kiro/settings/mcp.json
 git commit -m "chore: remove accidentally tracked files"
@@ -420,7 +472,9 @@ git commit -m "chore: remove accidentally tracked files"
 Untuk debugging dan troubleshooting, gunakan tools berikut:
 
 #### 1. Context7 (Documentation Lookup)
+
 Gunakan untuk mencari dokumentasi library, framework, dan API:
+
 ```bash
 # Contoh: Cari dokumentasi Vercel AI SDK
 context7 "Vercel AI SDK function calling"
@@ -433,13 +487,16 @@ context7 "better-sqlite3 prepared statements"
 ```
 
 **Kapan gunakan Context7:**
+
 - Mencari dokumentasi resmi library
 - Memahami API signature dan usage
 - Mencari best practices dari dokumentasi
 - Troubleshoot error yang spesifik ke library
 
 #### 2. Exa (Web Search)
+
 Gunakan untuk mencari solusi dari web dan Stack Overflow:
+
 ```bash
 # Contoh: Cari solusi untuk Electron IPC type safety
 exa "Electron IPC TypeScript type safety"
@@ -452,6 +509,7 @@ exa "Zustand store async data loading"
 ```
 
 **Kapan gunakan Exa:**
+
 - Mencari solusi untuk error yang tidak jelas
 - Mencari best practices dari community
 - Mencari contoh implementasi dari project lain
@@ -460,6 +518,7 @@ exa "Zustand store async data loading"
 ### Common Issues & Solutions
 
 #### Issue: Type Error di IPC Handler
+
 ```typescript
 // ❌ SALAH - Type tidak match
 ipcMain.handle('feature:action', async (_, payload: any) => {
@@ -473,37 +532,44 @@ ipcMain.handle('feature:action', async (_, payload: { id: string }) => {
 ```
 
 **Solusi:**
+
 - Selalu define type di `packages/shared/src/types/ipc.d.ts`
 - Update preload script dengan type yang sama
 - Gunakan `npm run typecheck` untuk verify
 
 #### Issue: SQLite Foreign Key Constraint
+
 ```
 Error: FOREIGN KEY constraint failed
 ```
 
 **Solusi:**
+
 - Gunakan cascade delete untuk related records
 - Implement transaction untuk atomic operations
 - Cek ISSUES.md untuk contoh cascade delete pattern
 
 #### Issue: Agent Tool Tidak Dipanggil
+
 ```
 Agent tidak memanggil tool yang sudah di-define
 ```
 
 **Solusi:**
+
 - Verify tool ada di `FILESYSTEM_TOOL_DECLARATIONS`
 - Verify tool handler ada di `executeFilesystemTool()` switch case
 - Check console log untuk error message
 - Verify project path di-pass dengan benar ke agent
 
 #### Issue: Git Command Tidak Berfungsi
+
 ```
 Error: Git repository tidak ditemukan
 ```
 
 **Solusi:**
+
 - Verify `cwd: projectRoot` di-pass ke execSync
 - Verify project path adalah valid git repository
 - Check git installation: `which git`
@@ -512,6 +578,7 @@ Error: Git repository tidak ditemukan
 ### Debugging Tips
 
 #### 1. Console Logging
+
 ```typescript
 // Main process
 console.log('Debug message:', variable)
@@ -520,6 +587,7 @@ console.log('Debug message:', variable)
 ```
 
 #### 2. SQLite Database Inspection
+
 ```bash
 # Inspect database
 sqlite3 ~/.myagent/data.db
@@ -530,11 +598,13 @@ SELECT * FROM conversations;
 ```
 
 #### 3. React DevTools
+
 - Gunakan React DevTools extension di browser
 - Inspect Zustand store state
 - Check component re-renders
 
 #### 4. Network Inspector
+
 - Buka DevTools (F12)
 - Check IPC calls di console
 - Verify payload dan response
@@ -544,18 +614,21 @@ SELECT * FROM conversations;
 ## 📚 File Kunci untuk Dipahami
 
 ### Core Architecture
+
 - **`src/main/ipc.ts`** — Semua IPC handlers (entry point untuk main process logic)
 - **`src/main/tools.ts`** — Filesystem dan git tools untuk AI agent
 - **`src/main/db.ts`** — SQLite setup dan migrations
 - **`src/preload/index.ts`** — Security bridge antara renderer dan main
 
 ### Frontend
+
 - **`src/renderer/src/App.tsx`** — Main app component dan routing
 - **`src/renderer/src/components/ChatPanel.tsx`** — Chat interface dengan agents
 - **`src/renderer/src/components/Sidebar.tsx`** — Project dan navigation sidebar
 - **`src/renderer/src/stores/project-store.ts`** — Project state management
 
 ### Type Definitions
+
 - **`packages/shared/src/types/ipc.d.ts`** — IPC API type definitions
 
 ---
@@ -575,17 +648,20 @@ Berdasarkan progress saat ini, item priority tinggi berikutnya adalah:
 ## 💡 Development Tips
 
 ### Debugging
+
 - Gunakan `console.log()` di main process (visible di terminal)
 - Gunakan React DevTools di renderer process
 - Inspect SQLite database: `sqlite3 ~/.myagent/data.db`
 
 ### Testing IPC Handlers
+
 - Add handler di `src/main/ipc.ts`
 - Add type di `packages/shared/src/types/ipc.d.ts`
 - Expose di `src/preload/index.ts`
 - Call dari renderer: `window.api.feature.action()`
 
 ### Performance
+
 - Gunakan git tools dengan `cwd: projectRoot` untuk ensure correct context
 - Implement caching untuk frequently accessed files
 - Gunakan debouncing untuk real-time updates (e.g., Mermaid preview)
@@ -593,6 +669,7 @@ Berdasarkan progress saat ini, item priority tinggi berikutnya adalah:
 ### Long-term Improvements
 
 #### Untuk Jangka Panjang
+
 Beberapa improvement yang bisa dipertimbangkan untuk future versions:
 
 1. **Streaming Response**
@@ -652,4 +729,3 @@ Saat menyelesaikan task atau menemukan pattern baru:
 **Last Updated:** 2026-05-14
 **Current Phase:** Phase 2 & 3 (AI Runtime + Workspace)
 **Next Focus:** Terminal Engine (Daemon + UI)
-

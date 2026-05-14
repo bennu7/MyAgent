@@ -21,7 +21,27 @@ export interface IpcApi {
       model?: string,
       options?: { projectId?: string; messageId?: string }
     ) => Promise<unknown>
-    onStream: (callback: (data: unknown) => void) => void
+    onStream: (callback: (data: { chunk: string; messageId: string }) => void) => () => void
+    onStreamEnd: (callback: (data: { messageId: string }) => void) => () => void
+    onToolCall: (
+      callback: (data: {
+        step: number
+        toolName: string
+        toolArgs: Record<string, unknown>
+        messageId: string
+        status: 'executing'
+      }) => void
+    ) => () => void
+    onToolCallComplete: (
+      callback: (data: {
+        step: number
+        toolName: string
+        toolArgs: Record<string, unknown>
+        messageId: string
+        status: 'completed'
+        result: unknown
+      }) => void
+    ) => () => void
     stop: (agentId: string) => Promise<void>
   }
   db: {
@@ -70,6 +90,33 @@ export interface IpcApi {
       content: string
     }) => Promise<{ success: boolean }>
     clear: (params: { projectId: string; agentId?: string }) => Promise<{ success: boolean }>
+  }
+  toolCall: {
+    save: (data: {
+      id: string
+      conversationId: string
+      projectId: string
+      agentId: string
+      step: number
+      toolName: string
+      toolArgs: Record<string, unknown>
+      toolResult?: unknown
+      status: 'executing' | 'completed'
+    }) => Promise<{ success: boolean }>
+    list: (params: { conversationId: string }) => Promise<
+      Array<{
+        id: string
+        conversation_id: string
+        project_id: string
+        agent_id: string
+        step: number
+        tool_name: string
+        tool_args: Record<string, unknown>
+        tool_result: unknown | null
+        status: string
+        created_at: string
+      }>
+    >
   }
 }
 
