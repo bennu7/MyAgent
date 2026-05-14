@@ -310,8 +310,22 @@ export function registerIpcHandlers(): void {
   })
 
   ipcMain.handle('project:delete', async (_, id: string) => {
-    db.prepare('DELETE FROM projects WHERE id = ?').run(id)
-    return { success: true }
+    try {
+      // Cascade delete: hapus semua data yang mereferensi project ini
+      // 1. Hapus conversations
+      db.prepare('DELETE FROM conversations WHERE project_id = ?').run(id)
+
+      // 2. Hapus artifacts
+      db.prepare('DELETE FROM artifacts WHERE project_id = ?').run(id)
+
+      // 3. Hapus project itu sendiri
+      db.prepare('DELETE FROM projects WHERE id = ?').run(id)
+
+      return { success: true }
+    } catch (error: unknown) {
+      console.error('Project delete error:', error)
+      throw error
+    }
   })
 
   ipcMain.handle('dialog:open-directory', async () => {
