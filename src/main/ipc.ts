@@ -216,8 +216,47 @@ export function registerIpcHandlers(): void {
         // ── 3. Setup tools (hanya jika ada project path) ──────────
         const tools = projectPath ? getFilesystemTools() : []
 
-        // ── 4. Agentic loop dengan streaming ────────────────────────
-        const contents: Content[] = [{ role: 'user', parts: [{ text: prompt }] }]
+        // ── 3b. Simpan user message ke database SEBELUM load history ──
+        // Ini penting agar conversation history include pesan user terbaru
+        if (projectId && messageId) {
+          db.prepare(
+            'INSERT INTO conversations (id, project_id, agent_id, role, content, created_at) VALUES (?, ?, ?, ?, ?, CURRENT_TIMESTAMP)'
+          ).run(messageId, projectId, agentId, 'user', prompt)
+        }
+
+        // ── 4. Load conversation history dari database ──────────────
+        const contents: Content[] = []
+        const MAX_HISTORY_MESSAGES = 20
+
+        if (projectId && agentId) {
+          const conversationHistory = db
+            .prepare(
+              `SELECT role, content FROM conversations 
+               WHERE project_id = ? AND agent_id = ? 
+               ORDER BY created_at ASC
+               LIMIT ?`
+            )
+            .all(projectId, agentId, MAX_HISTORY_MESSAGES) as Array<{
+            role: string
+            content: string
+          }>
+
+          // Tambahkan setiap pesan ke contents
+          // Convert role: 'assistant' → 'model' (Gemini API requirement)
+          for (const msg of conversationHistory) {
+            const role = msg.role === 'assistant' ? 'model' : msg.role
+            contents.push({
+              role: role as 'user' | 'model',
+              parts: [{ text: msg.content }]
+            })
+          }
+        }
+
+        // Tambahkan pesan user terbaru (jika belum ada di history)
+        // Ini untuk memastikan pesan user terbaru selalu ada di contents
+        contents.push({ role: 'user', parts: [{ text: prompt }] })
+
+        // ── 5. Agentic loop dengan streaming ────────────────────────
         const MAX_STEPS = 20
         let steps = 0
         let fullResponse = ''
@@ -322,7 +361,29 @@ export function registerIpcHandlers(): void {
           steps++
         }
 
-        // ── 5. Extract text response dari candidates ────────────────
+        // ── 5b. Jika response terakhir tidak ada text, minta final response ──
+        // Ini terjadi ketika response terakhir hanya berisi function calls
+        let lastContent = response.candidates?.[0]?.content
+        if (lastContent) {
+          const hasTextPart = lastContent.parts?.some((part: any) => part.text)
+          if (!hasTextPart && lastContent.parts?.some((part: any) => part.functionCall)) {
+            // Response terakhir hanya function calls, minta final response
+            console.log('Last response hanya function calls, requesting final response...')
+            contents.push(lastContent)
+            
+            // Kirim request tanpa tools untuk mendapatkan final text response
+            response = await ai.models.generateContent({
+              model: selectedModel,
+              contents,
+              config: {
+                systemInstruction: systemPrompt
+                // Jangan kirim tools agar AI hanya bisa memberikan text response
+              }
+            })
+          }
+        }
+
+        // ── 6. Extract text response dari candidates ────────────────
         let responseText = ''
         const candidate = response.candidates?.[0]
         if (candidate?.content?.parts) {
@@ -346,7 +407,7 @@ export function registerIpcHandlers(): void {
 
         fullResponse = responseText || 'Agent completed execution'
 
-        // ── 6. Kirim response via streaming (chunk by sentence) ──────
+        // ── 7. Kirim response via streaming (chunk by sentence) ──────
         // Split response by sentences untuk streaming effect
         const sentences = fullResponse.split(/(?<=[.!?])\s+/)
         for (const sentence of sentences) {
@@ -357,13 +418,8 @@ export function registerIpcHandlers(): void {
           }
         }
 
-        // ── 7. Simpan pesan ke conversations terlebih dahulu ────────
-        if (projectId && messageId) {
-          db.prepare(
-            'INSERT INTO conversations (id, project_id, agent_id, role, content, created_at) VALUES (?, ?, ?, ?, ?, CURRENT_TIMESTAMP)'
-          ).run(messageId, projectId, agentId, 'user', prompt)
-        }
-
+        // ── 8. Simpan assistant response ke conversations ──────────────
+        // User message sudah disimpan di section 3b sebelum agent execute
         let assistantId = ''
         if (projectId) {
           assistantId = randomUUID()
@@ -372,7 +428,7 @@ export function registerIpcHandlers(): void {
           ).run(assistantId, projectId, agentId, 'assistant', fullResponse)
         }
 
-        // ── 8. Simpan tool calls ke database (setelah conversations) ─
+        // ── 9. Simpan tool calls ke database (setelah conversations) ─
         if (projectId && assistantId && toolCallsToSave.length > 0) {
           const insertToolCall = db.prepare(`
             INSERT INTO tool_calls (id, conversation_id, project_id, agent_id, step, tool_name, tool_args, tool_result, status)
@@ -393,7 +449,7 @@ export function registerIpcHandlers(): void {
           }
         }
 
-        // ── 9. Send completion signal ────────────────────────────────
+        // ── 10. Send completion signal ───────────────────────────────
         event.sender.send('agent:stream-end', { messageId, assistantId })
 
         return { success: true, response: fullResponse }

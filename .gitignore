@@ -39,3 +39,5 @@ env.txt
 # Project specific ignores
 PRD.md
 ISSUES.md
+
+.workspace/

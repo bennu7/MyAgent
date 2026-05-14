@@ -35,6 +35,25 @@ function createWindow(): void {
     return { action: 'deny' }
   })
 
+  // Handle zoom shortcuts
+  mainWindow.webContents.on('before-input-event', (event, input) => {
+    // Cmd/Ctrl + Plus (zoom in)
+    if ((input.control || input.meta) && input.shift === false && input.key.toLowerCase() === '+') {
+      event.preventDefault()
+      mainWindow.webContents.zoomLevel += 0.5
+    }
+    // Cmd/Ctrl + Minus (zoom out)
+    if ((input.control || input.meta) && input.shift === false && input.key.toLowerCase() === '-') {
+      event.preventDefault()
+      mainWindow.webContents.zoomLevel -= 0.5
+    }
+    // Cmd/Ctrl + 0 (reset zoom)
+    if ((input.control || input.meta) && input.shift === false && input.key === '0') {
+      event.preventDefault()
+      mainWindow.webContents.zoomLevel = 0
+    }
+  })
+
   // HMR for renderer base on electron-vite cli.
   // Load the remote URL for development or the local html file for production.
   if (is.dev && process.env['ELECTRON_RENDERER_URL']) {

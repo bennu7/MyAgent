@@ -5,6 +5,7 @@ import { useChatHistory } from '../hooks/useChatHistory'
 import AgentDropdown from './dropdowns/AgentDropdown'
 import ModelDropdown from './dropdowns/ModelDropdown'
 import ToolCallsAccordion from './ToolCallsAccordion'
+import MarkdownResponse from './MarkdownResponse'
 
 interface ToolCall {
   id: string
@@ -531,12 +532,18 @@ export default function ChatPanel({ onOpenSettings }: Props): React.JSX.Element 
                   }`}
                 >
                   {msg.role === 'assistant' && msg.agentName && (
-                    <p className="text-[10px] uppercase tracking-wider text-emerald-500/70 font-medium mb-1">
+                    <p className="text-[10px] uppercase tracking-wider text-emerald-500/70 font-medium mb-2">
                       {msg.agentName}
                     </p>
                   )}
-                  <p className="whitespace-pre-wrap">{msg.content}</p>
-                  <p className="text-[10px] text-zinc-600 mt-1.5">
+                  {msg.role === 'assistant' ? (
+                    <div className="mb-2">
+                      <MarkdownResponse content={msg.content} />
+                    </div>
+                  ) : (
+                    <p className="whitespace-pre-wrap">{msg.content}</p>
+                  )}
+                  <p className="text-[10px] text-zinc-600 mt-2">
                     {msg.timestamp.toLocaleTimeString('id-ID', {
                       hour: '2-digit',
                       minute: '2-digit'
