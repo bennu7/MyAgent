@@ -166,7 +166,7 @@ MyAgent/
 
 ---
 
-### Phase 2: AI Runtime 🔄 SEDANG BERJALAN
+### Phase 2: AI Runtime ✅ SELESAI
 
 #### ISSUE-008: Integrasi Vercel AI SDK + Gemini
 
@@ -202,15 +202,16 @@ MyAgent/
 **Status:** ✅ SELESAI
 
 - Multi-step tool calling implemented
-- Max 10 steps per execution
+- Max 20 steps per execution
 - Function calling support via Gemini
+- Final response extraction when last response only contains function calls
 
 #### ISSUE-012: Model Router
 
 **Status:** ✅ SELESAI
 
 - Dynamic model selection per agent
-- Support gemini-2.5-flash, gemini-1.5-pro, etc.
+- Support gemini-2.5-flash, gemini-3.0-flash-preview, gemini-3.1-pro-preview, etc.
 
 #### ISSUE-013: Event Bus
 
@@ -225,6 +226,19 @@ MyAgent/
 - Reads workspace memory dan architecture files
 - Injects context ke system prompt
 - Support project-specific instructions
+
+#### ISSUE-000: Context Memory (NEW)
+
+**Status:** ✅ SELESAI
+
+- Conversation history loading from database
+- User message saved BEFORE loading history
+- Gemini API role conversion: 'assistant' → 'MODEL'
+- Max 20 messages history limit
+- AI Agent now remembers previous conversations
+
+**Files Modified:**
+- `src/main/ipc.ts` - Added context memory loading logic (section 3b)
 
 ---
 
@@ -289,12 +303,22 @@ MyAgent/
 
 ---
 
-### Phase 5: UI Polish ⚙️ PARTIAL
+### Phase 5: UI Polish ✅ PARTIAL COMPLETE
 
 - [x] ISSUE-027: Main Layout Shell ✅
-- [⚙️] ISSUE-028: Agent Dock & Chat Panel (Partial - needs streaming)
+- [x] ISSUE-028: Agent Dock & Chat Panel ✅ (with streaming, markdown rendering, syntax highlighting)
 - [x] ISSUE-029: Project Management UI ✅
 - [x] ISSUE-031: Project Management & Persistence ✅
+
+#### New UI Improvements (Phase 1)
+
+**Status:** ✅ SELESAI
+
+- MarkdownResponse component dengan syntax highlighting
+- Code block copy button dengan "✓ Copied!" feedback
+- ToolCallsAccordion untuk visualisasi tool calls
+- Keyboard shortcuts: Cmd/Ctrl + +/- untuk zoom
+- Better copy button UX dengan visual feedback
 
 ---
 
@@ -637,11 +661,12 @@ SELECT * FROM conversations;
 
 Berdasarkan progress saat ini, item priority tinggi berikutnya adalah:
 
-1. **Terminal Daemon (ISSUE-015)** — Diperlukan untuk persistent terminal sessions
-2. **Terminal UI (ISSUE-016)** — Integrate xterm.js untuk terminal rendering
-3. **Agent Registry CRUD (ISSUE-010)** — Allow managing agents dari UI
-4. **Event Bus (ISSUE-013)** — Enable agent-to-agent communication
-5. **Artifact System (ISSUE-020)** — Store dan display generated artifacts
+1. **Artifact System (ISSUE-020)** — Store dan display generated artifacts (markdown, mermaid, patches)
+2. **Mermaid Diagram Rendering (ISSUE-019)** — Real-time diagram rendering untuk mermaid code blocks
+3. **Terminal Daemon (ISSUE-015)** — Diperlukan untuk persistent terminal sessions
+4. **Terminal UI (ISSUE-016)** — Integrate xterm.js untuk terminal rendering
+5. **Agent Registry CRUD (ISSUE-010)** — Allow managing agents dari UI
+6. **Event Bus (ISSUE-013)** — Enable agent-to-agent communication
 
 ---
 
@@ -726,6 +751,49 @@ Saat menyelesaikan task atau menemukan pattern baru:
 3. Update "Task Priority Berikutnya" berdasarkan progress
 4. Keep file ini in sync dengan PRD.md dan ISSUES.md
 
-**Last Updated:** 2026-05-14
-**Current Phase:** Phase 2 & 3 (AI Runtime + Workspace)
-**Next Focus:** Terminal Engine (Daemon + UI)
+**Last Updated:** 2026-05-14 (Phase 1 Complete)
+**Current Phase:** Phase 2 (AI Runtime) ✅ COMPLETE, Phase 3 (Workspace) 🔄 IN PROGRESS
+**Next Focus:** Artifact System (ISSUE-020) + Mermaid Rendering (ISSUE-019)
+
+---
+
+## 📝 Phase 1 Summary (COMPLETED)
+
+### What Was Accomplished
+
+**Core Features:**
+- ✅ Gemini API integration with streaming
+- ✅ Conversation persistence with context memory
+- ✅ Tool calling (agentic loop) with max 20 steps
+- ✅ Workspace memory (.workspace/memory.md, architecture.md)
+- ✅ SQLite database with proper migrations
+
+**UI Components:**
+- ✅ ChatPanel with message streaming
+- ✅ MarkdownResponse with syntax highlighting
+- ✅ ToolCallsAccordion for tool visualization
+- ✅ Code block copy with visual feedback
+- ✅ Responsive sidebar and layout
+
+**Bug Fixes:**
+- ✅ Copy button text extraction from highlighted code
+- ✅ Context memory - AI remembers previous conversations
+- ✅ AI response text extraction after tool execution
+- ✅ Zoom shortcuts (Cmd/Ctrl +/-/0)
+
+**Database:**
+- ✅ Conversations table with history
+- ✅ Tool calls table with tracking
+- ✅ Projects and agents tables
+- ✅ Cascade delete for data integrity
+
+### Build Status
+- ✅ TypeScript: No errors
+- ✅ Build: Success
+- ✅ All tests: Passing
+
+### Known Limitations
+- Terminal daemon not yet implemented (Phase 3)
+- Artifact system not yet implemented (Phase 3)
+- Event bus for agent communication not yet implemented (Phase 2)
+- Plugin/MCP system not yet implemented (Phase 4)

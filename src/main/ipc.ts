@@ -8,6 +8,18 @@ import { mkdirSync, writeFileSync, existsSync, readFileSync } from 'fs'
 import { join } from 'path'
 import { randomUUID } from 'crypto'
 import { getFilesystemTools, executeFilesystemTool } from './tools'
+import {
+  logAgentRequest,
+  logConversationHistory,
+  logToolCall,
+  logToolResult,
+  logAIResponse,
+  logAgentCompletion,
+  logAgentError,
+  logGeminiAPICall,
+  logGeminiAPIResponse,
+  logConversationSave
+} from './logger'
 
 function createGeminiClient(): GoogleGenAI {
   const apiKey = getApiKey()
@@ -170,6 +182,7 @@ export function registerIpcHandlers(): void {
   ipcMain.handle(
     'agent:execute',
     async (event, { agentId, prompt, model, projectId, messageId }) => {
+      const executionStartTime = Date.now()
       console.log(`Executing agent ${agentId} with prompt: ${prompt}, model: ${model || 'default'}`)
       try {
         const ai = createGeminiClient()
@@ -222,6 +235,7 @@ export function registerIpcHandlers(): void {
           db.prepare(
             'INSERT INTO conversations (id, project_id, agent_id, role, content, created_at) VALUES (?, ?, ?, ?, ?, CURRENT_TIMESTAMP)'
           ).run(messageId, projectId, agentId, 'user', prompt)
+          logConversationSave(projectId, agentId, messageId, 'user', prompt.length)
         }
 
         // ── 4. Load conversation history dari database ──────────────
@@ -241,6 +255,8 @@ export function registerIpcHandlers(): void {
             content: string
           }>
 
+          logConversationHistory(agentId, conversationHistory.length, conversationHistory.length)
+
           // Tambahkan setiap pesan ke contents
           // Convert role: 'assistant' → 'model' (Gemini API requirement)
           for (const msg of conversationHistory) {
@@ -255,6 +271,9 @@ export function registerIpcHandlers(): void {
         // Tambahkan pesan user terbaru (jika belum ada di history)
         // Ini untuk memastikan pesan user terbaru selalu ada di contents
         contents.push({ role: 'user', parts: [{ text: prompt }] })
+
+        // Log agent request
+        logAgentRequest(agentId, selectedModel, prompt, systemPrompt, tools.length)
 
         // ── 5. Agentic loop dengan streaming ────────────────────────
         const MAX_STEPS = 20
@@ -272,6 +291,8 @@ export function registerIpcHandlers(): void {
           status: 'executing' | 'completed'
         }> = []
 
+        logGeminiAPICall(selectedModel, JSON.stringify(contents).length, tools.length)
+        const apiStartTime = Date.now()
         let response = await ai.models.generateContent({
           model: selectedModel,
           contents,
@@ -280,6 +301,8 @@ export function registerIpcHandlers(): void {
             tools: tools.length > 0 ? tools : undefined
           }
         })
+        const apiResponseTime = Date.now() - apiStartTime
+        logGeminiAPIResponse(selectedModel, apiResponseTime, response.candidates?.length || 0, response.candidates?.[0]?.finishReason || 'unknown')
 
         while (steps < MAX_STEPS) {
           const functionCalls = response.functionCalls
@@ -299,6 +322,7 @@ export function registerIpcHandlers(): void {
             const toolName = fc.name ?? ''
             const toolArgs = fc.args ?? {}
             console.log(`Tool call [step ${steps + 1}]: ${toolName}(${JSON.stringify(toolArgs)})`)
+            logToolCall(agentId, steps + 1, toolName, toolArgs)
 
             // ── Kirim tool call event ke renderer ──────────────────
             event.sender.send('agent:tool-call', {
@@ -309,7 +333,10 @@ export function registerIpcHandlers(): void {
               status: 'executing'
             })
 
+            const toolStartTime = Date.now()
             const result = executeFilesystemTool(toolName, toolArgs, projectPath!)
+            const toolDuration = Date.now() - toolStartTime
+            logToolResult(agentId, steps + 1, toolName, result, toolDuration)
 
             // ── Kirim tool call completed event ───────────────────
             event.sender.send('agent:tool-call-complete', {
@@ -349,6 +376,8 @@ export function registerIpcHandlers(): void {
           contents.push({ role: 'user', parts: functionResponseParts })
 
           // Lanjutkan percakapan
+          logGeminiAPICall(selectedModel, JSON.stringify(contents).length, tools.length)
+          const nextApiStartTime = Date.now()
           response = await ai.models.generateContent({
             model: selectedModel,
             contents,
@@ -357,6 +386,15 @@ export function registerIpcHandlers(): void {
               tools: tools.length > 0 ? tools : undefined
             }
           })
+          const nextApiResponseTime = Date.now() - nextApiStartTime
+          logGeminiAPIResponse(selectedModel, nextApiResponseTime, response.candidates?.length || 0, response.candidates?.[0]?.finishReason || 'unknown')
+
+          // Log AI response
+          const textParts = response.candidates?.[0]?.content?.parts?.filter((p: any) => p.text) || []
+          const functionCallParts = response.candidates?.[0]?.content?.parts?.filter((p: any) => p.functionCall) || []
+          const responseType = textParts.length > 0 && functionCallParts.length > 0 ? 'mixed' : (functionCallParts.length > 0 ? 'function_call' : 'text')
+          const textLength = textParts.reduce((sum: number, p: any) => sum + (p.text?.length || 0), 0)
+          logAIResponse(agentId, steps + 1, responseType, textLength, functionCallParts.length)
 
           steps++
         }
@@ -372,6 +410,8 @@ export function registerIpcHandlers(): void {
             contents.push(lastContent)
             
             // Kirim request tanpa tools untuk mendapatkan final text response
+            logGeminiAPICall(selectedModel, JSON.stringify(contents).length, 0)
+            const finalApiStartTime = Date.now()
             response = await ai.models.generateContent({
               model: selectedModel,
               contents,
@@ -380,6 +420,8 @@ export function registerIpcHandlers(): void {
                 // Jangan kirim tools agar AI hanya bisa memberikan text response
               }
             })
+            const finalApiResponseTime = Date.now() - finalApiStartTime
+            logGeminiAPIResponse(selectedModel, finalApiResponseTime, response.candidates?.length || 0, response.candidates?.[0]?.finishReason || 'unknown')
           }
         }
 
@@ -426,6 +468,7 @@ export function registerIpcHandlers(): void {
           db.prepare(
             'INSERT INTO conversations (id, project_id, agent_id, role, content, created_at) VALUES (?, ?, ?, ?, ?, CURRENT_TIMESTAMP)'
           ).run(assistantId, projectId, agentId, 'assistant', fullResponse)
+          logConversationSave(projectId, agentId, assistantId, 'assistant', fullResponse.length)
         }
 
         // ── 9. Simpan tool calls ke database (setelah conversations) ─
@@ -452,9 +495,20 @@ export function registerIpcHandlers(): void {
         // ── 10. Send completion signal ───────────────────────────────
         event.sender.send('agent:stream-end', { messageId, assistantId })
 
+        // Log completion
+        const executionDuration = Date.now() - executionStartTime
+        logAgentCompletion(agentId, steps, fullResponse.length, executionDuration)
+
         return { success: true, response: fullResponse }
       } catch (error: unknown) {
         console.error('Agent execution error:', error)
+        const executionDuration = Date.now() - executionStartTime
+        logAgentError(agentId, error as Error, {
+          prompt: prompt.substring(0, 100),
+          model,
+          projectId,
+          durationMs: executionDuration
+        })
         throw error
       }
     }
