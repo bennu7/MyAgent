@@ -10,7 +10,6 @@
 
 File-file berikut adalah **LOCAL ONLY** dan **TIDAK BOLEH** di-commit ke git:
 
-- `PRD.md` — Product Requirements Document (referensi lokal)
 - `ISSUES.md` — Development task tracking (referensi lokal)
 - `.kiro/settings/mcp.json` — MCP server configuration dengan API credentials
 
@@ -143,7 +142,7 @@ MyAgent/
 │   ├── agents/            ← Agent runtime (future)
 │   ├── event-bus/         ← Event system (future)
 │   └── plugin-sdk/        ← MCP plugin system (future)
-├── PRD.md                 ← ⚠️ LOCAL ONLY - Product spec
+├── PRD.md                 ← ✅ PUSH - Product spec
 ├── ISSUES.md              ← ⚠️ LOCAL ONLY - Task tracking
 └── AGENTS.md              ← ✅ PUSH - Development guide
 ```
@@ -238,6 +237,7 @@ MyAgent/
 - AI Agent now remembers previous conversations
 
 **Files Modified:**
+
 - `src/main/ipc.ts` - Added context memory loading logic (section 3b)
 
 ---
@@ -475,7 +475,6 @@ transaction({ id: someId })
 
 ```bash
 # File-file ini akan di-reject jika di-push
-PRD.md
 ISSUES.md
 .kiro/settings/mcp.json
 ```
@@ -483,7 +482,7 @@ ISSUES.md
 Jika tidak sengaja di-add:
 
 ```bash
-git rm --cached PRD.md ISSUES.md .kiro/settings/mcp.json
+git rm --cached ISSUES.md .kiro/settings/mcp.json
 git commit -m "chore: remove accidentally tracked files"
 ```
 
@@ -762,6 +761,7 @@ Saat menyelesaikan task atau menemukan pattern baru:
 ### What Was Accomplished
 
 **Core Features:**
+
 - ✅ Gemini API integration with streaming
 - ✅ Conversation persistence with context memory
 - ✅ Tool calling (agentic loop) with max 20 steps
@@ -769,6 +769,7 @@ Saat menyelesaikan task atau menemukan pattern baru:
 - ✅ SQLite database with proper migrations
 
 **UI Components:**
+
 - ✅ ChatPanel with message streaming
 - ✅ MarkdownResponse with syntax highlighting
 - ✅ ToolCallsAccordion for tool visualization
@@ -776,23 +777,27 @@ Saat menyelesaikan task atau menemukan pattern baru:
 - ✅ Responsive sidebar and layout
 
 **Bug Fixes:**
+
 - ✅ Copy button text extraction from highlighted code
 - ✅ Context memory - AI remembers previous conversations
 - ✅ AI response text extraction after tool execution
 - ✅ Zoom shortcuts (Cmd/Ctrl +/-/0)
 
 **Database:**
+
 - ✅ Conversations table with history
 - ✅ Tool calls table with tracking
 - ✅ Projects and agents tables
 - ✅ Cascade delete for data integrity
 
 ### Build Status
+
 - ✅ TypeScript: No errors
 - ✅ Build: Success
 - ✅ All tests: Passing
 
 ### Known Limitations
+
 - Terminal daemon not yet implemented (Phase 3)
 - Artifact system not yet implemented (Phase 3)
 - Event bus for agent communication not yet implemented (Phase 2)

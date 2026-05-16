@@ -37,7 +37,8 @@ pnpm-debug.log*
 env.txt
 
 # Project specific ignores
-PRD.md
+PRD-v1-previously.md
+PRD-v2-previously.md
 ISSUES.md
 
 .workspace/
