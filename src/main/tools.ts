@@ -38,7 +38,7 @@ export const FILESYSTEM_TOOL_DECLARATIONS: FunctionDeclaration[] = [
   {
     name: 'searchCode',
     description:
-      'Cari teks atau pattern di seluruh file dalam project. Berguna untuk menemukan nama fungsi, variabel, atau pola tertentu.',
+      'Cari teks atau pattern di seluruh file dalam project (semua file type didukung). Berguna untuk menemukan nama fungsi, variabel, atau pola tertentu di code, config, docs, atau file apapun.',
     parameters: {
       type: Type.OBJECT,
       properties: {
@@ -184,25 +184,26 @@ export function executeFilesystemTool(
         const safePath = resolveSafePath(dir, projectRoot)
 
         const escapedPattern = pattern.replace(/'/g, "'\\''")
+
+        // Support semua file type tanpa filter
+        // Exclude common non-code directories untuk performance
         const cmd = [
           'grep -r',
-          '--include="*.ts"',
-          '--include="*.tsx"',
-          '--include="*.js"',
-          '--include="*.jsx"',
-          '--include="*.json"',
-          '--include="*.md"',
-          '--include="*.html"',
-          '--include="*.css"',
-          '--include="*.scss"',
-          '--include="*.sass"',
-          '--include="*.dart"',
-          '--include="*.yaml"',
-          '--include="*.yml"',
-          '--include="*.toml"',
-          '--include="*.env"',
-          '--include="*.env.*"',
-          '--include="*.py"',
+          '--exclude-dir=node_modules',
+          '--exclude-dir=.git',
+          '--exclude-dir=.workspace',
+          '--exclude-dir=dist',
+          '--exclude-dir=out',
+          '--exclude-dir=build',
+          '--exclude-dir=.next',
+          '--exclude-dir=.nuxt',
+          '--exclude-dir=coverage',
+          '--exclude-dir=.pytest_cache',
+          '--exclude-dir=__pycache__',
+          '--exclude-dir=.venv',
+          '--exclude-dir=venv',
+          '--exclude-dir=.vscode',
+          '--exclude-dir=.idea',
           `-l '${escapedPattern}'`,
           `"${safePath}"`,
           '2>/dev/null || true'

@@ -302,7 +302,12 @@ export function registerIpcHandlers(): void {
           }
         })
         const apiResponseTime = Date.now() - apiStartTime
-        logGeminiAPIResponse(selectedModel, apiResponseTime, response.candidates?.length || 0, response.candidates?.[0]?.finishReason || 'unknown')
+        logGeminiAPIResponse(
+          selectedModel,
+          apiResponseTime,
+          response.candidates?.length || 0,
+          response.candidates?.[0]?.finishReason || 'unknown'
+        )
 
         while (steps < MAX_STEPS) {
           const functionCalls = response.functionCalls
@@ -387,13 +392,28 @@ export function registerIpcHandlers(): void {
             }
           })
           const nextApiResponseTime = Date.now() - nextApiStartTime
-          logGeminiAPIResponse(selectedModel, nextApiResponseTime, response.candidates?.length || 0, response.candidates?.[0]?.finishReason || 'unknown')
+          logGeminiAPIResponse(
+            selectedModel,
+            nextApiResponseTime,
+            response.candidates?.length || 0,
+            response.candidates?.[0]?.finishReason || 'unknown'
+          )
 
           // Log AI response
-          const textParts = response.candidates?.[0]?.content?.parts?.filter((p: any) => p.text) || []
-          const functionCallParts = response.candidates?.[0]?.content?.parts?.filter((p: any) => p.functionCall) || []
-          const responseType = textParts.length > 0 && functionCallParts.length > 0 ? 'mixed' : (functionCallParts.length > 0 ? 'function_call' : 'text')
-          const textLength = textParts.reduce((sum: number, p: any) => sum + (p.text?.length || 0), 0)
+          const textParts =
+            response.candidates?.[0]?.content?.parts?.filter((p: any) => p.text) || []
+          const functionCallParts =
+            response.candidates?.[0]?.content?.parts?.filter((p: any) => p.functionCall) || []
+          const responseType =
+            textParts.length > 0 && functionCallParts.length > 0
+              ? 'mixed'
+              : functionCallParts.length > 0
+                ? 'function_call'
+                : 'text'
+          const textLength = textParts.reduce(
+            (sum: number, p: any) => sum + (p.text?.length || 0),
+            0
+          )
           logAIResponse(agentId, steps + 1, responseType, textLength, functionCallParts.length)
 
           steps++
@@ -408,7 +428,7 @@ export function registerIpcHandlers(): void {
             // Response terakhir hanya function calls, minta final response
             console.log('Last response hanya function calls, requesting final response...')
             contents.push(lastContent)
-            
+
             // Kirim request tanpa tools untuk mendapatkan final text response
             logGeminiAPICall(selectedModel, JSON.stringify(contents).length, 0)
             const finalApiStartTime = Date.now()
@@ -421,7 +441,12 @@ export function registerIpcHandlers(): void {
               }
             })
             const finalApiResponseTime = Date.now() - finalApiStartTime
-            logGeminiAPIResponse(selectedModel, finalApiResponseTime, response.candidates?.length || 0, response.candidates?.[0]?.finishReason || 'unknown')
+            logGeminiAPIResponse(
+              selectedModel,
+              finalApiResponseTime,
+              response.candidates?.length || 0,
+              response.candidates?.[0]?.finishReason || 'unknown'
+            )
           }
         }
 

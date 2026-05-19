@@ -31,7 +31,13 @@ function formatLogEntry(entry: LogEntry): string {
   return `[${timestamp}] [${level}] [${category}] ${message}${dataStr}\n`
 }
 
-export function logAgentRequest(agentId: string, model: string, prompt: string, systemPrompt: string, toolCount: number): void {
+export function logAgentRequest(
+  agentId: string,
+  model: string,
+  prompt: string,
+  systemPrompt: string,
+  toolCount: number
+): void {
   const entry: LogEntry = {
     timestamp: new Date().toISOString(),
     level: LogLevel.INFO,
@@ -51,7 +57,11 @@ export function logAgentRequest(agentId: string, model: string, prompt: string, 
   console.log(`[AGENT_REQUEST] ${agentId} - Model: ${model}, Prompt length: ${prompt.length}`)
 }
 
-export function logConversationHistory(agentId: string, historyCount: number, totalMessages: number): void {
+export function logConversationHistory(
+  agentId: string,
+  historyCount: number,
+  totalMessages: number
+): void {
   const entry: LogEntry = {
     timestamp: new Date().toISOString(),
     level: LogLevel.DEBUG,
@@ -65,10 +75,17 @@ export function logConversationHistory(agentId: string, historyCount: number, to
     }
   }
   appendFileSync(LOG_FILE, formatLogEntry(entry))
-  console.log(`[CONVERSATION_HISTORY] ${agentId} - Loaded ${historyCount} messages (total: ${totalMessages})`)
+  console.log(
+    `[CONVERSATION_HISTORY] ${agentId} - Loaded ${historyCount} messages (total: ${totalMessages})`
+  )
 }
 
-export function logToolCall(agentId: string, step: number, toolName: string, toolArgs: Record<string, unknown>): void {
+export function logToolCall(
+  agentId: string,
+  step: number,
+  toolName: string,
+  toolArgs: Record<string, unknown>
+): void {
   const entry: LogEntry = {
     timestamp: new Date().toISOString(),
     level: LogLevel.INFO,
@@ -86,7 +103,13 @@ export function logToolCall(agentId: string, step: number, toolName: string, too
   console.log(`[TOOL_CALL] Step ${step}: ${toolName}`)
 }
 
-export function logToolResult(agentId: string, step: number, toolName: string, result: unknown, duration: number): void {
+export function logToolResult(
+  agentId: string,
+  step: number,
+  toolName: string,
+  result: unknown,
+  duration: number
+): void {
   const resultStr = JSON.stringify(result)
   const entry: LogEntry = {
     timestamp: new Date().toISOString(),
@@ -106,7 +129,13 @@ export function logToolResult(agentId: string, step: number, toolName: string, r
   console.log(`[TOOL_RESULT] Step ${step}: ${toolName} - ${duration}ms`)
 }
 
-export function logAIResponse(agentId: string, step: number, responseType: 'text' | 'function_call' | 'mixed', textLength: number, functionCallCount: number): void {
+export function logAIResponse(
+  agentId: string,
+  step: number,
+  responseType: 'text' | 'function_call' | 'mixed',
+  textLength: number,
+  functionCallCount: number
+): void {
   const entry: LogEntry = {
     timestamp: new Date().toISOString(),
     level: LogLevel.INFO,
@@ -123,10 +152,17 @@ export function logAIResponse(agentId: string, step: number, responseType: 'text
     }
   }
   appendFileSync(LOG_FILE, formatLogEntry(entry))
-  console.log(`[AI_RESPONSE] Step ${step}: ${responseType} (text: ${textLength}, calls: ${functionCallCount})`)
+  console.log(
+    `[AI_RESPONSE] Step ${step}: ${responseType} (text: ${textLength}, calls: ${functionCallCount})`
+  )
 }
 
-export function logAgentCompletion(agentId: string, totalSteps: number, responseLength: number, duration: number): void {
+export function logAgentCompletion(
+  agentId: string,
+  totalSteps: number,
+  responseLength: number,
+  duration: number
+): void {
   const entry: LogEntry = {
     timestamp: new Date().toISOString(),
     level: LogLevel.INFO,
@@ -144,7 +180,11 @@ export function logAgentCompletion(agentId: string, totalSteps: number, response
   console.log(`[AGENT_COMPLETION] ${agentId} - Steps: ${totalSteps}, Duration: ${duration}ms`)
 }
 
-export function logAgentError(agentId: string, error: Error, context: Record<string, unknown>): void {
+export function logAgentError(
+  agentId: string,
+  error: Error,
+  context: Record<string, unknown>
+): void {
   const entry: LogEntry = {
     timestamp: new Date().toISOString(),
     level: LogLevel.ERROR,
@@ -176,10 +216,17 @@ export function logGeminiAPICall(model: string, contentLength: number, toolCount
     }
   }
   appendFileSync(LOG_FILE, formatLogEntry(entry))
-  console.log(`[GEMINI_API_CALL] Model: ${model}, Content: ${contentLength} chars, Tools: ${toolCount}`)
+  console.log(
+    `[GEMINI_API_CALL] Model: ${model}, Content: ${contentLength} chars, Tools: ${toolCount}`
+  )
 }
 
-export function logGeminiAPIResponse(model: string, responseTime: number, candidatesCount: number, finishReason: string): void {
+export function logGeminiAPIResponse(
+  model: string,
+  responseTime: number,
+  candidatesCount: number,
+  finishReason: string
+): void {
   const entry: LogEntry = {
     timestamp: new Date().toISOString(),
     level: LogLevel.DEBUG,
@@ -193,10 +240,16 @@ export function logGeminiAPIResponse(model: string, responseTime: number, candid
     }
   }
   appendFileSync(LOG_FILE, formatLogEntry(entry))
-  console.log(`[GEMINI_API_RESPONSE] Model: ${model}, Time: ${responseTime}ms, Reason: ${finishReason}`)
+  console.log(
+    `[GEMINI_API_RESPONSE] Model: ${model}, Time: ${responseTime}ms, Reason: ${finishReason}`
+  )
 }
 
-export function logGeminiAPIError(model: string, error: Error, requestData: Record<string, unknown>): void {
+export function logGeminiAPIError(
+  model: string,
+  error: Error,
+  requestData: Record<string, unknown>
+): void {
   const entry: LogEntry = {
     timestamp: new Date().toISOString(),
     level: LogLevel.ERROR,
@@ -214,7 +267,13 @@ export function logGeminiAPIError(model: string, error: Error, requestData: Reco
   console.error(`[GEMINI_API_ERROR] Model: ${model} - ${error.message}`)
 }
 
-export function logConversationSave(projectId: string, agentId: string, messageId: string, role: string, contentLength: number): void {
+export function logConversationSave(
+  projectId: string,
+  agentId: string,
+  messageId: string,
+  role: string,
+  contentLength: number
+): void {
   const entry: LogEntry = {
     timestamp: new Date().toISOString(),
     level: LogLevel.DEBUG,

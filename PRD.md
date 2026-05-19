@@ -652,17 +652,17 @@ Parallel executors should use `Promise.allSettled()` so one failed subtask does 
 
 Filesystem tools:
 
-- `readFile`
-- `listFiles`
-- `searchCode`
+- `readFile` — Read file content (all file types)
+- `listFiles` — List directory contents
+- `searchCode` — Search pattern in all files (all file types supported, no filter)
 
 Git tools:
 
-- `gitStatus`
-- `gitLog`
-- `gitDiff`
-- `gitBranch`
-- `gitRemote`
+- `gitStatus` — Show git status
+- `gitLog` — Show commit history
+- `gitDiff` — Show uncommitted changes
+- `gitBranch` — List branches
+- `gitRemote` — Show remote configuration
 
 ### 12.2 Planned Tools
 

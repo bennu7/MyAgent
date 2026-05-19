@@ -23,7 +23,7 @@ File-file ini sudah ada di `.gitignore` dan akan diabaikan oleh git. Jika tidak 
 
 ## 📋 Panduan Commit Message
 
-Semua commit harus menggunakan **Bahasa Inggris Profesional** dengan deskripsi yang jelas dan ringkas. Ikuti pola-pola berikut:
+Semua commit harus menggunakan **Bahasa Inggris Profesional** dengan deskripsi yang jelas dan ringkas, serta hindari footer bawaan AI Agent apapun. Ikuti pola-pola berikut:
 
 ### Tipe Commit
 
@@ -179,10 +179,11 @@ MyAgent/
 
 **Status:** ✅ SELESAI (Partial - Filesystem & Git Tools)
 
-- Filesystem tools: `readFile`, `listFiles`, `searchCode`
+- Filesystem tools: `readFile`, `listFiles`, `searchCode` (all file types supported)
 - Git tools: `gitStatus`, `gitLog`, `gitDiff`, `gitBranch`, `gitRemote`
 - Path traversal security implemented
 - Error handling untuk missing tools
+- **searchCode now supports all file types** — No file type filter, searches in any file (.go, .rs, .java, .sql, Dockerfile, Makefile, etc.)
 
 **Langkah Berikutnya:**
 

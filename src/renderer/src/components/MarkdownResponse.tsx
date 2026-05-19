@@ -75,9 +75,7 @@ export default function MarkdownResponse({ content }: Props): React.JSX.Element 
           ),
 
           // Paragraphs
-          p: ({ children }) => (
-            <p className="text-zinc-300 mb-3 leading-relaxed">{children}</p>
-          ),
+          p: ({ children }) => <p className="text-zinc-300 mb-3 leading-relaxed">{children}</p>,
 
           // Code blocks with copy button
           code: ({ inline, className, children }: any) => {
@@ -141,9 +139,7 @@ export default function MarkdownResponse({ content }: Props): React.JSX.Element 
           ol: ({ children }) => (
             <ol className="list-decimal list-inside text-zinc-300 mb-3 space-y-1">{children}</ol>
           ),
-          li: ({ children }) => (
-            <li className="text-zinc-300">{children}</li>
-          ),
+          li: ({ children }) => <li className="text-zinc-300">{children}</li>,
 
           // Blockquotes
           blockquote: ({ children }) => (
@@ -182,16 +178,14 @@ export default function MarkdownResponse({ content }: Props): React.JSX.Element 
               {children}
             </th>
           ),
-          td: ({ children }) => (
-            <td className="border border-zinc-700 px-3 py-2">{children}</td>
-          ),
+          td: ({ children }) => <td className="border border-zinc-700 px-3 py-2">{children}</td>,
 
           // Horizontal rule
           hr: () => <hr className="my-4 border-zinc-700" />,
 
           // Strong & emphasis
           strong: ({ children }) => <strong className="font-bold text-zinc-100">{children}</strong>,
-          em: ({ children }) => <em className="italic text-zinc-300">{children}</em>,
+          em: ({ children }) => <em className="italic text-zinc-300">{children}</em>
         }}
       >
         {sanitizedContent}
