@@ -291,8 +291,30 @@ Implemented:
 - Conversation history loading with max 20 messages.
 - Tool call streaming events.
 - Tool call persistence.
+- **Agent execution cancellation** with cancel button.
 
-### 7.3 Phase 5 — UI Polish: Partial Complete
+### 7.3 Phase 4 — Provider Gateway & Multi-provider: Partial Complete
+
+Implemented:
+
+- **ProviderGateway abstraction** with ModelProvider interface.
+- **Gemini provider** with model listing and generation.
+- **OpenAI provider** with model listing and generation.
+- **OpenRouter provider** with 357+ models from multiple providers.
+- **Custom models** support with provider routing.
+- **Model context window metadata** (tokens, pricing) from OpenRouter API.
+- **Provider filtering** - only show models from providers with active API keys.
+- **Dynamic model grouping** by provider name in UI.
+- **Context window display** in model dropdown (e.g., "1000K").
+
+Not yet implemented:
+
+- Anthropic provider.
+- Ollama/local provider.
+- Provider settings UI for API key management.
+- Default model per agent role.
+- Cost tracking dashboard.
+- Provider-specific safety rules.
 
 Implemented:
 
@@ -308,18 +330,26 @@ Implemented:
 - Clear history button.
 - Keyboard zoom shortcut improvements.
 
-### 7.4 Implemented Persistence
+### 7.5 Phase 5 — UI Polish: Partial Complete
 
 Implemented:
 
-- Project CRUD via IPC.
-- `.workspace/` initialization.
-- `memory.md` and `architecture.md` templates.
-- Conversation save/list/clear.
-- Tool calls save/list.
-- Cascade project delete for related data.
+- Main layout shell.
+- Sidebar with project list and create project modal.
+- Chat panel with streaming response.
+- Markdown rendering.
+- Syntax highlighting.
+- Copy code button with feedback.
+- Tool calls accordion.
+- Agent dropdown.
+- Model dropdown with context window info.
+- Clear history button.
+- Keyboard zoom shortcut improvements.
+- **Cancel button** for stopping agent execution.
+- **Provider filtering** - only show models from active providers.
+- **Dynamic provider labels** in model dropdown.
 
-### 7.5 Not Yet Implemented / Partial
+### 7.6 Not Yet Implemented / Partial
 
 Not yet implemented:
 
@@ -489,21 +519,35 @@ MyAgent must support multiple AI providers without rewriting agent runtime, tool
 
 Supported provider roadmap:
 
-1. Google Gemini — current active provider.
-2. OpenAI — planned.
-3. Anthropic Claude — planned.
-4. Ollama/local LLM — planned.
-5. Custom OpenAI-compatible endpoint — future.
+1. Google Gemini — ✅ implemented.
+2. OpenAI — ✅ implemented (basic).
+3. OpenRouter — ✅ implemented (357+ models).
+4. Anthropic Claude — planned.
+5. Ollama/local LLM — planned.
+6. Custom OpenAI-compatible endpoint — future.
 
 ### 10.2 ProviderGateway Interface
 
 ```typescript
 interface ModelProvider {
-  id: 'google' | 'openai' | 'anthropic' | 'ollama' | 'custom'
+  id: 'google' | 'openai' | 'anthropic' | 'ollama' | 'openrouter' | 'custom'
+  name: string
   displayName: string
+  isConfigured(): boolean
   listModels(): Promise<ModelInfo[]>
   generate(request: GenerateRequest): Promise<GenerateResult>
-  stream(request: GenerateRequest): AsyncIterable<StreamEvent>
+}
+
+interface ModelInfo {
+  id: string
+  name: string
+  displayName: string
+  description: string
+  supportedMethods: string[]
+  type: 'text' | 'vision' | 'unknown'
+  contextWindow?: number        // tokens
+  inputPrice?: number           // per 1M tokens
+  outputPrice?: number          // per 1M tokens
 }
 
 interface GenerateRequest {
@@ -1634,17 +1678,26 @@ Goals:
 - Add approval modal.
 - Log approval decisions.
 
-### Phase 4 — Provider Gateway & Multi-provider
+### Phase 4 — Provider Gateway & Multi-provider: Partial Complete
 
-Goals:
+Goals (Completed):
 
-- Extract Gemini call behind ProviderGateway.
-- Add provider settings UI.
-- Add OpenAI provider.
+- ✅ Extract Gemini call behind ProviderGateway.
+- ✅ Add provider settings UI (API key management).
+- ✅ Add OpenAI provider.
+- ✅ Add OpenRouter provider with 357+ models.
+- ✅ Add custom models support with provider routing.
+- ✅ Add model context window metadata display.
+- ✅ Filter models by active API keys.
+- ✅ Dynamic provider labels in UI.
+
+Goals (Remaining):
+
 - Add Anthropic provider.
 - Add Ollama/local provider.
 - Add default model per agent role.
 - Start cost metadata tracking.
+- Provider-specific safety rules.
 
 ### Phase 5 — Plugin & MCP Registry
 
@@ -1853,6 +1906,7 @@ Recommended next implementation sequence:
 | 1.0.0   | 2026-05-15 | Initial PRD: Gemini-first AI Workspace Desktop App                                                                                                                                                      |
 | 2.0.0   | 2026-05-15 | Added multi-agent hierarchy, RLM, terminal credential injection, plugin registry, cost tracking                                                                                                         |
 | 2.1.0   | 2026-05-16 | Unified PRD.md and PRD-v2.md into one consistent source of truth; added ProviderGateway, phased roadmap, current implementation status, artifact-first priorities, terminal safety, and RLM optionality |
+| 2.2.0   | 2026-05-20 | Updated Phase 4 status: ProviderGateway implemented with Gemini, OpenAI, OpenRouter (357+ models). Added custom models, context window metadata, cancel button, provider filtering. Phase 4 now partial complete. |
 
 ---
 
