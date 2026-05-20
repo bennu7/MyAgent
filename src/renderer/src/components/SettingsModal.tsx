@@ -5,8 +5,15 @@ interface Props {
   onClose: () => void
 }
 
+const PROVIDERS = [
+  { id: 'gemini', name: 'Google Gemini', icon: '🔵' },
+  { id: 'openai', name: 'OpenAI', icon: '⚫' },
+  { id: 'openrouter', name: 'OpenRouter', icon: '🌐' }
+]
+
 export default function SettingsModal({ onClose }: Props): React.JSX.Element {
-  const { apiKey, setApiKey } = useSettings()
+  const { providers, setProviderApiKey } = useSettings()
+  const [activeTab, setActiveTab] = useState('gemini')
   const [newKey, setNewKey] = useState('')
   const [saved, setSaved] = useState(false)
   const [error, setError] = useState('')
@@ -21,6 +28,9 @@ export default function SettingsModal({ onClose }: Props): React.JSX.Element {
     return () => window.removeEventListener('keydown', handler)
   }, [onClose])
 
+  const currentProvider = providers[activeTab]
+  const isConfigured = !!currentProvider?.apiKey
+
   const handleSave = async (): Promise<void> => {
     if (!newKey.trim()) {
       setError('API Key tidak boleh kosong')
@@ -28,7 +38,7 @@ export default function SettingsModal({ onClose }: Props): React.JSX.Element {
     }
     setError('')
     try {
-      await setApiKey(newKey.trim())
+      await setProviderApiKey(activeTab, newKey.trim())
       setNewKey('')
       setSaved(true)
       setTimeout(() => setSaved(false), 2000)
@@ -55,63 +65,78 @@ export default function SettingsModal({ onClose }: Props): React.JSX.Element {
           </button>
         </div>
 
+        {/* Provider Tabs */}
+        <div className="flex border-b border-zinc-800 bg-zinc-950/50">
+          {PROVIDERS.map((provider) => (
+            <button
+              key={provider.id}
+              onClick={() => {
+                setActiveTab(provider.id)
+                setNewKey('')
+                setError('')
+              }}
+              className={`flex-1 px-4 py-3 text-sm font-medium transition-colors border-b-2 ${
+                activeTab === provider.id
+                  ? 'border-emerald-500 text-emerald-400'
+                  : 'border-transparent text-zinc-400 hover:text-zinc-300'
+              }`}
+            >
+              <span className="mr-2">{provider.icon}</span>
+              {provider.name}
+            </button>
+          ))}
+        </div>
+
         {/* Content */}
         <div className="p-6 space-y-5">
-          {/* API Key Section */}
-          <div>
-            <label className="block text-sm font-medium text-zinc-400 mb-2">Gemini API Key</label>
-
-            {/* Current status */}
-            <div className="p-3 rounded-xl bg-zinc-950 border border-zinc-800 mb-3">
-              <div className="flex items-center justify-between">
-                <span className="text-xs text-zinc-500">Status</span>
-                <span
-                  className={`text-xs font-medium px-2 py-0.5 rounded-full ${
-                    apiKey
-                      ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20'
-                      : 'bg-amber-500/10 text-amber-400 border border-amber-500/20'
-                  }`}
-                >
-                  {apiKey ? 'Aktif' : 'Belum dikonfigurasi'}
-                </span>
-              </div>
-              {apiKey && (
-                <p className="font-mono text-sm text-zinc-400 mt-2">
-                  ••••••••••••{apiKey.slice(-4)}
-                </p>
-              )}
-            </div>
-
-            {/* Input */}
-            <div className="flex gap-2">
-              <input
-                type="password"
-                value={newKey}
-                onChange={(e) => {
-                  setNewKey(e.target.value)
-                  setError('')
-                  setSaved(false)
-                }}
-                onKeyDown={(e) => e.key === 'Enter' && handleSave()}
-                placeholder={apiKey ? 'Ganti API Key...' : 'Masukkan API Key...'}
-                className="flex-1 px-4 py-2.5 rounded-xl bg-zinc-950 border border-zinc-800 focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500/30 focus:outline-none transition-all text-sm text-zinc-100 placeholder-zinc-600"
-              />
-              <button
-                onClick={handleSave}
-                disabled={!newKey.trim()}
-                className="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-sm font-medium transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+          {/* Status */}
+          <div className="p-3 rounded-xl bg-zinc-950 border border-zinc-800">
+            <div className="flex items-center justify-between">
+              <span className="text-xs text-zinc-500">Status</span>
+              <span
+                className={`text-xs font-medium px-2 py-0.5 rounded-full ${
+                  isConfigured
+                    ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20'
+                    : 'bg-amber-500/10 text-amber-400 border border-amber-500/20'
+                }`}
               >
-                {saved ? '✓' : 'Simpan'}
-              </button>
+                {isConfigured ? 'Aktif' : 'Belum dikonfigurasi'}
+              </span>
             </div>
-            {error && <p className="mt-2 text-xs text-red-400">{error}</p>}
+            {isConfigured && (
+              <p className="font-mono text-sm text-zinc-400 mt-2">
+                ••••••••••••{currentProvider?.apiKey?.slice(-4)}
+              </p>
+            )}
           </div>
 
-          {/* Info */}
-          <p className="text-[11px] text-zinc-600 leading-relaxed">
-            API Key disimpan terenkripsi di OS Keychain lokal menggunakan Electron safeStorage.
-            Tidak pernah dikirim ke server manapun.
-          </p>
+          {/* API Key Input */}
+          <div>
+            <label className="block text-sm font-medium text-zinc-400 mb-2">
+              {currentProvider?.name} API Key
+            </label>
+            <input
+              type="password"
+              value={newKey}
+              onChange={(e) => setNewKey(e.target.value)}
+              placeholder="Paste your API key here..."
+              className="w-full px-3 py-2 rounded-lg bg-zinc-950 border border-zinc-800 text-zinc-100 placeholder-zinc-600 focus:outline-none focus:border-emerald-500 transition-colors"
+            />
+          </div>
+
+          {/* Error */}
+          {error && <p className="text-sm text-red-400">{error}</p>}
+
+          {/* Success */}
+          {saved && <p className="text-sm text-emerald-400">✓ API Key tersimpan</p>}
+
+          {/* Save Button */}
+          <button
+            onClick={handleSave}
+            className="w-full px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-medium transition-colors"
+          >
+            Simpan
+          </button>
         </div>
       </div>
     </div>

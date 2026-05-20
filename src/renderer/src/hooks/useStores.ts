@@ -38,11 +38,12 @@ export function useAgents(): {
 }
 
 export function useSettings(): {
-  apiKey: string | null | undefined
   theme: 'dark' | 'light'
-  setApiKey: (key: string) => Promise<void>
   setTheme: (theme: 'dark' | 'light') => void
+  selectedProvider: string
+  setSelectedProvider: (provider: string) => void
   selectedModel: string
+  setSelectedModel: (model: string) => void
   availableModels: Array<{
     name: string
     displayName: string
@@ -51,7 +52,6 @@ export function useSettings(): {
     type: 'text' | 'vision' | 'unknown'
   }>
   modelsError: string | null
-  setSelectedModel: (model: string) => void
   setAvailableModels: (
     models: Array<{
       name: string
@@ -63,13 +63,16 @@ export function useSettings(): {
   ) => void
   setModelsError: (error: string | null) => void
   loadModels: () => Promise<void>
+  providers: Record<string, { id: string; name: string; apiKey: string | null }>
+  setProviderApiKey: (provider: string, key: string) => Promise<void>
+  getProviderApiKey: (provider: string) => string | null
 } {
   const {
-    apiKey,
     theme,
     loadSettings,
-    setApiKey,
     setTheme,
+    selectedProvider,
+    setSelectedProvider,
     selectedModel,
     availableModels,
     modelsError,
@@ -77,7 +80,10 @@ export function useSettings(): {
     setAvailableModels,
     setModelsError,
     loadModels,
-    isLoaded
+    isLoaded,
+    providers,
+    setProviderApiKey,
+    getProviderApiKey
   } = useSettingsStore()
 
   useEffect(() => {
@@ -87,16 +93,19 @@ export function useSettings(): {
   }, [isLoaded, loadSettings])
 
   return {
-    apiKey,
     theme,
-    setApiKey,
     setTheme,
+    selectedProvider,
+    setSelectedProvider,
     selectedModel,
+    setSelectedModel,
     availableModels,
     modelsError,
-    setSelectedModel,
     setAvailableModels,
     setModelsError,
-    loadModels
+    loadModels,
+    providers,
+    setProviderApiKey,
+    getProviderApiKey
   }
 }

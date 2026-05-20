@@ -35,7 +35,7 @@ interface Props {
 
 export default function ChatPanel({ onOpenSettings }: Props): React.JSX.Element {
   const { activeAgent } = useAgents()
-  const { apiKey, selectedModel } = useSettings()
+  const { selectedModel, providers } = useSettings()
   const { activeProject } = useProjects()
   const { loadHistory, clearHistory } = useChatHistory()
   const [messages, setMessages] = useState<Message[]>([])
@@ -118,7 +118,8 @@ export default function ChatPanel({ onOpenSettings }: Props): React.JSX.Element 
   const handleSend = async (): Promise<void> => {
     if (!input.trim() || isLoading) return
 
-    if (!apiKey) {
+    const hasApiKey = Object.values(providers).some((p) => p.apiKey)
+    if (!hasApiKey) {
       onOpenSettings()
       return
     }
@@ -700,7 +701,7 @@ export default function ChatPanel({ onOpenSettings }: Props): React.JSX.Element 
             <p className="text-sm text-zinc-600 max-w-xs mb-4">
               AI Engineering Workspace — pilih agent dan mulai berikan perintah.
             </p>
-            {!apiKey && (
+            {!Object.values(providers).some((p) => p.apiKey) && (
               <button
                 onClick={onOpenSettings}
                 className="px-4 py-2 rounded-lg bg-amber-500/10 border border-amber-500/20 text-amber-400 text-xs font-medium hover:bg-amber-500/15 transition-colors"

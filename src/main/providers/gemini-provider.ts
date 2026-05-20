@@ -1,0 +1,194 @@
+import https from 'https'
+import { GoogleGenAI } from '@google/genai'
+import type { Content } from '@google/genai'
+import { getApiKey } from '../safe-storage'
+import type {
+  ModelProvider,
+  ModelInfo,
+  GenerateRequest,
+  GenerateResult,
+  Message,
+  ToolCall
+} from './types'
+import { toolRegistry } from '../tools/tool-registry'
+
+const CURATED_MODELS = [
+  'gemini-2.5-flash',
+  'gemini-2.5-flash-lite',
+  'gemini-3.0-flash-preview',
+  'gemini-3.1-flash-preview',
+  'gemini-3.1-pro-preview',
+  'gemini-2.0-pro-vision'
+]
+
+const EXCLUDE_PATTERNS = ['tts', 'veo', 'imagen', 'embedding', 'audio', 'mistral', 'llama']
+
+function shouldExcludeModel(modelName: string): boolean {
+  return EXCLUDE_PATTERNS.some((pattern) => modelName.toLowerCase().includes(pattern))
+}
+
+function fetchModelsViaRest(apiKey: string): Promise<ModelInfo[]> {
+  return new Promise((resolve, reject) => {
+    const url = `https://generativelanguage.googleapis.com/v1beta/models?key=${apiKey}`
+    console.log('Fetching Gemini models from API...')
+    https
+      .get(url, (res) => {
+        console.log(`API response status: ${res.statusCode}`)
+        let data = ''
+        res.on('data', (chunk) => (data += chunk))
+        res.on('end', () => {
+          try {
+            const parsed = JSON.parse(data)
+            if (parsed.models) {
+              console.log(`Found ${parsed.models.length} total models`)
+              const filtered = parsed.models
+                .filter((m: any) => {
+                  const modelName = m.name?.replace('models/', '') || ''
+                  if (shouldExcludeModel(modelName)) return false
+                  const isCurated = CURATED_MODELS.some(
+                    (c) => modelName.includes(c) || c.includes(modelName)
+                  )
+                  return isCurated && m.supportedGenerationMethods?.includes('generateContent')
+                })
+                .map((m: any) => {
+                  const modelName = m.name || ''
+                  const id = modelName.replace('models/', '')
+                  return {
+                    id,
+                    name: id,
+                    displayName: id,
+                    description: m.description || '',
+                    supportedMethods: m.supportedGenerationMethods || [],
+                    type: id.includes('vision') ? 'vision' : 'text'
+                  }
+                })
+                .sort((a: any, b: any) => {
+                  const aIdx = CURATED_MODELS.findIndex((c) => a.id.includes(c) || c.includes(a.id))
+                  const bIdx = CURATED_MODELS.findIndex((c) => b.id.includes(c) || c.includes(b.id))
+                  return aIdx - bIdx
+                })
+              console.log(`Filtered to ${filtered.length} curated models`)
+              resolve(filtered)
+            } else {
+              reject(new Error('Invalid response from API'))
+            }
+          } catch (e) {
+            console.error('Error parsing API response:', e)
+            reject(e)
+          }
+        })
+      })
+      .on('error', (err) => {
+        console.error('API request error:', err)
+        reject(err)
+      })
+  })
+}
+
+function messageToGeminiContent(msg: Message): Content {
+  // Gemini only supports 'user' and 'model' roles
+  // Tool results are sent as 'user' role with functionResponse
+  const role = msg.role === 'assistant' ? 'model' : 'user'
+  const parts: any[] = []
+
+  if (msg.content) {
+    parts.push({ text: msg.content })
+  }
+
+  if (msg.toolCalls) {
+    parts.push(
+      ...msg.toolCalls.map((tc) => ({
+        functionCall: {
+          name: tc.name,
+          args: tc.args
+        }
+      }))
+    )
+  }
+
+  if (msg.toolResults) {
+    parts.push(
+      ...msg.toolResults.map((tr) => ({
+        functionResponse: {
+          name: tr.name,
+          response: tr.result
+        }
+      }))
+    )
+  }
+
+  return { role: role as 'user' | 'model', parts }
+}
+
+export class GeminiProvider implements ModelProvider {
+  id = 'gemini'
+  name = 'Google Gemini'
+  private client: GoogleGenAI | null = null
+
+  isConfigured(): boolean {
+    return !!getApiKey()
+  }
+
+  private getClient(): GoogleGenAI {
+    if (!this.client) {
+      const apiKey = getApiKey()
+      if (!apiKey) throw new Error('Gemini API key not configured')
+      this.client = new GoogleGenAI({ apiKey })
+    }
+    return this.client
+  }
+
+  async listModels(): Promise<ModelInfo[]> {
+    const apiKey = getApiKey()
+    if (!apiKey) return []
+    return fetchModelsViaRest(apiKey)
+  }
+
+  async generate(req: GenerateRequest): Promise<GenerateResult> {
+    const client = this.getClient()
+    const contents = req.messages.map((msg) => messageToGeminiContent(msg))
+
+    const tools = req.tools && req.tools.length > 0 ? toolRegistry.toGeminiFormat() : undefined
+
+    const response = await client.models.generateContent({
+      model: req.model,
+      contents,
+      config: {
+        systemInstruction: req.system,
+        tools
+      }
+    })
+
+    const candidate = response.candidates?.[0]
+    const content = candidate?.content
+
+    let text = ''
+    const toolCalls: ToolCall[] = []
+
+    if (content?.parts) {
+      for (const part of content.parts) {
+        if ((part as any).text) {
+          text += (part as any).text
+        }
+        if ((part as any).functionCall) {
+          const fc = (part as any).functionCall
+          toolCalls.push({
+            id: Math.random().toString(36).slice(2),
+            name: fc.name,
+            args: fc.args || {}
+          })
+        }
+      }
+    }
+
+    return {
+      text,
+      toolCalls: toolCalls.length > 0 ? toolCalls : undefined,
+      finishReason: candidate?.finishReason || 'unknown',
+      usage: {
+        inputTokens: 0,
+        outputTokens: 0
+      }
+    }
+  }
+}

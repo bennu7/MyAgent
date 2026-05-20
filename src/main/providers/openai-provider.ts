@@ -1,0 +1,123 @@
+import OpenAI from 'openai'
+import { getApiKey } from '../safe-storage'
+import type {
+  ModelProvider,
+  ModelInfo,
+  GenerateRequest,
+  GenerateResult,
+  Message,
+  ToolCall
+} from './types'
+import { toolRegistry } from '../tools/tool-registry'
+
+const CURATED_MODELS = ['gpt-4o', 'gpt-4o-mini', 'o3-mini', 'o1-mini']
+
+function messageToOpenAIMessage(msg: Message): OpenAI.ChatCompletionMessageParam {
+  if (msg.role === 'tool') {
+    return {
+      role: 'tool',
+      content: msg.content,
+      tool_call_id: msg.toolResults?.[0]?.callId || ''
+    }
+  }
+
+  if (msg.toolCalls) {
+    return {
+      role: 'assistant',
+      content: msg.content,
+      tool_calls: msg.toolCalls.map((tc) => ({
+        id: tc.id,
+        type: 'function',
+        function: {
+          name: tc.name,
+          arguments: JSON.stringify(tc.args)
+        }
+      }))
+    }
+  }
+
+  return {
+    role: msg.role === 'assistant' ? 'assistant' : 'user',
+    content: msg.content
+  }
+}
+
+export class OpenAIProvider implements ModelProvider {
+  id = 'openai'
+  name = 'OpenAI'
+  private client: OpenAI | null = null
+
+  isConfigured(): boolean {
+    const key = getApiKey('openai-api-key')
+    return !!key
+  }
+
+  private getClient(): OpenAI {
+    if (!this.client) {
+      const apiKey = getApiKey('openai-api-key')
+      if (!apiKey) throw new Error('OpenAI API key not configured')
+      this.client = new OpenAI({ apiKey })
+    }
+    return this.client
+  }
+
+  async listModels(): Promise<ModelInfo[]> {
+    return CURATED_MODELS.map((id) => ({
+      id,
+      name: id,
+      displayName: id,
+      description: '',
+      supportedMethods: ['generateContent'],
+      type: 'text' as const
+    }))
+  }
+
+  async generate(req: GenerateRequest): Promise<GenerateResult> {
+    const client = this.getClient()
+    const messages: OpenAI.ChatCompletionMessageParam[] = []
+
+    if (req.system) {
+      messages.push({ role: 'system', content: req.system })
+    }
+
+    messages.push(...req.messages.map((msg) => messageToOpenAIMessage(msg)))
+
+    const tools = req.tools && req.tools.length > 0 ? toolRegistry.toOpenAIFormat() : undefined
+
+    const response = await client.chat.completions.create({
+      model: req.model,
+      messages,
+      tools
+    })
+
+    const choice = response.choices[0]
+    let text = ''
+    const toolCalls: ToolCall[] = []
+
+    if (choice.message.content) {
+      text = choice.message.content
+    }
+
+    if (choice.message.tool_calls) {
+      for (const tc of choice.message.tool_calls) {
+        if (tc.type === 'function') {
+          toolCalls.push({
+            id: tc.id,
+            name: tc.function.name,
+            args: JSON.parse(tc.function.arguments || '{}')
+          })
+        }
+      }
+    }
+
+    return {
+      text,
+      toolCalls: toolCalls.length > 0 ? toolCalls : undefined,
+      finishReason: choice.finish_reason || 'unknown',
+      usage: {
+        inputTokens: response.usage?.prompt_tokens || 0,
+        outputTokens: response.usage?.completion_tokens || 0
+      }
+    }
+  }
+}

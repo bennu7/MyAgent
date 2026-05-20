@@ -48,8 +48,8 @@ export interface IpcApi {
     query: <T = unknown>(sql: string, params?: unknown[]) => Promise<T[]>
   }
   settings: {
-    getApiKey: () => Promise<string | null>
-    setApiKey: (key: string) => Promise<void>
+    getApiKey: (keyName?: string) => Promise<string | null>
+    setApiKey: (key: string, keyName?: string) => Promise<void>
   }
   models: {
     list: () => Promise<{ success: boolean; models: GeminiModel[] }>

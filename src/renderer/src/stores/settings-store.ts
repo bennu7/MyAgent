@@ -9,40 +9,65 @@ interface GeminiModel {
   type: 'text' | 'vision' | 'unknown'
 }
 
+interface ProviderConfig {
+  id: string
+  name: string
+  apiKey: string | null
+}
+
 interface SettingsState {
-  apiKey: string | null | undefined
   theme: 'dark' | 'light'
   isLoaded: boolean
+  selectedProvider: string
   selectedModel: string
   availableModels: GeminiModel[]
   modelsError: string | null
+  providers: Record<string, ProviderConfig>
   loadSettings: () => Promise<void>
   loadModels: () => Promise<void>
-  setApiKey: (key: string) => Promise<void>
   setTheme: (theme: 'dark' | 'light') => void
+  setSelectedProvider: (provider: string) => void
   setSelectedModel: (model: string) => void
   setAvailableModels: (models: GeminiModel[]) => void
   setModelsError: (error: string | null) => void
+  setProviderApiKey: (provider: string, key: string) => Promise<void>
+  getProviderApiKey: (provider: string) => string | null
+}
+
+const DEFAULT_PROVIDERS: Record<string, ProviderConfig> = {
+  gemini: { id: 'gemini', name: 'Google Gemini', apiKey: null },
+  openai: { id: 'openai', name: 'OpenAI', apiKey: null },
+  openrouter: { id: 'openrouter', name: 'OpenRouter', apiKey: null }
 }
 
 export const useSettingsStore = create<SettingsState>()(
   persist(
     (set, get) => ({
-      apiKey: undefined,
       theme: 'dark',
       isLoaded: false,
-      selectedModel: 'gemini-3.0-flash-preview',
+      selectedProvider: 'gemini',
+      selectedModel: 'gemini-2.5-flash',
       availableModels: [],
       modelsError: null,
+      providers: DEFAULT_PROVIDERS,
       loadSettings: async () => {
         try {
-          const key = await window.api.settings.getApiKey()
-          set({ apiKey: key || '', isLoaded: true })
-          if (key) {
-            get().loadModels()
+          // Load API keys for all providers
+          const providers = { ...DEFAULT_PROVIDERS }
+          for (const [key] of Object.entries(providers)) {
+            try {
+              const apiKey = await window.api.settings.getApiKey(`${key}-api-key`)
+              providers[key].apiKey = apiKey || null
+            } catch {
+              providers[key].apiKey = null
+            }
+          }
+          set({ providers, isLoaded: true })
+          if (providers.gemini.apiKey) {
+            await get().loadModels()
           }
         } catch {
-          set({ apiKey: '', isLoaded: true })
+          set({ isLoaded: true })
         }
       },
       loadModels: async () => {
@@ -56,22 +81,33 @@ export const useSettingsStore = create<SettingsState>()(
           set({ modelsError: err instanceof Error ? err.message : 'Failed to load models' })
         }
       },
-      setApiKey: async (key: string) => {
-        await window.api.settings.setApiKey(key)
-        set({ apiKey: key })
-        if (key) {
-          get().loadModels()
-        }
-      },
       setTheme: (theme) => set({ theme }),
+      setSelectedProvider: (provider) => set({ selectedProvider: provider }),
       setSelectedModel: (model) => set({ selectedModel: model }),
       setAvailableModels: (models) => set({ availableModels: models }),
-      setModelsError: (error) => set({ modelsError: error })
+      setModelsError: (error) => set({ modelsError: error }),
+      setProviderApiKey: async (provider: string, key: string) => {
+        await window.api.settings.setApiKey(key, `${provider}-api-key`)
+        set((state) => ({
+          providers: {
+            ...state.providers,
+            [provider]: { ...state.providers[provider], apiKey: key }
+          }
+        }))
+        if (key) {
+          await get().loadModels()
+        }
+      },
+      getProviderApiKey: (provider: string) => {
+        return get().providers[provider]?.apiKey || null
+      }
     }),
     {
       name: 'myagent-settings',
       partialize: (state) => ({
-        selectedModel: state.selectedModel
+        selectedProvider: state.selectedProvider,
+        selectedModel: state.selectedModel,
+        theme: state.theme
       })
     }
   )

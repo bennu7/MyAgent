@@ -1,0 +1,144 @@
+import { getApiKey } from '../safe-storage'
+import type {
+  ModelProvider,
+  ModelInfo,
+  GenerateRequest,
+  GenerateResult,
+  Message,
+  ToolCall
+} from './types'
+import { toolRegistry } from '../tools/tool-registry'
+
+function messageToOpenRouterMessage(msg: Message): Record<string, unknown> {
+  if (msg.role === 'tool') {
+    return {
+      role: 'tool',
+      content: msg.content,
+      tool_call_id: msg.toolResults?.[0]?.callId || ''
+    }
+  }
+
+  if (msg.toolCalls) {
+    return {
+      role: 'assistant',
+      content: msg.content,
+      tool_calls: msg.toolCalls.map((tc) => ({
+        id: tc.id,
+        type: 'function',
+        function: {
+          name: tc.name,
+          arguments: JSON.stringify(tc.args)
+        }
+      }))
+    }
+  }
+
+  return {
+    role: msg.role === 'assistant' ? 'assistant' : 'user',
+    content: msg.content
+  }
+}
+
+export class OpenRouterProvider implements ModelProvider {
+  id = 'openrouter'
+  name = 'OpenRouter'
+
+  isConfigured(): boolean {
+    const key = getApiKey('openrouter-api-key')
+    return !!key
+  }
+
+  async listModels(): Promise<ModelInfo[]> {
+    const apiKey = getApiKey('openrouter-api-key')
+    if (!apiKey) return []
+
+    // For testing, return only deepseek model
+    return [
+      {
+        id: 'z-ai/glm-4.5-air:free',
+        name: 'z-ai/glm-4.5-air:free',
+        displayName: 'GLM-4.5-AIR (Free)',
+        description: 'GLM-4.5-AIR free tier model',
+        supportedMethods: ['generateContent'],
+        type: 'text' as const
+      }
+    ]
+  }
+
+  async generate(req: GenerateRequest): Promise<GenerateResult> {
+    const apiKey = getApiKey('openrouter-api-key')
+    if (!apiKey) throw new Error('OpenRouter API key not configured')
+
+    const messages: Record<string, unknown>[] = []
+
+    if (req.system) {
+      messages.push({ role: 'system', content: req.system })
+    }
+
+    messages.push(...req.messages.map((msg) => messageToOpenRouterMessage(msg)))
+
+    const tools = req.tools && req.tools.length > 0 ? toolRegistry.toOpenAIFormat() : undefined
+
+    const response = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({
+        model: req.model,
+        messages,
+        tools
+      })
+    })
+
+    if (!response.ok) {
+      const error = await response.text()
+      throw new Error(`OpenRouter API error: ${response.status} - ${error}`)
+    }
+
+    const data = (await response.json()) as {
+      choices: Array<{
+        message: {
+          content: string | null
+          tool_calls?: Array<{
+            id: string
+            type: string
+            function: { name: string; arguments: string }
+          }>
+        }
+      }>
+      usage?: { prompt_tokens: number; completion_tokens: number }
+    }
+
+    const choice = data.choices[0]
+    let text = ''
+    const toolCalls: ToolCall[] = []
+
+    if (choice.message.content) {
+      text = choice.message.content
+    }
+
+    if (choice.message.tool_calls) {
+      for (const tc of choice.message.tool_calls) {
+        if (tc.type === 'function') {
+          toolCalls.push({
+            id: tc.id,
+            name: tc.function.name,
+            args: JSON.parse(tc.function.arguments || '{}')
+          })
+        }
+      }
+    }
+
+    return {
+      text,
+      toolCalls: toolCalls.length > 0 ? toolCalls : undefined,
+      finishReason: 'stop',
+      usage: {
+        inputTokens: data.usage?.prompt_tokens || 0,
+        outputTokens: data.usage?.completion_tokens || 0
+      }
+    }
+  }
+}

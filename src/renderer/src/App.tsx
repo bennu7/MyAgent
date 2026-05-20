@@ -5,12 +5,12 @@ import ChatPanel from './components/ChatPanel'
 import SettingsModal from './components/SettingsModal'
 
 function App(): React.JSX.Element {
-  const { apiKey } = useSettings()
+  const { providers } = useSettings()
   const [activeTab, setActiveTab] = useState('chat')
   const [showSettings, setShowSettings] = useState(false)
 
   // Loading state
-  if (apiKey === undefined) {
+  if (!providers) {
     return (
       <div className="flex items-center justify-center min-h-screen bg-zinc-950">
         <div className="flex items-center gap-3">
@@ -21,13 +21,15 @@ function App(): React.JSX.Element {
     )
   }
 
+  const hasApiKey = Object.values(providers).some((p) => p.apiKey)
+
   return (
     <div className="flex h-screen bg-zinc-950 text-zinc-100">
       <Sidebar
         activeTab={activeTab}
         onTabChange={setActiveTab}
         onOpenSettings={() => setShowSettings(true)}
-        hasApiKey={!!apiKey}
+        hasApiKey={hasApiKey}
       />
 
       <main className="flex-1 flex flex-col overflow-hidden">

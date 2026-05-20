@@ -36,8 +36,8 @@ const api = {
     query: (sql, params) => ipcRenderer.invoke('db:query', { sql, params })
   },
   settings: {
-    getApiKey: () => ipcRenderer.invoke('settings:get-api-key'),
-    setApiKey: (key) => ipcRenderer.invoke('settings:set-api-key', key)
+    getApiKey: (keyName?: string) => ipcRenderer.invoke('settings:get-api-key', keyName),
+    setApiKey: (key: string, keyName?: string) => ipcRenderer.invoke('settings:set-api-key', key, keyName)
   },
   models: {
     list: () => ipcRenderer.invoke('models:list')

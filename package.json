@@ -28,6 +28,7 @@
     "better-sqlite3": "^12.9.0",
     "highlight.js": "^11.11.1",
     "node-pty": "^1.1.0",
+    "openai": "^6.38.0",
     "react-markdown": "^10.1.0",
     "rehype-highlight": "^7.0.2",
     "remark-gfm": "^4.0.1",
