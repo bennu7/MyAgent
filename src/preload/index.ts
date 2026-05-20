@@ -30,7 +30,7 @@ const api = {
       ipcRenderer.on('agent:tool-call-complete', listener)
       return () => ipcRenderer.removeListener('agent:tool-call-complete', listener)
     },
-    stop: (agentId) => ipcRenderer.invoke('agent:stop', agentId)
+    stop: (messageId) => ipcRenderer.invoke('agent:stop', messageId)
   },
   db: {
     query: (sql, params) => ipcRenderer.invoke('db:query', { sql, params })

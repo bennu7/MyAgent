@@ -52,17 +52,49 @@ export class OpenRouterProvider implements ModelProvider {
     const apiKey = getApiKey('openrouter-api-key')
     if (!apiKey) return []
 
-    // For testing, return only deepseek model
-    return [
-      {
-        id: 'z-ai/glm-4.5-air:free',
-        name: 'z-ai/glm-4.5-air:free',
-        displayName: 'GLM-4.5-AIR (Free)',
-        description: 'GLM-4.5-AIR free tier model',
-        supportedMethods: ['generateContent'],
-        type: 'text' as const
+    try {
+      const response = await fetch('https://openrouter.ai/api/v1/models', {
+        headers: {
+          Authorization: `Bearer ${apiKey}`,
+          'Content-Type': 'application/json'
+        }
+      })
+
+      if (!response.ok) {
+        console.error(`Failed to fetch OpenRouter models: ${response.status}`)
+        return []
       }
-    ]
+
+      const data = (await response.json()) as {
+        data: Array<{
+          id: string
+          name: string
+          context_length: number
+          pricing?: {
+            prompt: string
+            completion: string
+          }
+          architecture?: {
+            output_modalities: string[]
+          }
+        }>
+      }
+
+      return data.data.map((model) => ({
+        id: model.id,
+        name: model.id,
+        displayName: model.name,
+        description: `Context: ${model.context_length.toLocaleString()} tokens`,
+        supportedMethods: ['generateContent'],
+        type: model.architecture?.output_modalities?.includes('image') ? ('vision' as const) : ('text' as const),
+        contextWindow: model.context_length,
+        inputPrice: model.pricing?.prompt ? parseFloat(model.pricing.prompt) : undefined,
+        outputPrice: model.pricing?.completion ? parseFloat(model.pricing.completion) : undefined
+      }))
+    } catch (error) {
+      console.error('Error fetching OpenRouter models:', error)
+      return []
+    }
   }
 
   async generate(req: GenerateRequest): Promise<GenerateResult> {

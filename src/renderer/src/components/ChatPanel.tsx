@@ -46,6 +46,7 @@ export default function ChatPanel({ onOpenSettings }: Props): React.JSX.Element 
   // track which dropdown is open to auto-close the other
   const [openDropdown, setOpenDropdown] = useState<'agent' | 'model' | null>(null)
   const [toolCallsMap, setToolCallsMap] = useState<Record<string, ToolCall[]>>({})
+  const [currentExecutionMessageId, setCurrentExecutionMessageId] = useState<string | null>(null)
   const messagesEndRef = useRef<HTMLDivElement>(null)
 
   // Approximate token count (4 chars ≈ 1 token)
@@ -133,6 +134,7 @@ export default function ChatPanel({ onOpenSettings }: Props): React.JSX.Element 
     setMessages((prev) => [...prev, userMsg])
     setInput('')
     setIsLoading(true)
+    setCurrentExecutionMessageId(userMsg.id)
 
     // Create assistant message placeholder untuk streaming
     const assistantMsgId = crypto.randomUUID()
@@ -287,6 +289,22 @@ export default function ChatPanel({ onOpenSettings }: Props): React.JSX.Element 
       setMessages((prev) => [...prev, errorMsg])
     } finally {
       setIsLoading(false)
+      setCurrentExecutionMessageId(null)
+    }
+  }
+
+  const handleCancel = async (): Promise<void> => {
+    if (!currentExecutionMessageId) return
+
+    try {
+      await window.api.agent.stop(currentExecutionMessageId)
+      // Remove placeholder assistant message
+      setMessages((prev) => prev.filter((msg) => msg.role !== 'assistant' || msg.content !== ''))
+    } catch (err) {
+      console.error('Failed to cancel execution:', err)
+    } finally {
+      setIsLoading(false)
+      setCurrentExecutionMessageId(null)
     }
   }
 
@@ -878,8 +896,8 @@ export default function ChatPanel({ onOpenSettings }: Props): React.JSX.Element 
 
           {/* Send button */}
           <button
-            onClick={handleSend}
-            disabled={isLoading || !input.trim()}
+            onClick={isLoading ? handleCancel : handleSend}
+            disabled={isLoading ? false : !input.trim()}
             style={{
               display: 'flex',
               alignItems: 'center',
@@ -887,27 +905,43 @@ export default function ChatPanel({ onOpenSettings }: Props): React.JSX.Element 
               width: 28,
               height: 28,
               borderRadius: 6,
-              background: input.trim() && !isLoading ? '#10b981' : '#1a1a1a',
+              background: isLoading ? '#ef4444' : input.trim() ? '#10b981' : '#1a1a1a',
               border: '0.5px solid #2a2a2a',
-              color: input.trim() && !isLoading ? '#fff' : '#3f3f46',
-              cursor: input.trim() && !isLoading ? 'pointer' : 'not-allowed',
+              color: isLoading || (input.trim() && !isLoading) ? '#fff' : '#3f3f46',
+              cursor: isLoading || (input.trim() && !isLoading) ? 'pointer' : 'not-allowed',
               transition: 'background 0.15s, color 0.15s',
               flexShrink: 0
             }}
+            title={isLoading ? 'Cancel execution' : 'Send message'}
           >
-            <svg
-              width="13"
-              height="13"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth={2.5}
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            >
-              <line x1="22" y1="2" x2="11" y2="13" />
-              <polygon points="22 2 15 22 11 13 2 9 22 2" />
-            </svg>
+            {isLoading ? (
+              <svg
+                width="13"
+                height="13"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth={2.5}
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              >
+                <rect x="3" y="3" width="18" height="18" rx="2" ry="2" />
+              </svg>
+            ) : (
+              <svg
+                width="13"
+                height="13"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth={2.5}
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              >
+                <line x1="22" y1="2" x2="11" y2="13" />
+                <polygon points="22 2 15 22 11 13 2 9 22 2" />
+              </svg>
+            )}
           </button>
         </div>
         {/* suppress unused variable warning */}

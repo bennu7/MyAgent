@@ -5,6 +5,9 @@ export interface ModelInfo {
   description: string
   supportedMethods: string[]
   type: 'text' | 'vision' | 'unknown'
+  contextWindow?: number
+  inputPrice?: number
+  outputPrice?: number
 }
 
 export interface Message {

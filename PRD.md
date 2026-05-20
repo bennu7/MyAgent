@@ -1,10 +1,10 @@
 # MyAgent — Product Requirements Document (Unified PRD)
 
-**Version:** 2.1.0  
+**Version:** 2.2.0  
 **Status:** Active single source of truth  
-**Current Stage:** Phase 1 Complete + Phase 2 Complete (Gemini-first AI Runtime) + Phase 5 Partial (UI Polish)  
+**Current Stage:** Phase 1 Complete + Phase 2 Complete (Gemini-first AI Runtime) + Phase 4 Partial (Provider Gateway & Multi-provider) + Phase 5 Partial (UI Polish)  
 **Next Stage:** Phase 3A — Artifact System & Rich Renderer  
-**Last Updated:** 2026-05-16  
+**Last Updated:** 2026-05-20  
 **Source:** Unified from `PRD.md`, `PRD-v2.md`, current implementation status, and architecture review recommendations
 
 ---
@@ -24,11 +24,16 @@ Arah produk bukan sekadar `chat -> response`, tetapi:
 
 ### Current Product Reality
 
-Saat ini implementasi sudah kuat untuk foundation dan Gemini-first runtime:
+Saat ini implementasi sudah kuat untuk foundation, Gemini-first runtime, dan multi-provider gateway:
 
 - Electron + React + TypeScript app sudah berjalan.
 - SQLite schema sudah tersedia untuk projects, agents, conversations, tool calls, artifacts, plugins, workspace memory, dan terminal_sessions; namun fitur artifact, plugin, dan terminal masih belum fully implemented.
 - Gemini API integration sudah berjalan dengan model selection dan function calling.
+- **OpenRouter integration** sudah berjalan dengan 357+ models dari berbagai provider (Google, Anthropic, OpenAI, Meta, Mistral, NVIDIA, dll).
+- **ProviderGateway** sudah implement dengan support untuk Gemini, OpenAI, OpenRouter.
+- **Custom models** support dengan provider routing.
+- **Model context window metadata** tersedia dan ditampilkan di UI.
+- **Cancel button** untuk stop agent execution immediately.
 - Agentic loop ReAct-style sudah tersedia untuk filesystem/git tools.
 - Workspace project persistence dan chat history persistence sudah tersedia.
 - UI chat, Markdown rendering, syntax highlighting, tool calls accordion, project creation, model dropdown, agent dropdown, dan clear history sudah tersedia.
@@ -39,7 +44,6 @@ Fitur yang belum selesai dan menjadi prioritas berikutnya:
 - Mermaid rendering.
 - Terminal PTY/xterm.js.
 - Terminal safety approval.
-- ProviderGateway untuk multi-provider.
 - Event bus untuk agent-to-agent communication.
 - MCP plugin registry.
 - RLM/refinement loop dan cost tracking.

@@ -27,6 +27,9 @@ import {
 registerFilesystemTools()
 registerGitTools()
 
+// Track active executions
+const activeExecutions = new Map<string, { cancelled: boolean }>()
+
 export function registerIpcHandlers(): void {
   // ── Settings ─────────────────────────────────────────────────
   ipcMain.handle('settings:get-api-key', async (_, keyName = 'gemini-api-key') =>
@@ -58,8 +61,11 @@ export function registerIpcHandlers(): void {
       const executionStartTime = Date.now()
       console.log(`Executing agent ${agentId} with model: ${model || 'default'}`)
 
+      // Track this execution
+      activeExecutions.set(messageId, { cancelled: false })
+
       try {
-        const selectedModel = model || 'gemini-2.5-flash'
+        const selectedModel = model
         const provider = providerGateway.getProviderForModel(selectedModel)
         if (!provider) {
           throw new Error(`No provider found for model: ${selectedModel}`)
@@ -140,6 +146,12 @@ export function registerIpcHandlers(): void {
         logGeminiAPIResponse(selectedModel, 0, 1, response.finishReason)
 
         while (steps < MAX_STEPS && response.toolCalls && response.toolCalls.length > 0) {
+          // Check if execution was cancelled
+          if (activeExecutions.get(messageId)?.cancelled) {
+            console.log(`Agent execution cancelled at step ${steps}`)
+            throw new Error('Agent execution cancelled by user')
+          }
+
           if (steps >= MAX_STEPS - 1) {
             console.warn(`Agent reached maximum steps (${MAX_STEPS})`)
             break
@@ -285,12 +297,21 @@ export function registerIpcHandlers(): void {
           durationMs: executionDuration
         })
         throw error
+      } finally {
+        // Clean up execution tracking
+        activeExecutions.delete(messageId)
       }
     }
   )
 
-  ipcMain.handle('agent:stop', async (_, agentId) => {
-    console.log(`Stopping agent ${agentId}`)
+  ipcMain.handle('agent:stop', async (_, messageId) => {
+    const execution = activeExecutions.get(messageId)
+    if (execution) {
+      execution.cancelled = true
+      console.log(`Marked execution ${messageId} for cancellation`)
+      return { success: true }
+    }
+    return { success: false, error: 'Execution not found' }
   })
 
   // ── Tool Calls ───────────────────────────────────────────────

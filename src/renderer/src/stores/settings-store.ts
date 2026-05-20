@@ -7,6 +7,8 @@ interface GeminiModel {
   description: string
   supportedMethods: string[]
   type: 'text' | 'vision' | 'unknown'
+  provider?: string
+  providerName?: string
 }
 
 interface ProviderConfig {
@@ -63,7 +65,9 @@ export const useSettingsStore = create<SettingsState>()(
             }
           }
           set({ providers, isLoaded: true })
-          if (providers.gemini.apiKey) {
+          // Load models if any provider has API key
+          const hasAnyApiKey = Object.values(providers).some((p) => p.apiKey)
+          if (hasAnyApiKey) {
             await get().loadModels()
           }
         } catch {
