@@ -5,20 +5,65 @@ interface Props {
   onOpen?: () => void
 }
 
+interface Model {
+  name: string
+  displayName: string
+  type: 'text' | 'vision' | 'unknown'
+  isCustom?: boolean
+}
+
 export default function ModelDropdown({ onOpen }: Props): React.JSX.Element {
   const { selectedModel, availableModels, setSelectedModel } = useSettings()
   const [open, setOpen] = useState(false)
+  const [customModels, setCustomModels] = useState<Model[]>([])
   const ref = useRef<HTMLDivElement>(null)
 
-  const currentModel = availableModels.find((m) => m.name === selectedModel) ??
-    availableModels[0] ?? {
+  // Load custom models
+  useEffect(() => {
+    loadCustomModels()
+  }, [])
+
+  // Listen for custom models update event
+  useEffect(() => {
+    const handleUpdate = () => {
+      loadCustomModels()
+    }
+    window.addEventListener('custom-models-updated', handleUpdate)
+    return () => window.removeEventListener('custom-models-updated', handleUpdate)
+  }, [])
+
+  const loadCustomModels = async (): Promise<void> => {
+    try {
+      const result = await window.api.customModel.list()
+      if (result.success) {
+        const models = (result.models as Array<{ model_id: string; display_name: string }>).map(
+          (m) => ({
+            name: m.model_id,
+            displayName: m.display_name,
+            type: 'text' as const,
+            isCustom: true
+          })
+        )
+        setCustomModels(models)
+      }
+    } catch (err) {
+      console.error('Failed to load custom models:', err)
+    }
+  }
+
+  // Merge auto-fetched + custom models
+  const allModels = [...availableModels, ...customModels]
+
+  const currentModel = allModels.find((m) => m.name === selectedModel) ??
+    allModels[0] ?? {
       name: selectedModel,
       displayName: selectedModel,
       type: 'text' as const
     }
 
-  const textModels = availableModels.filter((m) => m.type === 'text')
-  const visionModels = availableModels.filter((m) => m.type === 'vision')
+  const textModels = allModels.filter((m) => m.type === 'text')
+  const visionModels = allModels.filter((m) => m.type === 'vision')
+  const customModelsList = allModels.filter((m) => (m as Model).isCustom)
 
   useEffect(() => {
     if (!open) return
@@ -108,7 +153,7 @@ export default function ModelDropdown({ onOpen }: Props): React.JSX.Element {
           )}
 
           {/* Divider between groups */}
-          {visionModels.length > 0 && textModels.length > 0 && (
+          {(visionModels.length > 0 || customModelsList.length > 0) && textModels.length > 0 && (
             <div className="h-px bg-zinc-800 my-1" />
           )}
 
@@ -131,6 +176,48 @@ export default function ModelDropdown({ onOpen }: Props): React.JSX.Element {
                     <span className="flex-1 text-xs text-zinc-300">
                       {model.displayName.replace('models/', '')}
                     </span>
+                    {isSelected && (
+                      <svg
+                        width="11"
+                        height="11"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="#4ade80"
+                        strokeWidth={2.5}
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                      >
+                        <polyline points="20 6 9 17 4 12" />
+                      </svg>
+                    )}
+                  </button>
+                )
+              })}
+            </div>
+          )}
+
+          {/* Divider before custom models */}
+          {customModelsList.length > 0 && (textModels.length > 0 || visionModels.length > 0) && (
+            <div className="h-px bg-zinc-800 my-1" />
+          )}
+
+          {/* Custom models group */}
+          {customModelsList.length > 0 && (
+            <div>
+              <p className="text-[10px] text-zinc-700 tracking-widest uppercase px-2 py-1">
+                🔧 Custom
+              </p>
+              {customModelsList.map((model) => {
+                const isSelected = model.name === selectedModel
+                return (
+                  <button
+                    key={model.name}
+                    onClick={() => handleSelect(model.name)}
+                    className={`flex items-center gap-2 w-full px-2 py-1.5 rounded-md text-left cursor-pointer transition-colors ${
+                      isSelected ? 'bg-zinc-800/60' : 'bg-transparent hover:bg-zinc-800/60'
+                    }`}
+                  >
+                    <span className="flex-1 text-xs text-zinc-300">{model.displayName}</span>
                     {isSelected && (
                       <svg
                         width="11"

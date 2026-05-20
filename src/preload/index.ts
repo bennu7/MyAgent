@@ -37,7 +37,8 @@ const api = {
   },
   settings: {
     getApiKey: (keyName?: string) => ipcRenderer.invoke('settings:get-api-key', keyName),
-    setApiKey: (key: string, keyName?: string) => ipcRenderer.invoke('settings:set-api-key', key, keyName)
+    setApiKey: (key: string, keyName?: string) =>
+      ipcRenderer.invoke('settings:set-api-key', key, keyName)
   },
   models: {
     list: () => ipcRenderer.invoke('models:list')
@@ -77,6 +78,12 @@ const api = {
       status: 'executing' | 'completed'
     }) => ipcRenderer.invoke('tool-call:save', data),
     list: (params: { conversationId: string }) => ipcRenderer.invoke('tool-call:list', params)
+  },
+  customModel: {
+    add: (modelId: string, displayName: string, provider?: string) =>
+      ipcRenderer.invoke('custom-model:add', { modelId, displayName, provider }),
+    remove: (modelId: string) => ipcRenderer.invoke('custom-model:remove', { modelId }),
+    list: () => ipcRenderer.invoke('custom-model:list')
   }
 }
 

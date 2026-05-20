@@ -8,7 +8,8 @@ interface Props {
 const PROVIDERS = [
   { id: 'gemini', name: 'Google Gemini', icon: '🔵' },
   { id: 'openai', name: 'OpenAI', icon: '⚫' },
-  { id: 'openrouter', name: 'OpenRouter', icon: '🌐' }
+  { id: 'openrouter', name: 'OpenRouter', icon: '🌐' },
+  { id: 'custom', name: 'Custom Models', icon: '🔧' }
 ]
 
 export default function SettingsModal({ onClose }: Props): React.JSX.Element {
@@ -17,7 +18,31 @@ export default function SettingsModal({ onClose }: Props): React.JSX.Element {
   const [newKey, setNewKey] = useState('')
   const [saved, setSaved] = useState(false)
   const [error, setError] = useState('')
+  const [customModels, setCustomModels] = useState<
+    Array<{ model_id: string; display_name: string; provider: string }>
+  >([])
+  const [newModelId, setNewModelId] = useState('')
+  const [newModelName, setNewModelName] = useState('')
+  const [newModelProvider, setNewModelProvider] = useState('openrouter')
   const overlayRef = useRef<HTMLDivElement>(null)
+
+  // Load custom models on mount
+  useEffect(() => {
+    loadCustomModels()
+  }, [])
+
+  const loadCustomModels = async (): Promise<void> => {
+    try {
+      const result = await window.api.customModel.list()
+      if (result.success) {
+        setCustomModels(
+          result.models as Array<{ model_id: string; display_name: string; provider: string }>
+        )
+      }
+    } catch (err) {
+      console.error('Failed to load custom models:', err)
+    }
+  }
 
   // Close on Escape
   useEffect(() => {
@@ -28,8 +53,8 @@ export default function SettingsModal({ onClose }: Props): React.JSX.Element {
     return () => window.removeEventListener('keydown', handler)
   }, [onClose])
 
-  const currentProvider = providers[activeTab]
-  const isConfigured = !!currentProvider?.apiKey
+  const currentProvider = activeTab === 'custom' ? null : providers[activeTab]
+  const isConfigured = activeTab === 'custom' ? true : !!currentProvider?.apiKey
 
   const handleSave = async (): Promise<void> => {
     if (!newKey.trim()) {
@@ -44,6 +69,38 @@ export default function SettingsModal({ onClose }: Props): React.JSX.Element {
       setTimeout(() => setSaved(false), 2000)
     } catch {
       setError('Gagal menyimpan API Key')
+    }
+  }
+
+  const handleAddCustomModel = async (): Promise<void> => {
+    if (!newModelId.trim() || !newModelName.trim()) {
+      setError('Model ID dan nama tidak boleh kosong')
+      return
+    }
+    setError('')
+    try {
+      await window.api.customModel.add(newModelId.trim(), newModelName.trim(), newModelProvider)
+      setNewModelId('')
+      setNewModelName('')
+      setNewModelProvider('openrouter')
+      setSaved(true)
+      setTimeout(() => setSaved(false), 2000)
+      await loadCustomModels()
+      // Notify ModelDropdown to refresh
+      window.dispatchEvent(new Event('custom-models-updated'))
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Gagal menambah model')
+    }
+  }
+
+  const handleRemoveCustomModel = async (modelId: string): Promise<void> => {
+    try {
+      await window.api.customModel.remove(modelId)
+      await loadCustomModels()
+      // Notify ModelDropdown to refresh
+      window.dispatchEvent(new Event('custom-models-updated'))
+    } catch (err) {
+      console.error('Failed to remove custom model:', err)
     }
   }
 
@@ -66,77 +123,153 @@ export default function SettingsModal({ onClose }: Props): React.JSX.Element {
         </div>
 
         {/* Provider Tabs */}
-        <div className="flex border-b border-zinc-800 bg-zinc-950/50">
+        <div className="flex border-b border-zinc-800 bg-zinc-950/50 overflow-x-auto">
           {PROVIDERS.map((provider) => (
             <button
               key={provider.id}
               onClick={() => {
                 setActiveTab(provider.id)
                 setNewKey('')
+                setNewModelId('')
+                setNewModelName('')
                 setError('')
               }}
-              className={`flex-1 px-4 py-3 text-sm font-medium transition-colors border-b-2 ${
+              className={`flex-1 px-3 py-3 text-xs font-medium transition-colors border-b-2 whitespace-nowrap ${
                 activeTab === provider.id
                   ? 'border-emerald-500 text-emerald-400'
                   : 'border-transparent text-zinc-400 hover:text-zinc-300'
               }`}
             >
-              <span className="mr-2">{provider.icon}</span>
+              <span className="mr-1">{provider.icon}</span>
               {provider.name}
             </button>
           ))}
         </div>
 
         {/* Content */}
-        <div className="p-6 space-y-5">
-          {/* Status */}
-          <div className="p-3 rounded-xl bg-zinc-950 border border-zinc-800">
-            <div className="flex items-center justify-between">
-              <span className="text-xs text-zinc-500">Status</span>
-              <span
-                className={`text-xs font-medium px-2 py-0.5 rounded-full ${
-                  isConfigured
-                    ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20'
-                    : 'bg-amber-500/10 text-amber-400 border border-amber-500/20'
-                }`}
+        <div className="p-6 space-y-5 max-h-[60vh] overflow-y-auto">
+          {activeTab === 'custom' ? (
+            <>
+              {/* Custom Models Section */}
+              <div>
+                <label className="block text-sm font-medium text-zinc-400 mb-2">Model ID</label>
+                <input
+                  type="text"
+                  value={newModelId}
+                  onChange={(e) => setNewModelId(e.target.value)}
+                  placeholder="e.g., deepseek/deepseek-v4-flash:free"
+                  className="w-full px-3 py-2 rounded-lg bg-zinc-950 border border-zinc-800 text-zinc-100 placeholder-zinc-600 focus:outline-none focus:border-emerald-500 transition-colors text-xs"
+                />
+              </div>
+
+              <div>
+                <label className="block text-sm font-medium text-zinc-400 mb-2">Display Name</label>
+                <input
+                  type="text"
+                  value={newModelName}
+                  onChange={(e) => setNewModelName(e.target.value)}
+                  placeholder="e.g., DeepSeek V4 Flash"
+                  className="w-full px-3 py-2 rounded-lg bg-zinc-950 border border-zinc-800 text-zinc-100 placeholder-zinc-600 focus:outline-none focus:border-emerald-500 transition-colors text-xs"
+                />
+              </div>
+
+              <div>
+                <label className="block text-sm font-medium text-zinc-400 mb-2">Provider</label>
+                <select
+                  value={newModelProvider}
+                  onChange={(e) => setNewModelProvider(e.target.value)}
+                  className="w-full px-3 py-2 rounded-lg bg-zinc-950 border border-zinc-800 text-zinc-100 focus:outline-none focus:border-emerald-500 transition-colors text-xs"
+                >
+                  <option value="openrouter">OpenRouter</option>
+                  <option value="openai">OpenAI</option>
+                  <option value="gemini">Gemini</option>
+                </select>
+              </div>
+
+              {error && <p className="text-xs text-red-400">{error}</p>}
+              {saved && <p className="text-xs text-emerald-400">✓ Model ditambahkan</p>}
+
+              <button
+                onClick={handleAddCustomModel}
+                className="w-full px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-medium transition-colors text-sm"
               >
-                {isConfigured ? 'Aktif' : 'Belum dikonfigurasi'}
-              </span>
-            </div>
-            {isConfigured && (
-              <p className="font-mono text-sm text-zinc-400 mt-2">
-                ••••••••••••{currentProvider?.apiKey?.slice(-4)}
-              </p>
-            )}
-          </div>
+                Tambah Model
+              </button>
 
-          {/* API Key Input */}
-          <div>
-            <label className="block text-sm font-medium text-zinc-400 mb-2">
-              {currentProvider?.name} API Key
-            </label>
-            <input
-              type="password"
-              value={newKey}
-              onChange={(e) => setNewKey(e.target.value)}
-              placeholder="Paste your API key here..."
-              className="w-full px-3 py-2 rounded-lg bg-zinc-950 border border-zinc-800 text-zinc-100 placeholder-zinc-600 focus:outline-none focus:border-emerald-500 transition-colors"
-            />
-          </div>
+              {/* Custom Models List */}
+              {customModels.length > 0 && (
+                <div className="space-y-2">
+                  <p className="text-xs font-medium text-zinc-400">Model yang ditambahkan:</p>
+                  {customModels.map((model) => (
+                    <div
+                      key={model.model_id}
+                      className="flex items-center justify-between p-2 rounded-lg bg-zinc-950 border border-zinc-800"
+                    >
+                      <div className="flex-1 min-w-0">
+                        <p className="text-xs font-medium text-zinc-200 truncate">
+                          {model.display_name}
+                        </p>
+                        <p className="text-xs text-zinc-500 truncate">{model.model_id}</p>
+                        <p className="text-xs text-zinc-600">{model.provider}</p>
+                      </div>
+                      <button
+                        onClick={() => handleRemoveCustomModel(model.model_id)}
+                        className="ml-2 px-2 py-1 rounded text-xs bg-red-500/10 text-red-400 hover:bg-red-500/20 transition-colors"
+                      >
+                        Hapus
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </>
+          ) : (
+            <>
+              {/* API Key Section */}
+              <div className="p-3 rounded-xl bg-zinc-950 border border-zinc-800">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs text-zinc-500">Status</span>
+                  <span
+                    className={`text-xs font-medium px-2 py-0.5 rounded-full ${
+                      isConfigured
+                        ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20'
+                        : 'bg-amber-500/10 text-amber-400 border border-amber-500/20'
+                    }`}
+                  >
+                    {isConfigured ? 'Aktif' : 'Belum dikonfigurasi'}
+                  </span>
+                </div>
+                {isConfigured && (
+                  <p className="font-mono text-xs text-zinc-400 mt-2">
+                    ••••••••••••{currentProvider?.apiKey?.slice(-4)}
+                  </p>
+                )}
+              </div>
 
-          {/* Error */}
-          {error && <p className="text-sm text-red-400">{error}</p>}
+              <div>
+                <label className="block text-sm font-medium text-zinc-400 mb-2">
+                  {currentProvider?.name} API Key
+                </label>
+                <input
+                  type="password"
+                  value={newKey}
+                  onChange={(e) => setNewKey(e.target.value)}
+                  placeholder="Paste your API key here..."
+                  className="w-full px-3 py-2 rounded-lg bg-zinc-950 border border-zinc-800 text-zinc-100 placeholder-zinc-600 focus:outline-none focus:border-emerald-500 transition-colors text-xs"
+                />
+              </div>
 
-          {/* Success */}
-          {saved && <p className="text-sm text-emerald-400">✓ API Key tersimpan</p>}
+              {error && <p className="text-xs text-red-400">{error}</p>}
+              {saved && <p className="text-xs text-emerald-400">✓ API Key tersimpan</p>}
 
-          {/* Save Button */}
-          <button
-            onClick={handleSave}
-            className="w-full px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-medium transition-colors"
-          >
-            Simpan
-          </button>
+              <button
+                onClick={handleSave}
+                className="w-full px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-medium transition-colors text-sm"
+              >
+                Simpan
+              </button>
+            </>
+          )}
         </div>
       </div>
     </div>

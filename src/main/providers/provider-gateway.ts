@@ -2,6 +2,7 @@ import type { ModelProvider, ModelInfo } from './types'
 import { GeminiProvider } from './gemini-provider'
 import { OpenAIProvider } from './openai-provider'
 import { OpenRouterProvider } from './openrouter-provider'
+import { customModelService } from '../services/custom-model-service'
 
 class ProviderGateway {
   private providers: Map<string, ModelProvider> = new Map()
@@ -34,6 +35,7 @@ class ProviderGateway {
   }
 
   private async initializeModelMappings(): Promise<void> {
+    // Load provider models
     for (const provider of this.providers.values()) {
       try {
         if (provider.isConfigured()) {
@@ -43,6 +45,15 @@ class ProviderGateway {
       } catch (error) {
         console.error(`Error initializing models for ${provider.id}:`, error)
       }
+    }
+
+    // Load custom models
+    try {
+      const customModels = customModelService.listCustomModels()
+      customModels.forEach((m) => this.modelToProvider.set(m.model_id, m.provider))
+      console.log(`✓ Loaded ${customModels.length} custom models`)
+    } catch (error) {
+      console.error('Error loading custom models:', error)
     }
   }
 

@@ -4,6 +4,7 @@ import { getApiKey, saveApiKey } from './safe-storage'
 import { conversationService } from './services/conversation-service'
 import { projectService } from './services/project-service'
 import { modelService } from './services/model-service'
+import { customModelService } from './services/custom-model-service'
 import { registerFilesystemTools } from './tools/filesystem-tools'
 import { registerGitTools } from './tools/git-tools'
 import { toolRegistry } from './tools/tool-registry'
@@ -372,6 +373,40 @@ export function registerIpcHandlers(): void {
     if (!projectId) return { success: false }
     conversationService.clearHistory(projectId, agentId)
     return { success: true }
+  })
+
+  // ── Custom Models ────────────────────────────────────────────
+  ipcMain.handle(
+    'custom-model:add',
+    async (_, { modelId, displayName, provider = 'provider-not-set' }) => {
+      try {
+        const model = customModelService.addCustomModel(modelId, displayName, provider)
+        return { success: true, model }
+      } catch (error: unknown) {
+        console.error('Add custom model error:', error)
+        throw error
+      }
+    }
+  )
+
+  ipcMain.handle('custom-model:remove', async (_, { modelId }) => {
+    try {
+      const success = customModelService.removeCustomModel(modelId)
+      return { success }
+    } catch (error: unknown) {
+      console.error('Remove custom model error:', error)
+      throw error
+    }
+  })
+
+  ipcMain.handle('custom-model:list', async () => {
+    try {
+      const models = customModelService.listCustomModels()
+      return { success: true, models }
+    } catch (error: unknown) {
+      console.error('List custom models error:', error)
+      throw error
+    }
   })
 
   // ── Database (debug) ─────────────────────────────────────────

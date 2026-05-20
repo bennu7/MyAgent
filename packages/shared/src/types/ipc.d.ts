@@ -118,6 +118,15 @@ export interface IpcApi {
       }>
     >
   }
+  customModel: {
+    add: (
+      modelId: string,
+      displayName: string,
+      provider?: string
+    ) => Promise<{ success: boolean; model: unknown }>
+    remove: (modelId: string) => Promise<{ success: boolean }>
+    list: () => Promise<{ success: boolean; models: unknown[] }>
+  }
 }
 
 declare global {
