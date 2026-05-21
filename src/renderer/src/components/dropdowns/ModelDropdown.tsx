@@ -57,6 +57,9 @@ export default function ModelDropdown({ onOpen }: Props): React.JSX.Element {
   // Group models by provider
   const groupedModels = new Map<string, Model[]>()
   availableModels.forEach((m) => {
+    if ((m as any).provider === 'openrouter') {
+      return // Jangan tampilkan 350+ model bawaan OpenRouter
+    }
     const provider = (m as any).providerName || 'Unknown'
     if (!groupedModels.has(provider)) {
       groupedModels.set(provider, [])
@@ -67,6 +70,27 @@ export default function ModelDropdown({ onOpen }: Props): React.JSX.Element {
   // Filter custom models by active providers
   const activeProviders = new Set(availableModels.map((m) => (m as any).provider))
   const filteredCustomModels = customModels.filter((m) => activeProviders.has(m.provider))
+
+  // Map custom models into their respective provider groups in groupedModels
+  const PROVIDER_NAMES: Record<string, string> = {
+    openrouter: 'OpenRouter',
+    openai: 'OpenAI',
+    gemini: 'Google Gemini'
+  }
+
+  filteredCustomModels.forEach((m) => {
+    const providerName = PROVIDER_NAMES[m.provider || ''] || 'Unknown'
+    if (!groupedModels.has(providerName)) {
+      groupedModels.set(providerName, [])
+    }
+    const match = availableModels.find((am) => am.name === m.name)
+    const contextWindow = match ? (match as any).contextWindow : undefined
+
+    groupedModels.get(providerName)!.push({
+      ...m,
+      contextWindow
+    } as any)
+  })
 
   const currentModel = [...availableModels, ...filteredCustomModels].find(
     (m) => m.name === selectedModel
@@ -123,7 +147,7 @@ export default function ModelDropdown({ onOpen }: Props): React.JSX.Element {
 
       {/* Dropdown panel */}
       {open && (
-        <div className="absolute bottom-[calc(100%+4px)] left-0 bg-zinc-900 border border-zinc-800 rounded-lg p-1 min-w-[200px] z-100">
+        <div className="absolute bottom-[calc(100%+4px)] left-0 bg-zinc-900 border border-zinc-800 rounded-lg p-1 min-w-[200px] max-h-[300px] overflow-y-auto z-100">
           {/* Provider models groups */}
           {Array.from(groupedModels.entries()).map(([providerName, models], idx) => (
             <div key={providerName}>
@@ -171,47 +195,7 @@ export default function ModelDropdown({ onOpen }: Props): React.JSX.Element {
             </div>
           ))}
 
-          {/* Divider before custom models */}
-          {filteredCustomModels.length > 0 && availableModels.length > 0 && (
-            <div className="h-px bg-zinc-800 my-1" />
-          )}
 
-          {/* Custom models group */}
-          {filteredCustomModels.length > 0 && (
-            <div>
-              <p className="text-[10px] text-zinc-700 tracking-widest uppercase px-2 py-1">
-                🔧 Custom
-              </p>
-              {filteredCustomModels.map((model) => {
-                const isSelected = model.name === selectedModel
-                return (
-                  <button
-                    key={model.name}
-                    onClick={() => handleSelect(model.name)}
-                    className={`flex items-center gap-2 w-full px-2 py-1.5 rounded-md text-left cursor-pointer transition-colors ${
-                      isSelected ? 'bg-zinc-800/60' : 'bg-transparent hover:bg-zinc-800/60'
-                    }`}
-                  >
-                    <span className="flex-1 text-xs text-zinc-300">{model.displayName}</span>
-                    {isSelected && (
-                      <svg
-                        width="11"
-                        height="11"
-                        viewBox="0 0 24 24"
-                        fill="none"
-                        stroke="#4ade80"
-                        strokeWidth={2.5}
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                      >
-                        <polyline points="20 6 9 17 4 12" />
-                      </svg>
-                    )}
-                  </button>
-                )
-              })}
-            </div>
-          )}
         </div>
       )}
     </div>
