@@ -27,6 +27,8 @@ interface Message {
   toolStatus?: 'executing' | 'completed'
   step?: number
   toolCalls?: ToolCall[]
+  inputTokens?: number
+  outputTokens?: number
 }
 
 interface Props {
@@ -35,7 +37,8 @@ interface Props {
 
 export default function ChatPanel({ onOpenSettings }: Props): React.JSX.Element {
   const { activeAgent } = useAgents()
-  const { selectedModel, providers, markModelAsCongested, clearModelCongestion } = useSettings()
+  const { selectedModel, providers, markModelAsCongested, clearModelCongestion, availableModels } =
+    useSettings()
   const { activeProject } = useProjects()
   const { loadHistory, clearHistory } = useChatHistory()
   const [messages, setMessages] = useState<Message[]>([])
@@ -47,6 +50,10 @@ export default function ChatPanel({ onOpenSettings }: Props): React.JSX.Element 
   const [openDropdown, setOpenDropdown] = useState<'agent' | 'model' | null>(null)
   const [toolCallsMap, setToolCallsMap] = useState<Record<string, ToolCall[]>>({})
   const [currentExecutionMessageId, setCurrentExecutionMessageId] = useState<string | null>(null)
+  const [lastTokenUsage, setLastTokenUsage] = useState<{
+    inputTokens: number
+    outputTokens: number
+  } | null>(null)
   const messagesEndRef = useRef<HTMLDivElement>(null)
 
   // Approximate token count (4 chars ≈ 1 token)
@@ -60,8 +67,28 @@ export default function ChatPanel({ onOpenSettings }: Props): React.JSX.Element 
       if (activeProject?.id && activeAgent?.id) {
         const history = await loadHistory(activeProject.id, activeAgent.id, activeAgent.name)
         setMessages(history)
+
+        // Find last assistant message that has token info
+        const lastAssistantMsg = [...history]
+          .reverse()
+          .find(
+            (msg) =>
+              msg.role === 'assistant' &&
+              msg.inputTokens !== undefined &&
+              msg.outputTokens !== undefined
+          )
+
+        if (lastAssistantMsg) {
+          setLastTokenUsage({
+            inputTokens: lastAssistantMsg.inputTokens!,
+            outputTokens: lastAssistantMsg.outputTokens!
+          })
+        } else {
+          setLastTokenUsage(null)
+        }
       } else {
         setMessages([])
+        setLastTokenUsage(null)
       }
     }
     loadChatHistory()
@@ -217,7 +244,11 @@ export default function ChatPanel({ onOpenSettings }: Props): React.JSX.Element 
       )
 
       const unsubscribeStreamEnd = window.api.agent.onStreamEnd(
-        async (data: { messageId: string; assistantId?: string }) => {
+        async (data: {
+          messageId: string
+          assistantId?: string
+          usage?: { inputTokens: number; outputTokens: number }
+        }) => {
           if (data.messageId === userMsg.id) {
             unsubscribeStream()
             unsubscribeStreamEnd()
@@ -226,6 +257,13 @@ export default function ChatPanel({ onOpenSettings }: Props): React.JSX.Element 
 
             // Clear model congestion since stream successfully completed
             clearModelCongestion(selectedModel)
+
+            if (data.usage) {
+              setLastTokenUsage({
+                inputTokens: data.usage.inputTokens,
+                outputTokens: data.usage.outputTokens
+              })
+            }
 
             // Update assistant message ID
             if (data.assistantId) {
@@ -301,6 +339,21 @@ export default function ChatPanel({ onOpenSettings }: Props): React.JSX.Element 
         timestamp: new Date()
       }
       setMessages((prev) => [...prev, errorMsg])
+
+      // Simpan error message ke SQLite agar persisten saat restart
+      if (activeProject?.id && activeAgent?.id) {
+        window.api.conversation
+          .save({
+            id: errorMsg.id,
+            projectId: activeProject.id,
+            agentId: activeAgent.id,
+            role: 'assistant',
+            content: errorMsg.content
+          })
+          .catch((saveErr) => {
+            console.error('Failed to save error response to SQLite:', saveErr)
+          })
+      }
     } finally {
       setIsLoading(false)
       setCurrentExecutionMessageId(null)
@@ -517,6 +570,7 @@ export default function ChatPanel({ onOpenSettings }: Props): React.JSX.Element 
                       if (activeProject?.id && activeAgent?.id) {
                         await clearHistory(activeProject.id, activeAgent.id)
                         setMessages([])
+                        setLastTokenUsage(null)
                       }
                       setShowClearConfirm(false)
                     }}
@@ -796,7 +850,7 @@ export default function ChatPanel({ onOpenSettings }: Props): React.JSX.Element 
 
                 {/* Message content - render after tool calls */}
                 <div
-                  className={`px-4 py-3 rounded-2xl text-sm leading-relaxed ${
+                  className={`px-4 py-3 rounded-2xl text-sm leading-relaxed break-words [word-break:break-word] ${
                     msg.role === 'user'
                       ? 'bg-emerald-600/20 text-emerald-100 rounded-br-md border border-emerald-500/20'
                       : 'bg-zinc-800/80 text-zinc-300 rounded-bl-md border border-zinc-700/50'
@@ -898,6 +952,11 @@ export default function ChatPanel({ onOpenSettings }: Props): React.JSX.Element 
         >
           <AgentDropdown onOpen={() => setOpenDropdown('agent')} />
           <ModelDropdown onOpen={() => setOpenDropdown('model')} />
+          <TokenUsageIndicator
+            modelName={selectedModel}
+            availableModels={availableModels}
+            usage={lastTokenUsage}
+          />
           <span
             style={{
               fontSize: 11,
@@ -961,6 +1020,197 @@ export default function ChatPanel({ onOpenSettings }: Props): React.JSX.Element 
         {/* suppress unused variable warning */}
         {openDropdown === null && null}
       </div>
+    </div>
+  )
+}
+
+function TokenUsageIndicator({
+  modelName,
+  availableModels,
+  usage
+}: {
+  modelName: string
+  availableModels: any[]
+  usage: { inputTokens: number; outputTokens: number } | null
+}) {
+  const [hovered, setHovered] = useState(false)
+
+  if (!usage) return null
+
+  const getContextWindow = (mName: string, models: any[]): number => {
+    const found = models.find((m) => m.name === mName)
+    if (found?.contextWindow) {
+      return found.contextWindow
+    }
+    const lowerName = mName.toLowerCase()
+    if (lowerName.includes('gemini')) {
+      if (lowerName.includes('pro')) {
+        return 2097152
+      }
+      return 1048576
+    }
+    if (lowerName.includes('gpt') || lowerName.includes('o1') || lowerName.includes('o3')) {
+      if (
+        lowerName.includes('o3-mini') ||
+        (lowerName.includes('o1') && !lowerName.includes('mini'))
+      ) {
+        return 200000
+      }
+      return 128000
+    }
+    if (lowerName.includes('claude-3-5') || lowerName.includes('claude-3')) {
+      return 200000
+    }
+    if (lowerName.includes('llama-3')) {
+      if (
+        lowerName.includes('128k') ||
+        lowerName.includes('70b') ||
+        lowerName.includes('8b') ||
+        lowerName.includes('405b')
+      ) {
+        return 128000
+      }
+      return 8192
+    }
+    if (lowerName.includes('mistral') || lowerName.includes('mixtral')) {
+      return 32768
+    }
+    if (lowerName.includes('deepseek')) {
+      return 64000
+    }
+    return 128000
+  }
+
+  const contextWindow = getContextWindow(modelName, availableModels)
+  const totalTokens = usage.inputTokens + usage.outputTokens
+  const percentage = Math.min(100, Math.max(0, (totalTokens / contextWindow) * 100))
+
+  let strokeColor = '#10b981'
+  if (percentage > 80) {
+    strokeColor = '#ef4444'
+  } else if (percentage > 50) {
+    strokeColor = '#f59e0b'
+  }
+
+  const radius = 6
+  const strokeWidth = 1.8
+  const circumference = 2 * Math.PI * radius
+  const strokeDashoffset = circumference - (percentage / 100) * circumference
+
+  const foundModel = availableModels.find((m) => m.name === modelName)
+  const displayName =
+    foundModel?.displayName?.replace('models/', '') || modelName.replace('models/', '')
+
+  const formatNum = (num: number) => num.toLocaleString('en-US')
+
+  return (
+    <div
+      onMouseEnter={() => setHovered(true)}
+      onMouseLeave={() => setHovered(false)}
+      style={{
+        position: 'relative',
+        display: 'inline-flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        width: 18,
+        height: 18,
+        cursor: 'pointer'
+      }}
+    >
+      <svg width="16" height="16" viewBox="0 0 16 16" style={{ transform: 'rotate(-90deg)' }}>
+        <circle
+          cx="8"
+          cy="8"
+          r={radius}
+          fill="none"
+          stroke="rgba(255, 255, 255, 0.08)"
+          strokeWidth={strokeWidth}
+        />
+        <circle
+          cx="8"
+          cy="8"
+          r={radius}
+          fill="none"
+          stroke={strokeColor}
+          strokeWidth={strokeWidth}
+          strokeDasharray={circumference}
+          strokeDashoffset={strokeDashoffset}
+          strokeLinecap="round"
+          style={{ transition: 'stroke-dashoffset 0.35s ease' }}
+        />
+      </svg>
+
+      {hovered && (
+        <div
+          style={{
+            position: 'absolute',
+            bottom: 'calc(100% + 8px)',
+            left: '50%',
+            transform: 'translateX(-50%)',
+            width: 230,
+            padding: 10,
+            borderRadius: 8,
+            border: '1.5px solid rgba(63, 63, 70, 0.4)',
+            backgroundColor: 'rgba(9, 9, 11, 0.95)',
+            backdropFilter: 'blur(12px)',
+            boxShadow: '0 10px 25px -5px rgba(0, 0, 0, 0.5), 0 8px 10px -6px rgba(0, 0, 0, 0.5)',
+            zIndex: 1000,
+            pointerEvents: 'none',
+            color: '#f4f4f5',
+            fontFamily: 'inherit',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 6
+          }}
+        >
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <span
+              style={{
+                fontSize: 11,
+                fontWeight: 600,
+                color: '#e4e4e7',
+                whiteSpace: 'nowrap',
+                overflow: 'hidden',
+                textOverflow: 'ellipsis',
+                maxWidth: 150
+              }}
+              title={displayName}
+            >
+              {displayName}
+            </span>
+            <span
+              style={{
+                fontSize: 11,
+                fontWeight: 700,
+                color: strokeColor
+              }}
+            >
+              {percentage.toFixed(1)}%
+            </span>
+          </div>
+
+          <div style={{ height: 1, background: 'rgba(63, 63, 70, 0.4)' }} />
+
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 10 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+              <span style={{ color: '#a1a1aa' }}>Prompt (Input):</span>
+              <span style={{ fontWeight: 500 }}>{formatNum(usage.inputTokens)} tkn</span>
+            </div>
+            <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+              <span style={{ color: '#a1a1aa' }}>Response (Output):</span>
+              <span style={{ fontWeight: 500 }}>{formatNum(usage.outputTokens)} tkn</span>
+            </div>
+            <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 2 }}>
+              <span style={{ color: '#e4e4e7', fontWeight: 500 }}>Total Context:</span>
+              <span style={{ fontWeight: 600 }}>{formatNum(totalTokens)} tkn</span>
+            </div>
+            <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+              <span style={{ color: '#a1a1aa' }}>Context Limit:</span>
+              <span style={{ color: '#d4d4d8' }}>{formatNum(contextWindow)} tkn</span>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   )
 }

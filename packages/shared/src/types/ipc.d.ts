@@ -4,6 +4,7 @@ export interface GeminiModel {
   description: string
   supportedMethods: string[]
   type: 'text' | 'vision' | 'unknown'
+  contextWindow?: number
 }
 
 export interface IpcApi {
@@ -22,7 +23,13 @@ export interface IpcApi {
       options?: { projectId?: string; messageId?: string }
     ) => Promise<unknown>
     onStream: (callback: (data: { chunk: string; messageId: string }) => void) => () => void
-    onStreamEnd: (callback: (data: { messageId: string }) => void) => () => void
+    onStreamEnd: (
+      callback: (data: {
+        messageId: string
+        assistantId?: string
+        usage?: { inputTokens: number; outputTokens: number }
+      }) => void
+    ) => () => void
     onToolCall: (
       callback: (data: {
         step: number
@@ -80,6 +87,8 @@ export interface IpcApi {
         content: string
         tool_calls: string | null
         created_at: string
+        input_tokens?: number | null
+        output_tokens?: number | null
       }>
     >
     save: (data: {

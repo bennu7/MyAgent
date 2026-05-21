@@ -62,13 +62,21 @@ export class OpenAIProvider implements ModelProvider {
   }
 
   async listModels(): Promise<ModelInfo[]> {
+    const limits: Record<string, number> = {
+      'gpt-4o': 128000,
+      'gpt-4o-mini': 128000,
+      'o3-mini': 200000,
+      'o1-mini': 128000,
+      o1: 200000
+    }
     return CURATED_MODELS.map((id) => ({
       id,
       name: id,
       displayName: id,
-      description: '',
+      description: `Context: ${(limits[id] || 128000).toLocaleString()} tokens`,
       supportedMethods: ['generateContent'],
-      type: 'text' as const
+      type: 'text' as const,
+      contextWindow: limits[id] || 128000
     }))
   }
 

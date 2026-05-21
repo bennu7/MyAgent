@@ -50,6 +50,7 @@ export function useSettings(): {
     description: string
     supportedMethods: string[]
     type: 'text' | 'vision' | 'unknown'
+    contextWindow?: number
   }>
   modelsError: string | null
   setAvailableModels: (
@@ -59,6 +60,7 @@ export function useSettings(): {
       description: string
       supportedMethods: string[]
       type: 'text' | 'vision' | 'unknown'
+      contextWindow?: number
     }>
   ) => void
   setModelsError: (error: string | null) => void

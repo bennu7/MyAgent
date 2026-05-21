@@ -86,7 +86,9 @@ export class OpenRouterProvider implements ModelProvider {
         displayName: model.name,
         description: `Context: ${model.context_length.toLocaleString()} tokens`,
         supportedMethods: ['generateContent'],
-        type: model.architecture?.output_modalities?.includes('image') ? ('vision' as const) : ('text' as const),
+        type: model.architecture?.output_modalities?.includes('image')
+          ? ('vision' as const)
+          : ('text' as const),
         contextWindow: model.context_length,
         inputPrice: model.pricing?.prompt ? parseFloat(model.pricing.prompt) : undefined,
         outputPrice: model.pricing?.completion ? parseFloat(model.pricing.completion) : undefined

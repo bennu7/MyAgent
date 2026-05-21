@@ -9,6 +9,7 @@ interface GeminiModel {
   type: 'text' | 'vision' | 'unknown'
   provider?: string
   providerName?: string
+  contextWindow?: number
 }
 
 interface ProviderConfig {

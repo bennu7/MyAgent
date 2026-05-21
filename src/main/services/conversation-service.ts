@@ -3,11 +3,18 @@ import { randomUUID } from 'crypto'
 import { logConversationSave, logConversationHistory } from '../logger'
 
 export class ConversationService {
-  saveMessage(projectId: string, agentId: string, role: string, content: string): string {
+  saveMessage(
+    projectId: string,
+    agentId: string,
+    role: string,
+    content: string,
+    inputTokens?: number,
+    outputTokens?: number
+  ): string {
     const id = randomUUID()
     db.prepare(
-      'INSERT INTO conversations (id, project_id, agent_id, role, content, created_at) VALUES (?, ?, ?, ?, ?, CURRENT_TIMESTAMP)'
-    ).run(id, projectId, agentId, role, content)
+      'INSERT INTO conversations (id, project_id, agent_id, role, content, input_tokens, output_tokens, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)'
+    ).run(id, projectId, agentId, role, content, inputTokens ?? null, outputTokens ?? null)
     logConversationSave(projectId, agentId, id, role, content.length)
     return id
   }

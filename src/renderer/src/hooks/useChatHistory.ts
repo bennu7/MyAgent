@@ -7,6 +7,8 @@ export interface Message {
   content: string
   agentName?: string
   timestamp: Date
+  inputTokens?: number
+  outputTokens?: number
 }
 
 export function useChatHistory() {
@@ -19,8 +21,15 @@ export function useChatHistory() {
           id: row.id,
           role: row.role as 'user' | 'assistant',
           content: row.content,
-          agentName: row.role === 'assistant' ? agentName : undefined,
-          timestamp: new Date(row.created_at)
+          agentName:
+            row.role === 'assistant'
+              ? row.content.startsWith('Error:')
+                ? 'System'
+                : agentName
+              : undefined,
+          timestamp: new Date(row.created_at),
+          inputTokens: row.input_tokens || undefined,
+          outputTokens: row.output_tokens || undefined
         }))
       } catch {
         return []

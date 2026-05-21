@@ -8,31 +8,6 @@ interface Props {
   content: string
 }
 
-// Sanitize content: convert single backticks to proper formatting
-// Only keep triple backticks (code blocks) and double backticks as-is
-function sanitizeMarkdown(text: string): string {
-  // Find all code blocks (triple backticks)
-  const codeBlockRegex = /```[\s\S]*?```/g
-  const codeBlocks = text.match(codeBlockRegex) || []
-
-  // Replace code blocks with placeholders
-  let sanitized = text
-  codeBlocks.forEach((block, index) => {
-    sanitized = sanitized.replace(block, `__CODE_BLOCK_${index}__`)
-  })
-
-  // Replace single backticks with nothing (remove them)
-  // But keep double backticks and triple backticks
-  sanitized = sanitized.replace(/(?<!`)`(?!`)/g, '')
-
-  // Restore code blocks
-  codeBlocks.forEach((block, index) => {
-    sanitized = sanitized.replace(`__CODE_BLOCK_${index}__`, block)
-  })
-
-  return sanitized
-}
-
 // Extract plain text from React children (handles syntax-highlighted code)
 function extractTextFromChildren(children: any): string {
   if (typeof children === 'string') {
@@ -54,8 +29,6 @@ function extractTextFromChildren(children: any): string {
 }
 
 export default function MarkdownResponse({ content }: Props): React.JSX.Element {
-  const sanitizedContent = sanitizeMarkdown(content)
-
   return (
     <div className="prose prose-invert max-w-none">
       <ReactMarkdown
@@ -134,10 +107,10 @@ export default function MarkdownResponse({ content }: Props): React.JSX.Element 
 
           // Lists
           ul: ({ children }) => (
-            <ul className="list-disc list-inside text-zinc-300 mb-3 space-y-1">{children}</ul>
+            <ul className="list-disc pl-6 text-zinc-300 mb-3 space-y-1">{children}</ul>
           ),
           ol: ({ children }) => (
-            <ol className="list-decimal list-inside text-zinc-300 mb-3 space-y-1">{children}</ol>
+            <ol className="list-decimal pl-6 text-zinc-300 mb-3 space-y-1">{children}</ol>
           ),
           li: ({ children }) => <li className="text-zinc-300">{children}</li>,
 
@@ -188,7 +161,7 @@ export default function MarkdownResponse({ content }: Props): React.JSX.Element 
           em: ({ children }) => <em className="italic text-zinc-300">{children}</em>
         }}
       >
-        {sanitizedContent}
+        {content}
       </ReactMarkdown>
     </div>
   )

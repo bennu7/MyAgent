@@ -240,11 +240,11 @@ export function registerIpcHandlers(): void {
         fullResponse = response.text || 'Agent completed execution'
 
         // ── 6. Stream response ───────────────────────────────────
-        const sentences = fullResponse.split(/(?<=[.!?])\s+/)
-        for (const sentence of sentences) {
-          if (sentence.trim()) {
-            event.sender.send('agent:stream', { chunk: sentence + ' ', messageId })
-            await new Promise((resolve) => setTimeout(resolve, 50))
+        const parts = fullResponse.split(/(?<!\b\d+)(?<!\b[a-zA-Z])(?<=[.!?])(\s+)/)
+        for (const part of parts) {
+          if (part) {
+            event.sender.send('agent:stream', { chunk: part, messageId })
+            await new Promise((resolve) => setTimeout(resolve, part.trim() ? 50 : 5))
           }
         }
 
@@ -255,7 +255,9 @@ export function registerIpcHandlers(): void {
             projectId,
             agentId,
             'assistant',
-            fullResponse
+            fullResponse,
+            response.usage?.inputTokens,
+            response.usage?.outputTokens
           )
         }
 
@@ -281,12 +283,16 @@ export function registerIpcHandlers(): void {
         }
 
         // ── 9. Send completion signal ────────────────────────────
-        event.sender.send('agent:stream-end', { messageId, assistantId })
+        event.sender.send('agent:stream-end', {
+          messageId,
+          assistantId,
+          usage: response.usage
+        })
 
         const executionDuration = Date.now() - executionStartTime
         logAgentCompletion(agentId, steps, fullResponse.length, executionDuration)
 
-        return { success: true, response: fullResponse }
+        return { success: true, response: fullResponse, usage: response.usage }
       } catch (error: unknown) {
         console.error('Agent execution error:', error)
         const executionDuration = Date.now() - executionStartTime

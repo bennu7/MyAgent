@@ -1,6 +1,6 @@
 # Alur Kerja Aplikasi (Application Flowchart) - MyAgent
 
-Dokumen ini mendeskripsikan diagram alur (*flowchart*) arsitektur dan siklus hidup eksekusi dalam aplikasi **MyAgent**. Diagram ini menggambarkan bagaimana proses Renderer (React UI) berkomunikasi dengan proses Main (Electron) untuk menjalankan *Agentic Loop* (ReAct) menggunakan berbagai AI Model dan *Tools*.
+Dokumen ini mendeskripsikan diagram alur (_flowchart_) arsitektur dan siklus hidup eksekusi dalam aplikasi **MyAgent**. Diagram ini menggambarkan bagaimana proses Renderer (React UI) berkomunikasi dengan proses Main (Electron) untuk menjalankan _Agentic Loop_ (ReAct) menggunakan berbagai AI Model dan _Tools_.
 
 ---
 
@@ -54,28 +54,34 @@ graph TD
 ## 2. Penjelasan Alur (Flow Steps Description)
 
 ### Langkah 1: Input dan Inisiasi Workspace
-* **User** memilih/membuat project di aplikasi desktop.
-* User menulis perintah atau tujuan (*Goal*) di Chat Panel (misal: *"Tolong buatkan plan untuk migrasi database"*).
+
+- **User** memilih/membuat project di aplikasi desktop.
+- User menulis perintah atau tujuan (_Goal_) di Chat Panel (misal: _"Tolong buatkan plan untuk migrasi database"_).
 
 ### Langkah 2: Menjembatani Renderer & Main Process
-* React Frontend memicu IPC Handler melalui Preload Script `window.api.agent.execute`. Ini menjaga keamanan dengan mencegah React mengakses filesystem secara langsung.
+
+- React Frontend memicu IPC Handler melalui Preload Script `window.api.agent.execute`. Ini menjaga keamanan dengan mencegah React mengakses filesystem secara langsung.
 
 ### Langkah 3 & 4: Pembangunan Konteks (Context Building)
-* `AgentRuntime` di proses Main membaca riwayat percakapan sebelumnya dari database **SQLite**.
-* Runtime juga membaca file memori lokal di folder `.workspace/memory.md` dan `.workspace/architecture.md` untuk memahami aturan atau pola pengodean projek.
-* Semuanya dikompilasi menjadi satu instruksi utuh (*System Prompt*).
+
+- `AgentRuntime` di proses Main membaca riwayat percakapan sebelumnya dari database **SQLite**.
+- Runtime juga membaca file memori lokal di folder `.workspace/memory.md` dan `.workspace/architecture.md` untuk memahami aturan atau pola pengodean projek.
+- Semuanya dikompilasi menjadi satu instruksi utuh (_System Prompt_).
 
 ### Langkah 5 & 6: Provider Gateway & Model AI
-* Permintaan dikirim ke **ProviderGateway** yang meneruskan payload ke provider aktif (seperti Google Gemini atau OpenRouter).
-* Model AI memproses instruksi dan merespons dengan jawaban final atau meminta pemanggilan perkakas (*tool call*).
+
+- Permintaan dikirim ke **ProviderGateway** yang meneruskan payload ke provider aktif (seperti Google Gemini atau OpenRouter).
+- Model AI memproses instruksi dan merespons dengan jawaban final atau meminta pemanggilan perkakas (_tool call_).
 
 ### Langkah 7, 8, & 9: Siklus ReAct (Reasoning and Acting)
-* Jika model AI meminta *tool call* (contoh: membaca file atau menjalankan status git):
-  1. **Safety Layer** memeriksa apakah path file berada di dalam project root (mencegah *path traversal*).
+
+- Jika model AI meminta _tool call_ (contoh: membaca file atau menjalankan status git):
+  1. **Safety Layer** memeriksa apakah path file berada di dalam project root (mencegah _path traversal_).
   2. Jika perintah berpotensi merusak atau membutuhkan persetujuan, sistem akan memunculkan opsi konfirmasi ke pengguna.
   3. Perkakas dieksekusi, dan hasilnya dikirim kembali ke model AI untuk iterasi berikutnya.
-* Siklus ini dapat berjalan berulang kali (maksimal 20 kali) hingga AI menemukan solusi akhir.
+- Siklus ini dapat berjalan berulang kali (maksimal 20 kali) hingga AI menemukan solusi akhir.
 
 ### Langkah 10 & 11: Penyimpanan dan Rendering
-* Setelah selesai, jika AI menghasilkan pola berkas/struktur dokumen tertentu (seperti kode Mermaid atau file Markdown besar), sistem akan mengekstraknya sebagai **Artifact**.
-* Hasil akhir dikirim kembali ke **Renderer Process** untuk ditampilkan secara estetis menggunakan syntax highlighting dan rendering grafis Mermaid, serta menyimpan riwayat percakapan terbaru ke database SQLite.
+
+- Setelah selesai, jika AI menghasilkan pola berkas/struktur dokumen tertentu (seperti kode Mermaid atau file Markdown besar), sistem akan mengekstraknya sebagai **Artifact**.
+- Hasil akhir dikirim kembali ke **Renderer Process** untuk ditampilkan secara estetis menggunakan syntax highlighting dan rendering grafis Mermaid, serta menyimpan riwayat percakapan terbaru ke database SQLite.

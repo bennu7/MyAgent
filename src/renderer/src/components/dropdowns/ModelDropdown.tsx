@@ -170,7 +170,9 @@ export default function ModelDropdown({ onOpen }: Props): React.JSX.Element {
                 const isCongested = !!congestion
                 const titleStr = isCongested
                   ? `Congested: ${congestion.message}`
-                  : (contextWindowStr ? `Context: ${contextWindowStr}` : '')
+                  : contextWindowStr
+                    ? `Context: ${contextWindowStr}`
+                    : ''
 
                 return (
                   <button
@@ -209,8 +211,6 @@ export default function ModelDropdown({ onOpen }: Props): React.JSX.Element {
               })}
             </div>
           ))}
-
-
         </div>
       )}
     </div>

@@ -59,7 +59,12 @@ function fetchModelsViaRest(apiKey: string): Promise<ModelInfo[]> {
                     displayName: id,
                     description: m.description || '',
                     supportedMethods: m.supportedGenerationMethods || [],
-                    type: id.includes('vision') ? 'vision' : 'text'
+                    type: id.includes('vision') ? 'vision' : 'text',
+                    contextWindow:
+                      m.inputTokenLimit ||
+                      (id.includes('pro') || id.includes('1.5-pro') || id.includes('3.1-pro')
+                        ? 2097152
+                        : 1048576)
                   }
                 })
                 .sort((a: any, b: any) => {
@@ -186,8 +191,8 @@ export class GeminiProvider implements ModelProvider {
       toolCalls: toolCalls.length > 0 ? toolCalls : undefined,
       finishReason: candidate?.finishReason || 'unknown',
       usage: {
-        inputTokens: 0,
-        outputTokens: 0
+        inputTokens: response.usageMetadata?.promptTokenCount || 0,
+        outputTokens: response.usageMetadata?.candidatesTokenCount || 0
       }
     }
   }
