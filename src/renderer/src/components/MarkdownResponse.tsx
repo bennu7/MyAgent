@@ -55,6 +55,14 @@ export default function MarkdownResponse({ content }: Props): React.JSX.Element 
             const match = /language-(\w+)/.exec(className || '')
             const language = match ? match[1] : ''
 
+            // Extract plain text from syntax-highlighted children
+            const codeString = React.useMemo(() => {
+              if (inline) return ''
+              return extractTextFromChildren(children).replace(/\n$/, '')
+            }, [children, inline])
+
+            const [copied, setCopied] = React.useState(false)
+
             if (inline) {
               return (
                 <code className="bg-zinc-800 text-emerald-400 px-1.5 py-0.5 rounded text-sm font-mono">
@@ -63,9 +71,15 @@ export default function MarkdownResponse({ content }: Props): React.JSX.Element 
               )
             }
 
-            // Extract plain text from syntax-highlighted children
-            const codeString = extractTextFromChildren(children).replace(/\n$/, '')
-            const [copied, setCopied] = React.useState(false)
+            const isCodeOrConfig = language && !['text', 'plain', 'txt'].includes(language.toLowerCase())
+
+            if (!isCodeOrConfig) {
+              return (
+                <pre className="p-3 my-2 overflow-x-auto rounded-lg bg-zinc-900/50 border border-zinc-800/80 text-zinc-300 font-mono text-sm leading-relaxed">
+                  <code>{children}</code>
+                </pre>
+              )
+            }
 
             const handleCopy = () => {
               navigator.clipboard.writeText(codeString)
