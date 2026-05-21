@@ -15,7 +15,7 @@ interface Model {
 }
 
 export default function ModelDropdown({ onOpen }: Props): React.JSX.Element {
-  const { selectedModel, availableModels, setSelectedModel } = useSettings()
+  const { selectedModel, availableModels, setSelectedModel, congestedModels } = useSettings()
   const [open, setOpen] = useState(false)
   const [customModels, setCustomModels] = useState<Model[]>([])
   const ref = useRef<HTMLDivElement>(null)
@@ -128,6 +128,12 @@ export default function ModelDropdown({ onOpen }: Props): React.JSX.Element {
         onClick={handleOpen}
         className="flex items-center gap-1.5 px-2 py-0.5 rounded-md border border-zinc-800 bg-transparent text-zinc-400 text-[11px] whitespace-nowrap cursor-pointer hover:border-zinc-700 hover:text-zinc-300 transition-colors"
       >
+        {congestedModels[selectedModel] && (
+          <span
+            className="w-1.5 h-1.5 rounded-full bg-red-500 animate-pulse flex-shrink-0"
+            title={`Congested: ${congestedModels[selectedModel]?.message}`}
+          />
+        )}
         <span className="font-medium text-zinc-200">
           {currentModel.displayName.replace('models/', '')}
         </span>
@@ -160,6 +166,12 @@ export default function ModelDropdown({ onOpen }: Props): React.JSX.Element {
                 const contextWindowStr = (model as any).contextWindow
                   ? `${((model as any).contextWindow / 1000).toFixed(0)}K`
                   : ''
+                const congestion = congestedModels[model.name]
+                const isCongested = !!congestion
+                const titleStr = isCongested
+                  ? `Congested: ${congestion.message}`
+                  : (contextWindowStr ? `Context: ${contextWindowStr}` : '')
+
                 return (
                   <button
                     key={model.name}
@@ -167,8 +179,11 @@ export default function ModelDropdown({ onOpen }: Props): React.JSX.Element {
                     className={`flex items-center gap-2 w-full px-2 py-1.5 rounded-md text-left cursor-pointer transition-colors ${
                       isSelected ? 'bg-zinc-800/60' : 'bg-transparent hover:bg-zinc-800/60'
                     }`}
-                    title={`Context: ${contextWindowStr}`}
+                    title={titleStr}
                   >
+                    {isCongested && (
+                      <span className="w-1.5 h-1.5 rounded-full bg-red-500 animate-pulse flex-shrink-0" />
+                    )}
                     <span className="flex-1 text-xs text-zinc-300">
                       {model.displayName.replace('models/', '')}
                     </span>

@@ -66,6 +66,9 @@ export function useSettings(): {
   providers: Record<string, { id: string; name: string; apiKey: string | null }>
   setProviderApiKey: (provider: string, key: string) => Promise<void>
   getProviderApiKey: (provider: string) => string | null
+  congestedModels: Record<string, { timestamp: number; message: string }>
+  markModelAsCongested: (modelId: string, message: string) => void
+  clearModelCongestion: (modelId: string) => void
 } {
   const {
     theme,
@@ -83,7 +86,10 @@ export function useSettings(): {
     isLoaded,
     providers,
     setProviderApiKey,
-    getProviderApiKey
+    getProviderApiKey,
+    congestedModels,
+    markModelAsCongested,
+    clearModelCongestion
   } = useSettingsStore()
 
   useEffect(() => {
@@ -106,6 +112,9 @@ export function useSettings(): {
     loadModels,
     providers,
     setProviderApiKey,
-    getProviderApiKey
+    getProviderApiKey,
+    congestedModels,
+    markModelAsCongested,
+    clearModelCongestion
   }
 }

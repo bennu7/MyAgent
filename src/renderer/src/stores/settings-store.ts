@@ -25,6 +25,9 @@ interface SettingsState {
   availableModels: GeminiModel[]
   modelsError: string | null
   providers: Record<string, ProviderConfig>
+  congestedModels: Record<string, { timestamp: number; message: string }>
+  markModelAsCongested: (modelId: string, message: string) => void
+  clearModelCongestion: (modelId: string) => void
   loadSettings: () => Promise<void>
   loadModels: () => Promise<void>
   setTheme: (theme: 'dark' | 'light') => void
@@ -52,6 +55,22 @@ export const useSettingsStore = create<SettingsState>()(
       availableModels: [],
       modelsError: null,
       providers: DEFAULT_PROVIDERS,
+      congestedModels: {},
+      markModelAsCongested: (modelId, message) => {
+        set((state) => ({
+          congestedModels: {
+            ...state.congestedModels,
+            [modelId]: { timestamp: Date.now(), message }
+          }
+        }))
+      },
+      clearModelCongestion: (modelId) => {
+        set((state) => {
+          const congestedModels = { ...state.congestedModels }
+          delete congestedModels[modelId]
+          return { congestedModels }
+        })
+      },
       loadSettings: async () => {
         try {
           // Load API keys for all providers
@@ -111,7 +130,8 @@ export const useSettingsStore = create<SettingsState>()(
       partialize: (state) => ({
         selectedProvider: state.selectedProvider,
         selectedModel: state.selectedModel,
-        theme: state.theme
+        theme: state.theme,
+        congestedModels: state.congestedModels
       })
     }
   )

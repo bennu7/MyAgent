@@ -35,7 +35,7 @@ interface Props {
 
 export default function ChatPanel({ onOpenSettings }: Props): React.JSX.Element {
   const { activeAgent } = useAgents()
-  const { selectedModel, providers } = useSettings()
+  const { selectedModel, providers, markModelAsCongested, clearModelCongestion } = useSettings()
   const { activeProject } = useProjects()
   const { loadHistory, clearHistory } = useChatHistory()
   const [messages, setMessages] = useState<Message[]>([])
@@ -224,6 +224,9 @@ export default function ChatPanel({ onOpenSettings }: Props): React.JSX.Element 
             unsubscribeToolCall()
             unsubscribeToolCallComplete()
 
+            // Clear model congestion since stream successfully completed
+            clearModelCongestion(selectedModel)
+
             // Update assistant message ID
             if (data.assistantId) {
               const newAssistantId = data.assistantId
@@ -277,12 +280,23 @@ export default function ChatPanel({ onOpenSettings }: Props): React.JSX.Element 
         messageId: userMsg.id
       })
     } catch (err) {
+      const errMsg = err instanceof Error ? err.message : 'Unknown error'
+      // Check for rate limit keywords to mark model as congested
+      if (
+        errMsg.includes('429') ||
+        errMsg.toLowerCase().includes('rate-limit') ||
+        errMsg.toLowerCase().includes('rate-limited') ||
+        errMsg.toLowerCase().includes('temporarily rate-limited')
+      ) {
+        markModelAsCongested(selectedModel, errMsg)
+      }
+
       // Remove placeholder dan add error message
       setMessages((prev) => prev.filter((msg) => msg.id !== assistantMsgId))
       const errorMsg: Message = {
         id: crypto.randomUUID(),
         role: 'assistant',
-        content: `Error: ${err instanceof Error ? err.message : 'Unknown error'}`,
+        content: `Error: ${errMsg}`,
         agentName: 'System',
         timestamp: new Date()
       }
