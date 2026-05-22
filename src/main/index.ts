@@ -6,6 +6,7 @@ import Database from 'better-sqlite3'
 import * as pty from 'node-pty'
 import { initDb } from './db'
 import { registerIpcHandlers } from './ipc'
+import { providerGateway } from './providers/provider-gateway'
 
 console.log('Testing better-sqlite3:', typeof Database)
 console.log('Testing node-pty:', typeof pty.spawn)
@@ -66,8 +67,9 @@ function createWindow(): void {
 // This method will be called when Electron has finished
 // initialization and is ready to create browser windows.
 // Some APIs can only be used after this event occurs.
-app.whenReady().then(() => {
+app.whenReady().then(async () => {
   initDb()
+  await providerGateway.init()
   registerIpcHandlers()
   // Set app user model id for windows
   electronApp.setAppUserModelId('com.electron')

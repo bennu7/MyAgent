@@ -158,13 +158,7 @@ export function initDb(): void {
       `
     },
     {
-      name: '005_add_provider_to_custom_models',
-      sql: `
-        ALTER TABLE custom_models ADD COLUMN provider TEXT NOT NULL DEFAULT 'openrouter';
-      `
-    },
-    {
-      name: '006_add_tokens_to_conversations',
+      name: '005_add_tokens_to_conversations',
       sql: `
         ALTER TABLE conversations ADD COLUMN input_tokens INTEGER;
         ALTER TABLE conversations ADD COLUMN output_tokens INTEGER;

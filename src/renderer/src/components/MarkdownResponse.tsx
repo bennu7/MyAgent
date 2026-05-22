@@ -71,7 +71,8 @@ export default function MarkdownResponse({ content }: Props): React.JSX.Element 
               )
             }
 
-            const isCodeOrConfig = language && !['text', 'plain', 'txt'].includes(language.toLowerCase())
+            const isCodeOrConfig =
+              language && !['text', 'plain', 'txt'].includes(language.toLowerCase())
 
             if (!isCodeOrConfig) {
               return (

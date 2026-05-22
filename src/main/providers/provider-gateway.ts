@@ -29,12 +29,9 @@ class ProviderGateway {
     } catch (error) {
       console.error('Failed to register OpenRouterProvider:', error)
     }
-
-    // Initialize model mappings
-    this.initializeModelMappings()
   }
 
-  private async initializeModelMappings(): Promise<void> {
+  async init(): Promise<void> {
     // Load provider models
     for (const provider of this.providers.values()) {
       try {
