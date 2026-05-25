@@ -532,6 +532,7 @@ export function registerIpcHandlers(): void {
         }
 
         fullResponse = response.text || 'Agent completed execution'
+        const executionDuration = Date.now() - executionStartTime
 
         // ── 6. Stream response ───────────────────────────────────
         const parts = fullResponse.split(/(?<!\b\d+)(?<!\b[a-zA-Z])(?<=[.!?])(\s+)/)
@@ -551,7 +552,9 @@ export function registerIpcHandlers(): void {
             'assistant',
             fullResponse,
             totalUsage.inputTokens,
-            totalUsage.outputTokens
+            totalUsage.outputTokens,
+            false,
+            executionDuration
           )
         }
 
@@ -580,10 +583,10 @@ export function registerIpcHandlers(): void {
         event.sender.send('agent:stream-end', {
           messageId,
           assistantId,
-          usage: totalUsage
+          usage: totalUsage,
+          durationMs: executionDuration
         })
 
-        const executionDuration = Date.now() - executionStartTime
         logAgentCompletion(agentId, steps, fullResponse.length, executionDuration)
 
         return { success: true, response: fullResponse, usage: totalUsage }

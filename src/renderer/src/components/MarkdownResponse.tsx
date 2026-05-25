@@ -28,7 +28,35 @@ function extractTextFromChildren(children: any): string {
   return ''
 }
 
-export default function MarkdownResponse({ content }: Props): React.JSX.Element {
+function isLikelyShortReference(value: string): boolean {
+  const text = value.trim()
+  if (!text || text.length > 180 || /\s/.test(text)) return false
+
+  return (
+    /^https?:\/\/\S+$/.test(text) ||
+    /^(src|packages|app|lib|components|pages|main|renderer|preload|public|resources)\//.test(
+      text
+    ) ||
+    /^[\w./-]+\.(tsx?|jsx?|json|md|css|scss|html|sql|go|rs|py|yml|yaml)$/.test(text)
+  )
+}
+
+function normalizeShortPathFences(content: string): string {
+  return content
+    .replace(
+      /([^\n]*?)\s*\(\s*\n```[^\n]*\n([^\n`]+)\n```\s*\n\)/g,
+      (match, label: string, path: string) => {
+        const normalizedPath = path.trim()
+        if (!isLikelyShortReference(normalizedPath)) return match
+        return `${label.trim()} (\`${normalizedPath}\`)`
+      }
+    )
+    .replace(/^\s*\.\s*$/gm, '')
+}
+
+function MarkdownResponse({ content }: Props): React.JSX.Element {
+  const normalizedContent = React.useMemo(() => normalizeShortPathFences(content), [content])
+
   return (
     <div className="prose prose-invert max-w-none">
       <ReactMarkdown
@@ -62,8 +90,10 @@ export default function MarkdownResponse({ content }: Props): React.JSX.Element 
             }, [children, inline])
 
             const [copied, setCopied] = React.useState(false)
+            const isInlineCode =
+              inline === true || (!className && codeString.length > 0 && !codeString.includes('\n'))
 
-            if (inline) {
+            if (isInlineCode) {
               return (
                 <code className="bg-zinc-800 text-emerald-400 px-1.5 py-0.5 rounded text-sm font-mono">
                   {children}
@@ -176,8 +206,10 @@ export default function MarkdownResponse({ content }: Props): React.JSX.Element 
           em: ({ children }) => <em className="italic text-zinc-300">{children}</em>
         }}
       >
-        {content}
+        {normalizedContent}
       </ReactMarkdown>
     </div>
   )
 }
+
+export default React.memo(MarkdownResponse)

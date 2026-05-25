@@ -170,6 +170,12 @@ export function initDb(): void {
         ALTER TABLE conversations ADD COLUMN is_summary INTEGER DEFAULT 0;
         ALTER TABLE conversations ADD COLUMN is_archived INTEGER DEFAULT 0;
       `
+    },
+    {
+      name: '007_add_duration_to_conversations',
+      sql: `
+        ALTER TABLE conversations ADD COLUMN duration_ms INTEGER;
+      `
     }
   ]
 

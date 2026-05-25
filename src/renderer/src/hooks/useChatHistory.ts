@@ -10,6 +10,13 @@ export interface Message {
   inputTokens?: number
   outputTokens?: number
   isSummary?: boolean
+  responseDurationMs?: number
+}
+
+function parseSqliteTimestamp(createdAt: string): Date {
+  const hasTimezone = /(?:Z|[+-]\d{2}:?\d{2})$/.test(createdAt)
+  const isoValue = createdAt.includes('T') ? createdAt : createdAt.replace(' ', 'T')
+  return new Date(hasTimezone ? isoValue : `${isoValue}Z`)
 }
 
 export function useChatHistory() {
@@ -28,10 +35,11 @@ export function useChatHistory() {
                 ? 'System'
                 : agentName
               : undefined,
-          timestamp: new Date(row.created_at),
+          timestamp: parseSqliteTimestamp(row.created_at),
           inputTokens: row.input_tokens || undefined,
           outputTokens: row.output_tokens || undefined,
-          isSummary: row.is_summary === 1
+          isSummary: row.is_summary === 1,
+          responseDurationMs: row.duration_ms || undefined
         }))
       } catch {
         return []

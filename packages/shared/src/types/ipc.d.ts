@@ -28,6 +28,7 @@ export interface IpcApi {
         messageId: string
         assistantId?: string
         usage?: { inputTokens: number; outputTokens: number }
+        durationMs?: number
       }) => void
     ) => () => void
     onCompressing: (
@@ -121,6 +122,7 @@ export interface IpcApi {
         output_tokens?: number | null
         is_summary?: number | null
         is_archived?: number | null
+        duration_ms?: number | null
       }>
     >
     save: (data: {

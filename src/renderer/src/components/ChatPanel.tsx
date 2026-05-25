@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from 'react'
+import { memo, useMemo, useState, useEffect, useRef } from 'react'
 import { useAgents, useSettings } from '../hooks/useStores'
 import { useProjects } from '../hooks/useStores'
 import { useChatHistory } from '../hooks/useChatHistory'
@@ -30,10 +30,25 @@ interface Message {
   inputTokens?: number
   outputTokens?: number
   isSummary?: boolean
+  responseDurationMs?: number
 }
 
 interface Props {
   onOpenSettings: () => void
+}
+
+function estimateDraftTokens(text: string): number {
+  if (!text.trim()) return 0
+  if (/[\u{1F300}-\u{1FAFF}\u3040-\u30ff\u3400-\u9fff]/u.test(text)) {
+    return Math.ceil(text.length * 1.33 * 1.15)
+  }
+  if (
+    text.includes('```') ||
+    ['const ', 'function ', 'import ', '=>', '{', '}'].some((hint) => text.includes(hint))
+  ) {
+    return Math.ceil((text.length / 3.2) * 1.15)
+  }
+  return Math.ceil((text.length / 3.5) * 1.15)
 }
 
 export default function ChatPanel({ onOpenSettings }: Props): React.JSX.Element {
@@ -60,9 +75,9 @@ export default function ChatPanel({ onOpenSettings }: Props): React.JSX.Element 
     contextLimit: number
     budget: number
   } | null>(null)
-  const [inputTokenEstimate, setInputTokenEstimate] = useState(0)
   const [isCompressingContext, setIsCompressingContext] = useState(false)
   const messagesEndRef = useRef<HTMLDivElement>(null)
+  const inputTokenEstimate = useMemo(() => estimateDraftTokens(input), [input])
 
   const sessionName = 'MyAgent Session'
 
@@ -126,31 +141,6 @@ export default function ChatPanel({ onOpenSettings }: Props): React.JSX.Element 
 
     loadSessionTokenBase()
   }, [activeProject?.id, activeAgent?.id, selectedModel, messages.length])
-
-  useEffect(() => {
-    let cancelled = false
-    const estimateInput = async () => {
-      if (!input.trim()) {
-        setInputTokenEstimate(0)
-        return
-      }
-
-      try {
-        const result = await window.api.token.estimate(input)
-        if (!cancelled && result.success) {
-          setInputTokenEstimate(result.tokens)
-        }
-      } catch {
-        if (!cancelled) setInputTokenEstimate(Math.ceil(input.length / 4))
-      }
-    }
-
-    const timeout = window.setTimeout(estimateInput, 150)
-    return () => {
-      cancelled = true
-      window.clearTimeout(timeout)
-    }
-  }, [input])
 
   // Load tool calls for assistant messages
   useEffect(() => {
@@ -220,6 +210,7 @@ export default function ChatPanel({ onOpenSettings }: Props): React.JSX.Element 
     setInput('')
     setIsLoading(true)
     setCurrentExecutionMessageId(userMsg.id)
+    const responseStartedAt = Date.now()
 
     // Create assistant message placeholder untuk streaming
     const assistantMsgId = crypto.randomUUID()
@@ -322,6 +313,7 @@ export default function ChatPanel({ onOpenSettings }: Props): React.JSX.Element 
           messageId: string
           assistantId?: string
           usage?: { inputTokens: number; outputTokens: number }
+          durationMs?: number
         }) => {
           if (data.messageId === userMsg.id) {
             unsubscribeStream()
@@ -342,20 +334,29 @@ export default function ChatPanel({ onOpenSettings }: Props): React.JSX.Element 
               })
             }
 
-            // Update assistant message ID
-            if (data.assistantId) {
-              const newAssistantId = data.assistantId
-              setMessages((prev) =>
-                prev.map((msg) =>
-                  msg.id === assistantMsgId ? { ...msg, id: newAssistantId } : msg
-                )
+            // Update assistant message ID and response duration
+            const responseDurationMs = data.durationMs ?? Date.now() - responseStartedAt
+            const newAssistantId = data.assistantId
+            setMessages((prev) =>
+              prev.map((msg) =>
+                msg.id === assistantMsgId
+                  ? {
+                      ...msg,
+                      id: newAssistantId || msg.id,
+                      timestamp: new Date(),
+                      responseDurationMs
+                    }
+                  : msg
               )
+            )
 
+            if (data.assistantId) {
+              const persistedAssistantId = data.assistantId
               // Load tool calls from database for the assistant message to get final state
               if (activeProject?.id) {
                 try {
                   const toolCalls = (await window.electron.ipcRenderer.invoke('tool-call:list', {
-                    conversationId: newAssistantId,
+                    conversationId: persistedAssistantId,
                     projectId: activeProject.id
                   })) as any[]
 
@@ -377,7 +378,7 @@ export default function ChatPanel({ onOpenSettings }: Props): React.JSX.Element 
                     // Update with database version (authoritative source)
                     setToolCallsMap((prev) => ({
                       ...prev,
-                      [newAssistantId]: formattedToolCalls
+                      [persistedAssistantId]: formattedToolCalls
                     }))
                   }
                 } catch (error) {
@@ -877,85 +878,7 @@ export default function ChatPanel({ onOpenSettings }: Props): React.JSX.Element 
         )}
 
         {messages.map((msg) => (
-          <div
-            key={msg.id}
-            className={`flex ${msg.role === 'user' ? 'justify-end' : 'justify-start'}`}
-          >
-            {msg.role === 'tool' ? (
-              // Tool call message
-              <div className="max-w-[80%] px-3 py-2 rounded-lg text-xs bg-blue-950/40 border border-blue-900/50 text-blue-300">
-                <div className="flex items-center gap-2 mb-1">
-                  {msg.toolStatus === 'executing' ? (
-                    <>
-                      <span className="w-1 h-1 rounded-full bg-blue-400 animate-pulse" />
-                      <span className="font-mono font-semibold">{msg.toolName}</span>
-                      <span className="text-blue-500/70">executing...</span>
-                    </>
-                  ) : (
-                    <>
-                      <span className="w-1 h-1 rounded-full bg-green-400" />
-                      <span className="font-mono font-semibold">{msg.toolName}</span>
-                      <span className="text-green-500/70">completed</span>
-                    </>
-                  )}
-                </div>
-                <div className="text-[10px] text-blue-400/80 font-mono mb-1">Step {msg.step}</div>
-                {msg.toolArgs && (
-                  <div className="text-[10px] text-blue-300/60 mb-1">
-                    Args: {JSON.stringify(msg.toolArgs).substring(0, 100)}...
-                  </div>
-                )}
-                {msg.toolStatus === 'completed' && msg.content && (
-                  <details className="mt-1">
-                    <summary className="cursor-pointer text-blue-400 hover:text-blue-300">
-                      Show result
-                    </summary>
-                    <pre className="mt-1 text-[9px] bg-black/30 p-1 rounded overflow-auto max-h-32">
-                      {msg.content}
-                    </pre>
-                  </details>
-                )}
-              </div>
-            ) : (
-              // User/Assistant message
-              <div className="flex flex-col gap-2 max-w-[80%]">
-                {/* Tool Calls Accordion - render first */}
-                {msg.role === 'assistant' &&
-                  toolCallsMap[msg.id] &&
-                  toolCallsMap[msg.id].length > 0 && (
-                    <ToolCallsAccordion toolCalls={toolCallsMap[msg.id]} />
-                  )}
-
-                {/* Message content - render after tool calls */}
-                <div
-                  className={`px-4 py-3 rounded-2xl text-sm leading-relaxed break-words [word-break:break-word] ${
-                    msg.role === 'user'
-                      ? 'bg-emerald-600/20 text-emerald-100 rounded-br-md border border-emerald-500/20'
-                      : 'bg-zinc-800/80 text-zinc-300 rounded-bl-md border border-zinc-700/50'
-                  }`}
-                >
-                  {msg.role === 'assistant' && msg.agentName && (
-                    <p className="text-[10px] uppercase tracking-wider text-emerald-500/70 font-medium mb-2">
-                      {msg.agentName}
-                    </p>
-                  )}
-                  {msg.role === 'assistant' ? (
-                    <div className="mb-2">
-                      <MarkdownResponse content={msg.content} />
-                    </div>
-                  ) : (
-                    <p className="whitespace-pre-wrap">{msg.content}</p>
-                  )}
-                  <p className="text-[10px] text-zinc-600 mt-2">
-                    {msg.timestamp.toLocaleTimeString('id-ID', {
-                      hour: '2-digit',
-                      minute: '2-digit'
-                    })}
-                  </p>
-                </div>
-              </div>
-            )}
-          </div>
+          <MessageItem key={msg.id} msg={msg} toolCalls={toolCallsMap[msg.id]} />
         ))}
 
         {isLoading && (
@@ -1104,6 +1027,107 @@ export default function ChatPanel({ onOpenSettings }: Props): React.JSX.Element 
       </div>
     </div>
   )
+}
+
+const MessageItem = memo(function MessageItem({
+  msg,
+  toolCalls
+}: {
+  msg: Message
+  toolCalls?: ToolCall[]
+}): React.JSX.Element {
+  return (
+    <div className={`flex ${msg.role === 'user' ? 'justify-end' : 'justify-start'}`}>
+      {msg.role === 'tool' ? (
+        <div className="max-w-[80%] px-3 py-2 rounded-lg text-xs bg-blue-950/40 border border-blue-900/50 text-blue-300">
+          <div className="flex items-center gap-2 mb-1">
+            {msg.toolStatus === 'executing' ? (
+              <>
+                <span className="w-1 h-1 rounded-full bg-blue-400 animate-pulse" />
+                <span className="font-mono font-semibold">{msg.toolName}</span>
+                <span className="text-blue-500/70">executing...</span>
+              </>
+            ) : (
+              <>
+                <span className="w-1 h-1 rounded-full bg-green-400" />
+                <span className="font-mono font-semibold">{msg.toolName}</span>
+                <span className="text-green-500/70">completed</span>
+              </>
+            )}
+          </div>
+          <div className="text-[10px] text-blue-400/80 font-mono mb-1">Step {msg.step}</div>
+          {msg.toolArgs && (
+            <div className="text-[10px] text-blue-300/60 mb-1">
+              Args: {JSON.stringify(msg.toolArgs).substring(0, 100)}...
+            </div>
+          )}
+          {msg.toolStatus === 'completed' && msg.content && (
+            <details className="mt-1">
+              <summary className="cursor-pointer text-blue-400 hover:text-blue-300">
+                Show result
+              </summary>
+              <pre className="mt-1 text-[9px] bg-black/30 p-1 rounded overflow-auto max-h-32">
+                {msg.content}
+              </pre>
+            </details>
+          )}
+        </div>
+      ) : (
+        <div className="flex flex-col gap-2 max-w-[80%]">
+          {msg.role === 'assistant' && toolCalls && toolCalls.length > 0 && (
+            <ToolCallsAccordion toolCalls={toolCalls} />
+          )}
+
+          <div
+            className={`px-4 py-3 rounded-2xl text-sm leading-relaxed break-words [word-break:break-word] ${
+              msg.role === 'user'
+                ? 'bg-emerald-600/20 text-emerald-100 rounded-br-md border border-emerald-500/20'
+                : 'bg-zinc-800/80 text-zinc-300 rounded-bl-md border border-zinc-700/50'
+            }`}
+          >
+            {msg.role === 'assistant' && msg.agentName && (
+              <p className="text-[10px] uppercase tracking-wider text-emerald-500/70 font-medium mb-2">
+                {msg.agentName}
+              </p>
+            )}
+            {msg.role === 'assistant' ? (
+              <div className="mb-2">
+                <MarkdownResponse content={msg.content} />
+              </div>
+            ) : (
+              <p className="whitespace-pre-wrap">{msg.content}</p>
+            )}
+            <div className="flex items-center justify-between gap-3 text-[10px] text-zinc-600 mt-2">
+              <span>{formatDeviceTime(msg.timestamp)}</span>
+              {msg.role === 'assistant' && formatResponseDuration(msg.responseDurationMs) && (
+                <span>AI {formatResponseDuration(msg.responseDurationMs)}</span>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  )
+})
+
+function formatResponseDuration(durationMs?: number): string | null {
+  if (durationMs === undefined) return null
+
+  const totalSeconds = Math.max(0, Math.round(durationMs / 100) / 10)
+  if (totalSeconds < 60) {
+    return `${totalSeconds.toFixed(1)}s`
+  }
+
+  const minutes = Math.floor(totalSeconds / 60)
+  const seconds = Math.round(totalSeconds % 60)
+  return `${minutes}:${seconds.toString().padStart(2, '0')}`
+}
+
+function formatDeviceTime(date: Date): string {
+  return date.toLocaleTimeString('id-ID', {
+    hour: '2-digit',
+    minute: '2-digit'
+  })
 }
 
 function TokenUsageIndicator({
