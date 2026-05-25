@@ -89,6 +89,10 @@ class ProviderGateway {
     return this.getProvider(providerId)
   }
 
+  getProviderIdForModel(modelId: string): string | null {
+    return this.modelToProvider.get(modelId) || null
+  }
+
   listProviders(): ModelProvider[] {
     return Array.from(this.providers.values())
   }

@@ -163,6 +163,13 @@ export function initDb(): void {
         ALTER TABLE conversations ADD COLUMN input_tokens INTEGER;
         ALTER TABLE conversations ADD COLUMN output_tokens INTEGER;
       `
+    },
+    {
+      name: '006_add_summary_flags_to_conversations',
+      sql: `
+        ALTER TABLE conversations ADD COLUMN is_summary INTEGER DEFAULT 0;
+        ALTER TABLE conversations ADD COLUMN is_archived INTEGER DEFAULT 0;
+      `
     }
   ]
 

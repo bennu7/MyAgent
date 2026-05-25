@@ -20,6 +20,16 @@ const api = {
       ipcRenderer.on('agent:stream-end', (_, data) => cb(data))
       return () => ipcRenderer.removeListener('agent:stream-end', (_, data) => cb(data))
     },
+    onCompressing: (cb) => {
+      const listener = (_: unknown, data: unknown) => cb(data)
+      ipcRenderer.on('agent:compressing', listener)
+      return () => ipcRenderer.removeListener('agent:compressing', listener)
+    },
+    onCompressed: (cb) => {
+      const listener = (_: unknown, data: unknown) => cb(data)
+      ipcRenderer.on('agent:compressed', listener)
+      return () => ipcRenderer.removeListener('agent:compressed', listener)
+    },
     onToolCall: (cb) => {
       const listener = (_: unknown, data: unknown) => cb(data)
       ipcRenderer.on('agent:tool-call', listener)
@@ -42,6 +52,11 @@ const api = {
   },
   models: {
     list: () => ipcRenderer.invoke('models:list')
+  },
+  token: {
+    getSessionBaseSize: (params: { projectId?: string; agentId?: string; model: string }) =>
+      ipcRenderer.invoke('token:get-session-base-size', params),
+    estimate: (text: string) => ipcRenderer.invoke('token:estimate', text)
   },
   project: {
     list: () => ipcRenderer.invoke('project:list'),

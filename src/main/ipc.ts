@@ -1,10 +1,12 @@
 import { ipcMain, dialog } from 'electron'
+import type { IpcMainInvokeEvent } from 'electron'
 import db from './db'
 import { getApiKey, saveApiKey } from './safe-storage'
-import { conversationService } from './services/conversation-service'
+import { conversationService, type ConversationRow } from './services/conversation-service'
 import { projectService } from './services/project-service'
 import { modelService } from './services/model-service'
 import { customModelService } from './services/custom-model-service'
+import { OUTPUT_TOKEN_RESERVE, tokenManager } from './services/token-manager'
 import { registerFilesystemTools } from './tools/filesystem-tools'
 import { registerGitTools } from './tools/git-tools'
 import { toolRegistry } from './tools/tool-registry'
@@ -30,6 +32,289 @@ registerGitTools()
 // Track active executions
 const activeExecutions = new Map<string, { cancelled: boolean }>()
 
+async function loadAvailableModels(): Promise<any[]> {
+  try {
+    const result = await modelService.listModels()
+    return result.success && Array.isArray(result.models) ? result.models : []
+  } catch (error) {
+    console.warn('Failed to load models for token sizing:', error)
+    return []
+  }
+}
+
+function buildSystemPrompt(projectId?: string): {
+  systemPrompt: string
+  projectPath: string | null
+} {
+  let projectPath: string | null = null
+  let projectName: string | null = null
+  if (projectId) {
+    const project = db.prepare('SELECT * FROM projects WHERE id = ?').get(projectId) as
+      | { id: string; name: string; path: string }
+      | undefined
+    if (project) {
+      projectPath = project.path
+      projectName = project.name
+    }
+  }
+
+  let systemPrompt =
+    'Kamu adalah MyAgent — AI engineering assistant yang membantu developer mengerjakan project coding.\n\n'
+
+  if (projectPath && projectName) {
+    systemPrompt += `## Project Aktif\n- Nama: ${projectName}\n- Path: ${projectPath}\n\n`
+
+    const memoryPath = join(projectPath, '.workspace', 'memory.md')
+    if (existsSync(memoryPath)) {
+      const memory = readFileSync(memoryPath, 'utf-8')
+      systemPrompt += `## Workspace Memory\n${memory}\n\n`
+    }
+
+    const archPath = join(projectPath, '.workspace', 'architecture.md')
+    if (existsSync(archPath)) {
+      const arch = readFileSync(archPath, 'utf-8')
+      systemPrompt += `## Architecture\n${arch}\n\n`
+    }
+
+    systemPrompt +=
+      'Gunakan tools yang tersedia untuk membaca file dan menjelajahi struktur project sesuai kebutuhan.\n'
+  }
+
+  return { systemPrompt, projectPath }
+}
+
+function parseToolArgs(value: unknown): Record<string, unknown> {
+  if (!value) return {}
+  if (typeof value === 'string') {
+    try {
+      return JSON.parse(value)
+    } catch {
+      return {}
+    }
+  }
+  return value as Record<string, unknown>
+}
+
+function parseToolResult(value: unknown): Record<string, unknown> {
+  if (!value) return {}
+  if (typeof value === 'string') {
+    try {
+      return JSON.parse(value)
+    } catch {
+      return { result: value }
+    }
+  }
+  return value as Record<string, unknown>
+}
+
+function loadToolCallsForConversation(conversationId: string): any[] {
+  return db
+    .prepare(
+      `SELECT id, conversation_id, project_id, agent_id, step, tool_name, tool_args, tool_result, status, created_at
+       FROM tool_calls WHERE conversation_id = ? AND status != ? ORDER BY step ASC, created_at ASC`
+    )
+    .all(conversationId, 'archived') as any[]
+}
+
+function rehydrateHistory(history: ConversationRow[]): Message[] {
+  const messages: Message[] = []
+
+  for (const row of history) {
+    if (row.role === 'assistant') {
+      const toolCalls = loadToolCallsForConversation(row.id)
+      const steps = new Map<number, any[]>()
+      for (const toolCall of toolCalls) {
+        const step = Number(toolCall.step || 0)
+        steps.set(step, [...(steps.get(step) || []), toolCall])
+      }
+
+      for (const groupedCalls of steps.values()) {
+        messages.push({
+          role: 'assistant',
+          content: '',
+          toolCalls: groupedCalls.map((tc) => ({
+            id: String(tc.id),
+            name: String(tc.tool_name),
+            args: parseToolArgs(tc.tool_args)
+          }))
+        })
+        const toolResults = groupedCalls.map((tc) => ({
+          callId: String(tc.id),
+          name: String(tc.tool_name),
+          result: parseToolResult(tc.tool_result)
+        }))
+        messages.push({
+          role: 'tool',
+          content: JSON.stringify(toolResults),
+          toolResults
+        })
+      }
+    }
+
+    if (row.role === 'user' || row.role === 'assistant') {
+      messages.push({
+        role: row.role as 'user' | 'assistant',
+        content: row.content
+      })
+    }
+  }
+
+  return messages
+}
+
+function trimMessagesToBudget(
+  messages: Message[],
+  systemPrompt: string,
+  tools: any[],
+  budget: number
+): Message[] {
+  const trimmed = [...messages]
+  while (
+    trimmed.length > 1 &&
+    tokenManager.estimateRequestTokens({ system: systemPrompt, messages: trimmed, tools }) > budget
+  ) {
+    trimmed.shift()
+  }
+  return trimmed
+}
+
+function getSummarizerCandidates(modelId: string): Array<{ providerId: string; model: string }> {
+  const providerId = providerGateway.getProviderIdForModel(modelId)
+  if (providerId === 'gemini') {
+    return [{ providerId: 'gemini', model: 'gemini-2.5-flash' }]
+  }
+  if (providerId === 'openai') {
+    return [{ providerId: 'openai', model: 'gpt-4o-mini' }]
+  }
+  if (providerId === 'openrouter') {
+    return [
+      { providerId: 'openrouter', model: 'google/gemini-2.5-flash' },
+      { providerId: 'openrouter', model: 'meta-llama/llama-3.1-8b-instruct' }
+    ]
+  }
+
+  return [
+    { providerId: 'gemini', model: 'gemini-2.5-flash' },
+    { providerId: 'openai', model: 'gpt-4o-mini' },
+    { providerId: 'openrouter', model: 'google/gemini-2.5-flash' }
+  ]
+}
+
+async function summarizeRows(
+  rows: ConversationRow[],
+  selectedModel: string
+): Promise<string | null> {
+  const source = rows
+    .map((row) => `${row.role.toUpperCase()}:\n${row.content}`)
+    .join('\n\n---\n\n')
+    .slice(0, 60000)
+
+  for (const candidate of getSummarizerCandidates(selectedModel)) {
+    const provider = providerGateway.getProvider(candidate.providerId)
+    if (!provider?.isConfigured()) continue
+
+    try {
+      const response = await provider.generate({
+        model: candidate.model,
+        system:
+          'Ringkas riwayat percakapan berikut untuk konteks engineering assistant. Pertahankan keputusan teknis, file penting, hasil tool, bug, dan next steps. Jawab hanya ringkasan padat.',
+        messages: [{ role: 'user', content: source }]
+      })
+      if (response.text.trim()) return response.text.trim()
+    } catch (error) {
+      console.warn(`Summarizer failed for ${candidate.model}:`, error)
+    }
+  }
+
+  return null
+}
+
+async function prepareMessagesWithinBudget({
+  event,
+  messageId,
+  projectId,
+  agentId,
+  selectedModel,
+  systemPrompt,
+  history,
+  prompt,
+  tools,
+  availableModels
+}: {
+  event: IpcMainInvokeEvent
+  messageId: string
+  projectId?: string
+  agentId: string
+  selectedModel: string
+  systemPrompt: string
+  history: ConversationRow[]
+  prompt: string
+  tools: any[]
+  availableModels: any[]
+}): Promise<Message[]> {
+  const contextLimit = tokenManager.getModelContextLimit(selectedModel, availableModels)
+  const budget = tokenManager.getTokenBudget(contextLimit)
+  let messages = [...rehydrateHistory(history), { role: 'user' as const, content: prompt }]
+
+  if (tokenManager.estimateRequestTokens({ system: systemPrompt, messages, tools }) <= budget) {
+    return messages
+  }
+
+  event.sender.send('agent:compressing', {
+    messageId,
+    status: 'started',
+    contextLimit,
+    reserve: OUTPUT_TOKEN_RESERVE
+  })
+
+  if (projectId) {
+    const candidates = history
+      .filter((row) => row.is_summary !== 1 && row.role !== 'tool')
+      .slice(0, Math.max(0, history.length - 8))
+
+    if (candidates.length > 0) {
+      const summary = await summarizeRows(candidates, selectedModel)
+      if (summary) {
+        const oldestCreatedAt = candidates[0].created_at
+        const summaryId = conversationService.saveMessage(
+          projectId,
+          agentId,
+          'assistant',
+          `[Ringkasan riwayat percakapan sebelumnya]\n${summary}`,
+          undefined,
+          undefined,
+          true
+        )
+        db.prepare('UPDATE conversations SET created_at = ? WHERE id = ?').run(
+          oldestCreatedAt,
+          summaryId
+        )
+        conversationService.archiveMessages(candidates.map((row) => row.id))
+
+        const refreshedHistory = conversationService.loadHistory(projectId, agentId, 100)
+        messages = [
+          ...rehydrateHistory(refreshedHistory),
+          { role: 'user' as const, content: prompt }
+        ]
+      }
+    }
+  }
+
+  const finalMessages = trimMessagesToBudget(messages, systemPrompt, tools, budget)
+  event.sender.send('agent:compressed', {
+    messageId,
+    status: 'completed',
+    estimatedTokens: tokenManager.estimateRequestTokens({
+      system: systemPrompt,
+      messages: finalMessages,
+      tools
+    }),
+    contextLimit
+  })
+
+  return finalMessages
+}
+
 export function registerIpcHandlers(): void {
   // ── Settings ─────────────────────────────────────────────────
   ipcMain.handle('settings:get-api-key', async (_, keyName = 'gemini-api-key') =>
@@ -54,6 +339,30 @@ export function registerIpcHandlers(): void {
     }
   })
 
+  ipcMain.handle('token:get-session-base-size', async (_, { projectId, agentId, model }) => {
+    const { systemPrompt } = buildSystemPrompt(projectId)
+    const history =
+      projectId && agentId ? conversationService.loadHistory(projectId, agentId, 100) : []
+    const messages = rehydrateHistory(history)
+    const tools = toolRegistry.list()
+    const availableModels = await loadAvailableModels()
+    const contextLimit = tokenManager.getModelContextLimit(model, availableModels)
+    const baseTokens = tokenManager.estimateRequestTokens({ system: systemPrompt, messages, tools })
+
+    return {
+      success: true,
+      baseTokens,
+      contextLimit,
+      budget: tokenManager.getTokenBudget(contextLimit),
+      reserve: OUTPUT_TOKEN_RESERVE
+    }
+  })
+
+  ipcMain.handle('token:estimate', async (_, text: string) => ({
+    success: true,
+    tokens: tokenManager.estimateTokens(text || '')
+  }))
+
   // ── Agent Execution ──────────────────────────────────────────
   ipcMain.handle(
     'agent:execute',
@@ -71,59 +380,31 @@ export function registerIpcHandlers(): void {
           throw new Error(`No provider found for model: ${selectedModel}`)
         }
 
-        // ── 1. Get project context ───────────────────────────────
-        let projectPath: string | null = null
-        let projectName: string | null = null
-        if (projectId) {
-          const project = db.prepare('SELECT * FROM projects WHERE id = ?').get(projectId) as
-            | { id: string; name: string; path: string }
-            | undefined
-          if (project) {
-            projectPath = project.path
-            projectName = project.name
-          }
-        }
+        // ── 1. Build project-aware system prompt ─────────────────
+        const { systemPrompt, projectPath } = buildSystemPrompt(projectId)
 
-        // ── 2. Build system prompt ───────────────────────────────
-        let systemPrompt =
-          'Kamu adalah MyAgent — AI engineering assistant yang membantu developer mengerjakan project coding.\n\n'
+        // ── 2. Load history before saving current prompt ─────────
+        const tools = toolRegistry.list()
+        const history =
+          projectId && agentId ? conversationService.loadHistory(projectId, agentId, 100) : []
+        const availableModels = await loadAvailableModels()
+        let messages: Message[] = await prepareMessagesWithinBudget({
+          event,
+          messageId,
+          projectId,
+          agentId,
+          selectedModel,
+          systemPrompt,
+          history,
+          prompt,
+          tools,
+          availableModels
+        })
 
-        if (projectPath && projectName) {
-          systemPrompt += `## Project Aktif\n- Nama: ${projectName}\n- Path: ${projectPath}\n\n`
-
-          const memoryPath = join(projectPath, '.workspace', 'memory.md')
-          if (existsSync(memoryPath)) {
-            const memory = readFileSync(memoryPath, 'utf-8')
-            systemPrompt += `## Workspace Memory\n${memory}\n\n`
-          }
-
-          const archPath = join(projectPath, '.workspace', 'architecture.md')
-          if (existsSync(archPath)) {
-            const arch = readFileSync(archPath, 'utf-8')
-            systemPrompt += `## Architecture\n${arch}\n\n`
-          }
-
-          systemPrompt +=
-            'Gunakan tools yang tersedia untuk membaca file dan menjelajahi struktur project sesuai kebutuhan.\n'
-        }
-
-        // ── 3. Save user message ─────────────────────────────────
+        // ── 3. Save user message after payload is built ──────────
         if (projectId && messageId) {
           conversationService.saveMessage(projectId, agentId, 'user', prompt)
         }
-
-        // ── 4. Load conversation history ─────────────────────────
-        const messages: Message[] = []
-        if (projectId && agentId) {
-          const history = conversationService.loadHistory(projectId, agentId, 20)
-          messages.push(
-            ...history.map((h) => ({
-              role: h.role as 'user' | 'assistant',
-              content: h.content
-            }))
-          )
-        }
-        messages.push({ role: 'user', content: prompt })
 
         // ── 5. Agentic loop ──────────────────────────────────────
         const MAX_STEPS = 20
@@ -132,8 +413,6 @@ export function registerIpcHandlers(): void {
         const toolCallsToSave: any[] = []
 
         logAgentRequest(agentId, selectedModel, prompt, systemPrompt, toolRegistry.list().length)
-
-        const tools = toolRegistry.list()
         logGeminiAPICall(selectedModel, JSON.stringify(messages).length, tools.length)
 
         let response = await provider.generate({
@@ -142,6 +421,10 @@ export function registerIpcHandlers(): void {
           messages,
           tools: tools.length > 0 ? tools : undefined
         })
+        const totalUsage = {
+          inputTokens: response.usage?.inputTokens || 0,
+          outputTokens: response.usage?.outputTokens || 0
+        }
 
         logGeminiAPIResponse(selectedModel, 0, 1, response.finishReason)
 
@@ -180,6 +463,7 @@ export function registerIpcHandlers(): void {
 
             const toolStartTime = Date.now()
             const result = toolRegistry.execute(tc.name, tc.args, { projectRoot: projectPath })
+            const resultForContext = tokenManager.trimToolResult(result)
             const toolDuration = Date.now() - toolStartTime
             logToolResult(agentId, steps + 1, tc.name, result, toolDuration)
 
@@ -195,19 +479,19 @@ export function registerIpcHandlers(): void {
             toolResults.push({
               callId: tc.id,
               name: tc.name,
-              result
+              result: resultForContext
             })
 
             if (projectId) {
               toolCallsToSave.push({
-                id: `tool-${messageId}-${steps + 1}`,
+                id: tc.id,
                 conversationId: messageId,
                 projectId,
                 agentId,
                 step: steps + 1,
                 toolName: tc.name,
                 toolArgs: tc.args,
-                toolResult: result,
+                toolResult: resultForContext,
                 status: 'completed'
               })
             }
@@ -220,6 +504,14 @@ export function registerIpcHandlers(): void {
             toolResults
           })
 
+          const contextLimit = tokenManager.getModelContextLimit(selectedModel, availableModels)
+          messages = trimMessagesToBudget(
+            messages,
+            systemPrompt,
+            tools,
+            tokenManager.getTokenBudget(contextLimit)
+          )
+
           // Continue conversation
           logGeminiAPICall(selectedModel, JSON.stringify(messages).length, tools.length)
           response = await provider.generate({
@@ -228,6 +520,8 @@ export function registerIpcHandlers(): void {
             messages,
             tools: tools.length > 0 ? tools : undefined
           })
+          totalUsage.inputTokens += response.usage?.inputTokens || 0
+          totalUsage.outputTokens += response.usage?.outputTokens || 0
           logGeminiAPIResponse(selectedModel, 0, 1, response.finishReason)
 
           const textLength = response.text.length
@@ -256,8 +550,8 @@ export function registerIpcHandlers(): void {
             agentId,
             'assistant',
             fullResponse,
-            response.usage?.inputTokens,
-            response.usage?.outputTokens
+            totalUsage.inputTokens,
+            totalUsage.outputTokens
           )
         }
 
@@ -286,13 +580,13 @@ export function registerIpcHandlers(): void {
         event.sender.send('agent:stream-end', {
           messageId,
           assistantId,
-          usage: response.usage
+          usage: totalUsage
         })
 
         const executionDuration = Date.now() - executionStartTime
         logAgentCompletion(agentId, steps, fullResponse.length, executionDuration)
 
-        return { success: true, response: fullResponse, usage: response.usage }
+        return { success: true, response: fullResponse, usage: totalUsage }
       } catch (error: unknown) {
         console.error('Agent execution error:', error)
         const executionDuration = Date.now() - executionStartTime

@@ -29,6 +29,7 @@ interface Message {
   toolCalls?: ToolCall[]
   inputTokens?: number
   outputTokens?: number
+  isSummary?: boolean
 }
 
 interface Props {
@@ -54,10 +55,14 @@ export default function ChatPanel({ onOpenSettings }: Props): React.JSX.Element 
     inputTokens: number
     outputTokens: number
   } | null>(null)
+  const [sessionTokenBase, setSessionTokenBase] = useState<{
+    baseTokens: number
+    contextLimit: number
+    budget: number
+  } | null>(null)
+  const [inputTokenEstimate, setInputTokenEstimate] = useState(0)
+  const [isCompressingContext, setIsCompressingContext] = useState(false)
   const messagesEndRef = useRef<HTMLDivElement>(null)
-
-  // Approximate token count (4 chars ≈ 1 token)
-  const tokenCount = Math.round(input.length / 4)
 
   const sessionName = 'MyAgent Session'
 
@@ -93,6 +98,59 @@ export default function ChatPanel({ onOpenSettings }: Props): React.JSX.Element 
     }
     loadChatHistory()
   }, [activeProject?.id, activeAgent?.id, loadHistory])
+
+  useEffect(() => {
+    const loadSessionTokenBase = async () => {
+      if (!activeProject?.id || !activeAgent?.id || !selectedModel) {
+        setSessionTokenBase(null)
+        return
+      }
+
+      try {
+        const result = await window.api.token.getSessionBaseSize({
+          projectId: activeProject.id,
+          agentId: activeAgent.id,
+          model: selectedModel
+        })
+        if (result.success) {
+          setSessionTokenBase({
+            baseTokens: result.baseTokens,
+            contextLimit: result.contextLimit,
+            budget: result.budget
+          })
+        }
+      } catch (error) {
+        console.error('Failed to load session token size:', error)
+      }
+    }
+
+    loadSessionTokenBase()
+  }, [activeProject?.id, activeAgent?.id, selectedModel, messages.length])
+
+  useEffect(() => {
+    let cancelled = false
+    const estimateInput = async () => {
+      if (!input.trim()) {
+        setInputTokenEstimate(0)
+        return
+      }
+
+      try {
+        const result = await window.api.token.estimate(input)
+        if (!cancelled && result.success) {
+          setInputTokenEstimate(result.tokens)
+        }
+      } catch {
+        if (!cancelled) setInputTokenEstimate(Math.ceil(input.length / 4))
+      }
+    }
+
+    const timeout = window.setTimeout(estimateInput, 150)
+    return () => {
+      cancelled = true
+      window.clearTimeout(timeout)
+    }
+  }, [input])
 
   // Load tool calls for assistant messages
   useEffect(() => {
@@ -243,6 +301,22 @@ export default function ChatPanel({ onOpenSettings }: Props): React.JSX.Element 
         }
       )
 
+      const unsubscribeCompressing = window.api.agent.onCompressing(
+        (data: { messageId: string; status: 'started' }) => {
+          if (data.messageId === userMsg.id) {
+            setIsCompressingContext(true)
+          }
+        }
+      )
+
+      const unsubscribeCompressed = window.api.agent.onCompressed(
+        (data: { messageId: string; status: 'completed' }) => {
+          if (data.messageId === userMsg.id) {
+            setIsCompressingContext(false)
+          }
+        }
+      )
+
       const unsubscribeStreamEnd = window.api.agent.onStreamEnd(
         async (data: {
           messageId: string
@@ -254,6 +328,9 @@ export default function ChatPanel({ onOpenSettings }: Props): React.JSX.Element 
             unsubscribeStreamEnd()
             unsubscribeToolCall()
             unsubscribeToolCallComplete()
+            unsubscribeCompressing()
+            unsubscribeCompressed()
+            setIsCompressingContext(false)
 
             // Clear model congestion since stream successfully completed
             clearModelCongestion(selectedModel)
@@ -357,6 +434,7 @@ export default function ChatPanel({ onOpenSettings }: Props): React.JSX.Element 
     } finally {
       setIsLoading(false)
       setCurrentExecutionMessageId(null)
+      setIsCompressingContext(false)
     }
   }
 
@@ -893,7 +971,9 @@ export default function ChatPanel({ onOpenSettings }: Props): React.JSX.Element 
                   className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"
                   style={{ animationDelay: '0.3s' }}
                 />
-                <span className="text-xs text-zinc-500 ml-2">Thinking...</span>
+                <span className="text-xs text-zinc-500 ml-2">
+                  {isCompressingContext ? 'Mengompresi sejarah percakapan...' : 'Thinking...'}
+                </span>
               </div>
             </div>
           </div>
@@ -956,6 +1036,8 @@ export default function ChatPanel({ onOpenSettings }: Props): React.JSX.Element 
             modelName={selectedModel}
             availableModels={availableModels}
             usage={lastTokenUsage}
+            sessionBase={sessionTokenBase}
+            inputTokens={inputTokenEstimate}
           />
           <span
             style={{
@@ -964,7 +1046,7 @@ export default function ChatPanel({ onOpenSettings }: Props): React.JSX.Element 
               marginLeft: 'auto'
             }}
           >
-            {tokenCount > 0 ? `~${tokenCount} tokens` : ''}
+            {inputTokenEstimate > 0 ? `~${inputTokenEstimate} tokens` : ''}
           </span>
 
           {/* Send button */}
@@ -1027,15 +1109,19 @@ export default function ChatPanel({ onOpenSettings }: Props): React.JSX.Element 
 function TokenUsageIndicator({
   modelName,
   availableModels,
-  usage
+  usage,
+  sessionBase,
+  inputTokens
 }: {
   modelName: string
   availableModels: any[]
   usage: { inputTokens: number; outputTokens: number } | null
+  sessionBase: { baseTokens: number; contextLimit: number; budget: number } | null
+  inputTokens: number
 }) {
   const [hovered, setHovered] = useState(false)
 
-  if (!usage) return null
+  if (!usage && !sessionBase) return null
 
   const getContextWindow = (mName: string, models: any[]): number => {
     const found = models.find((m) => m.name === mName)
@@ -1081,8 +1167,10 @@ function TokenUsageIndicator({
     return 128000
   }
 
-  const contextWindow = getContextWindow(modelName, availableModels)
-  const totalTokens = usage.inputTokens + usage.outputTokens
+  const contextWindow = sessionBase?.contextLimit || getContextWindow(modelName, availableModels)
+  const totalTokens = sessionBase
+    ? sessionBase.baseTokens + inputTokens
+    : (usage?.inputTokens || 0) + (usage?.outputTokens || 0)
   const percentage = Math.min(100, Math.max(0, (totalTokens / contextWindow) * 100))
 
   let strokeColor = '#10b981'
@@ -1193,15 +1281,29 @@ function TokenUsageIndicator({
 
           <div style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 10 }}>
             <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-              <span style={{ color: '#a1a1aa' }}>Prompt (Input):</span>
-              <span style={{ fontWeight: 500 }}>{formatNum(usage.inputTokens)} tkn</span>
+              <span style={{ color: '#a1a1aa' }}>Session Base:</span>
+              <span style={{ fontWeight: 500 }}>
+                {formatNum(sessionBase?.baseTokens || usage?.inputTokens || 0)} tkn
+              </span>
             </div>
             <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-              <span style={{ color: '#a1a1aa' }}>Response (Output):</span>
-              <span style={{ fontWeight: 500 }}>{formatNum(usage.outputTokens)} tkn</span>
+              <span style={{ color: '#a1a1aa' }}>Draft Input:</span>
+              <span style={{ fontWeight: 500 }}>{formatNum(inputTokens)} tkn</span>
             </div>
+            {usage && (
+              <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                <span style={{ color: '#a1a1aa' }}>Last Response:</span>
+                <span style={{ fontWeight: 500 }}>{formatNum(usage.outputTokens)} tkn</span>
+              </div>
+            )}
+            {sessionBase && (
+              <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                <span style={{ color: '#a1a1aa' }}>Safe Budget:</span>
+                <span style={{ fontWeight: 500 }}>{formatNum(sessionBase.budget)} tkn</span>
+              </div>
+            )}
             <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 2 }}>
-              <span style={{ color: '#e4e4e7', fontWeight: 500 }}>Total Context:</span>
+              <span style={{ color: '#e4e4e7', fontWeight: 500 }}>Estimated Context:</span>
               <span style={{ fontWeight: 600 }}>{formatNum(totalTokens)} tkn</span>
             </div>
             <div style={{ display: 'flex', justifyContent: 'space-between' }}>

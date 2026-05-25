@@ -9,6 +9,7 @@ export interface Message {
   timestamp: Date
   inputTokens?: number
   outputTokens?: number
+  isSummary?: boolean
 }
 
 export function useChatHistory() {
@@ -29,7 +30,8 @@ export function useChatHistory() {
               : undefined,
           timestamp: new Date(row.created_at),
           inputTokens: row.input_tokens || undefined,
-          outputTokens: row.output_tokens || undefined
+          outputTokens: row.output_tokens || undefined,
+          isSummary: row.is_summary === 1
         }))
       } catch {
         return []

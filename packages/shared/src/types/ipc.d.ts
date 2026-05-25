@@ -30,6 +30,22 @@ export interface IpcApi {
         usage?: { inputTokens: number; outputTokens: number }
       }) => void
     ) => () => void
+    onCompressing: (
+      callback: (data: {
+        messageId: string
+        status: 'started'
+        contextLimit: number
+        reserve: number
+      }) => void
+    ) => () => void
+    onCompressed: (
+      callback: (data: {
+        messageId: string
+        status: 'completed'
+        estimatedTokens: number
+        contextLimit: number
+      }) => void
+    ) => () => void
     onToolCall: (
       callback: (data: {
         step: number
@@ -61,6 +77,20 @@ export interface IpcApi {
   models: {
     list: () => Promise<{ success: boolean; models: GeminiModel[] }>
   }
+  token: {
+    getSessionBaseSize: (params: {
+      projectId?: string
+      agentId?: string
+      model: string
+    }) => Promise<{
+      success: boolean
+      baseTokens: number
+      contextLimit: number
+      budget: number
+      reserve: number
+    }>
+    estimate: (text: string) => Promise<{ success: boolean; tokens: number }>
+  }
   project: {
     list: () => Promise<
       Array<{ id: string; name: string; path: string; created_at: string; updated_at: string }>
@@ -89,6 +119,8 @@ export interface IpcApi {
         created_at: string
         input_tokens?: number | null
         output_tokens?: number | null
+        is_summary?: number | null
+        is_archived?: number | null
       }>
     >
     save: (data: {
