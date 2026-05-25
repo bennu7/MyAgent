@@ -133,9 +133,12 @@ MyAgent/
 │   └── renderer/          ← React frontend
 │       └── src/
 │           ├── components/ ← React components
-│           ├── stores/     ← Zustand state management
+│           │   ├── chat/   ← Chat screen components
+│           │   └── dropdowns/ ← Shared dropdown components
 │           ├── hooks/      ← Custom React hooks
-│           └── pages/      ← Page components
+│           │   └── chat/   ← Chat-specific orchestration hooks
+│           ├── stores/     ← Zustand state management
+│           └── types/      ← Renderer-only shared types
 ├── packages/
 │   ├── shared/            ← Shared types & utilities
 │   │   └── src/types/ipc.d.ts ← IPC type definitions
@@ -403,6 +406,37 @@ const transaction = db.transaction((data) => {
 transaction({ id: someId })
 ```
 
+### Renderer Feature Module Pattern
+
+Saat memecah UI renderer yang besar, gunakan pola feature folder:
+
+```txt
+src/renderer/src/
+├── components/
+│   └── chat/
+│       ├── ChatPanel.tsx           # Orchestrator layout
+│       ├── ChatTopBar.tsx          # Header actions
+│       ├── ChatInputBar.tsx        # Textarea, dropdowns, send/cancel
+│       ├── ChatMessageList.tsx     # Scroll area and empty/loading states
+│       ├── MessageItem.tsx         # Single message bubble
+│       └── TokenUsageIndicator.tsx # Context/token display
+├── hooks/
+│   └── chat/
+│       ├── useAgentExecution.ts    # Streaming, cancel, IPC listeners
+│       ├── useChatToolCalls.ts     # Historical + live tool calls map
+│       └── useSessionTokens.ts     # Session base and draft token estimate
+└── types/
+    └── chat.ts                     # Renderer-only Message/ToolCall types
+```
+
+Aturan ownership:
+
+- `components/chat/ChatPanel.tsx` harus tetap menjadi orchestrator tipis untuk wiring hooks dan sub-komponen.
+- `hooks/chat/` menyimpan logic stateful khusus chat, terutama IPC listener, streaming, token estimate, dan tool-call loading.
+- `types/chat.ts` adalah sumber tipe renderer untuk `Message`, `ToolCall`, dan tipe chat lain yang dipakai lintas component/hook.
+- `packages/shared/src/types/` tetap khusus kontrak lintas proses seperti IPC/preload, bukan tipe UI renderer.
+- Hindari mendefinisikan ulang interface chat lokal di component atau hook jika sudah tersedia di `types/chat.ts`.
+
 ---
 
 ## 🚀 Workflow Pengembangan
@@ -647,13 +681,16 @@ SELECT * FROM conversations;
 ### Frontend
 
 - **`src/renderer/src/App.tsx`** — Main app component dan routing
-- **`src/renderer/src/components/ChatPanel.tsx`** — Chat interface dengan agents
+- **`src/renderer/src/components/chat/ChatPanel.tsx`** — Chat interface orchestrator dengan agents
+- **`src/renderer/src/components/chat/`** — Komponen UI chat modular
+- **`src/renderer/src/hooks/chat/`** — Hook orchestration chat (streaming, token, tool calls)
 - **`src/renderer/src/components/Sidebar.tsx`** — Project dan navigation sidebar
 - **`src/renderer/src/stores/project-store.ts`** — Project state management
 
 ### Type Definitions
 
 - **`packages/shared/src/types/ipc.d.ts`** — IPC API type definitions
+- **`src/renderer/src/types/chat.ts`** — Renderer-only chat types (`Message`, `ToolCall`)
 
 ---
 
@@ -751,7 +788,7 @@ Saat menyelesaikan task atau menemukan pattern baru:
 3. Update "Task Priority Berikutnya" berdasarkan progress
 4. Keep file ini in sync dengan PRD.md dan ISSUES.md
 
-**Last Updated:** 2026-05-14 (Phase 1 Complete)
+**Last Updated:** 2026-05-25 (Chat renderer modular structure documented)
 **Current Phase:** Phase 2 (AI Runtime) ✅ COMPLETE, Phase 3 (Workspace) 🔄 IN PROGRESS
 **Next Focus:** Artifact System (ISSUE-020) + Mermaid Rendering (ISSUE-019)
 

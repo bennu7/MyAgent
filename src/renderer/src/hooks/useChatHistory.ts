@@ -1,17 +1,5 @@
 import { useCallback } from 'react'
-
-// Tipe ini harus match dengan interface Message di ChatPanel.tsx
-export interface Message {
-  id: string
-  role: 'user' | 'assistant'
-  content: string
-  agentName?: string
-  timestamp: Date
-  inputTokens?: number
-  outputTokens?: number
-  isSummary?: boolean
-  responseDurationMs?: number
-}
+import { Message } from '../types/chat'
 
 function parseSqliteTimestamp(createdAt: string): Date {
   const hasTimezone = /(?:Z|[+-]\d{2}:?\d{2})$/.test(createdAt)

@@ -4,7 +4,7 @@
 **Status:** Active single source of truth  
 **Current Stage:** Phase 1 Complete + Phase 2 Complete (Gemini-first AI Runtime) + Phase 4 Partial (Provider Gateway & Multi-provider) + Phase 5 Partial (UI Polish)  
 **Next Stage:** Phase 3A — Artifact System & Rich Renderer  
-**Last Updated:** 2026-05-20  
+**Last Updated:** 2026-05-25  
 **Source:** Unified from `PRD.md`, `PRD-v2.md`, current implementation status, and architecture review recommendations
 
 ---
@@ -348,6 +348,7 @@ Implemented:
 - **Cancel button** for stopping agent execution.
 - **Provider filtering** - only show models from active providers.
 - **Dynamic provider labels** in model dropdown.
+- **Modular chat renderer** with `components/chat`, `hooks/chat`, and shared renderer types in `types/chat.ts`.
 
 ### 7.6 Not Yet Implemented / Partial
 
@@ -470,6 +471,42 @@ src/main/
 ```
 
 This split reduces risk when adding terminal, provider, MCP, and multi-agent features.
+
+### 8.4 Renderer Module Split
+
+The React renderer should keep feature UI, feature hooks, stores, and shared renderer-only types separated. Chat is the current reference pattern:
+
+```txt
+src/renderer/src/
+├── components/
+│   ├── chat/
+│   │   ├── ChatPanel.tsx
+│   │   ├── ChatTopBar.tsx
+│   │   ├── ChatInputBar.tsx
+│   │   ├── ChatMessageList.tsx
+│   │   ├── MessageItem.tsx
+│   │   └── TokenUsageIndicator.tsx
+│   ├── dropdowns/
+│   ├── MarkdownResponse.tsx
+│   └── ToolCallsAccordion.tsx
+├── hooks/
+│   ├── chat/
+│   │   ├── useAgentExecution.ts
+│   │   ├── useChatToolCalls.ts
+│   │   └── useSessionTokens.ts
+│   ├── useChatHistory.ts
+│   └── useStores.ts
+├── stores/
+└── types/
+    └── chat.ts
+```
+
+Renderer type ownership rules:
+
+- Use `src/renderer/src/types/` for renderer-only domain types shared by components and hooks.
+- Use `packages/shared/src/types/` only for cross-process contracts such as preload and IPC APIs.
+- Keep feature hooks under `hooks/<feature>/` when they coordinate IPC listeners, streaming state, or derived UI state.
+- Keep top-level `components/` for reusable UI and feature folders such as `components/chat/` for composed screens.
 
 ---
 

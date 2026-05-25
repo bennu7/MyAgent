@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useSettings } from './hooks/useStores'
 import Sidebar from './components/Sidebar'
-import ChatPanel from './components/ChatPanel'
+import ChatPanel from './components/chat/ChatPanel'
 import SettingsModal from './components/SettingsModal'
 
 function App(): React.JSX.Element {
