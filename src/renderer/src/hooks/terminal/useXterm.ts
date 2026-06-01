@@ -1,0 +1,179 @@
+import { useEffect, useRef, useState } from 'react'
+import { Terminal } from '@xterm/xterm'
+import { FitAddon } from '@xterm/addon-fit'
+import { useSettingsStore } from '../../stores/settings-store'
+import '@xterm/xterm/css/xterm.css'
+
+function getThemeColors(): Record<string, string> {
+  const style = getComputedStyle(document.documentElement)
+  const bg = style.getPropertyValue('--terminal-background').trim() || 'hsl(240 10% 4%)'
+  const fg = style.getPropertyValue('--terminal-foreground').trim() || 'hsl(0 0% 90%)'
+  const cursor = style.getPropertyValue('--accent').trim() || 'hsl(160 84% 39%)'
+
+  return {
+    background: bg,
+    foreground: fg,
+    cursor: cursor,
+    cursorAccent: bg,
+    selectionBackground: 'rgba(255, 255, 255, 0.15)',
+    black: '#000000',
+    red: '#ef4444',
+    green: '#10b981',
+    yellow: '#f59e0b',
+    blue: '#3b82f6',
+    magenta: '#ec4899',
+    cyan: '#06b6d4',
+    white: '#ffffff',
+    brightBlack: '#6b7280',
+    brightRed: '#f87171',
+    brightGreen: '#34d399',
+    brightYellow: '#fbbf24',
+    brightBlue: '#60a5fa',
+    brightMagenta: '#f472b6',
+    brightCyan: '#22d3ee',
+    brightWhite: '#ffffff'
+  }
+}
+
+interface UseXtermResult {
+  containerRef: React.RefObject<HTMLDivElement | null>
+  terminal: Terminal | null
+  fit: () => void
+}
+
+export function useXterm(sessionId: string | null): UseXtermResult {
+  const containerRef = useRef<HTMLDivElement | null>(null)
+  const [terminal, setTerminal] = useState<Terminal | null>(null)
+  const fitAddonRef = useRef<FitAddon | null>(null)
+  const writeCleanupRef = useRef<(() => void) | null>(null)
+  const { terminalFontFamily, terminalFontSize } = useSettingsStore()
+
+  // 1. Initialize Terminal on Mount
+  useEffect(() => {
+    if (!containerRef.current || !sessionId) return
+
+    const term = new Terminal({
+      cursorBlink: true,
+      fontSize: terminalFontSize,
+      fontFamily: terminalFontFamily,
+      theme: getThemeColors(),
+      allowProposedApi: true
+    })
+
+    const fitAddon = new FitAddon()
+    term.loadAddon(fitAddon)
+    fitAddonRef.current = fitAddon
+
+    term.open(containerRef.current)
+    fitAddon.fit()
+
+    setTerminal(term)
+
+    // Send initial size
+    window.api.terminal.resize(sessionId, term.cols, term.rows)
+
+    // Handle user input -> write to PTY
+    const onDataDisposable = term.onData((data) => {
+      window.api.terminal.write(sessionId, data)
+    })
+
+    // Listen to theme changes
+    const updateTheme = () => {
+      term.options.theme = getThemeColors()
+    }
+    updateTheme()
+
+    const observer = new MutationObserver((mutations) => {
+      for (const m of mutations) {
+        if (m.attributeName === 'data-theme') {
+          // Give DOM a small tick to update styles
+          setTimeout(updateTheme, 50)
+        }
+      }
+    })
+    observer.observe(document.documentElement, { attributes: true })
+
+    // 2. Attach to Session on Main Process
+    let isAttached = true
+    window.api.terminal.attach(sessionId).then(({ buffer }) => {
+      if (!isAttached) return
+
+      term.clear()
+      // Replay ring buffer
+      buffer.forEach((chunk) => {
+        term.write(chunk)
+      })
+
+      // Subcribe to live data
+      const dataCleanup = window.api.terminal.onData((event) => {
+        if (event.sessionId === sessionId) {
+          term.write(event.data)
+        }
+      })
+
+      const exitCleanup = window.api.terminal.onExit((event) => {
+        if (event.sessionId === sessionId) {
+          term.write('\r\n\r\n[Sesi terminal telah berakhir]\r\n')
+        }
+      })
+
+      writeCleanupRef.current = () => {
+        dataCleanup()
+        exitCleanup()
+      }
+    })
+
+    // Clean up
+    return () => {
+      isAttached = false
+      onDataDisposable.dispose()
+      observer.disconnect()
+      if (writeCleanupRef.current) {
+        writeCleanupRef.current()
+        writeCleanupRef.current = null
+      }
+      term.dispose()
+      setTerminal(null)
+    }
+  }, [sessionId])
+
+  // Update terminal font settings dynamically when they change in settings store
+  useEffect(() => {
+    if (terminal) {
+      terminal.options.fontFamily = terminalFontFamily
+      terminal.options.fontSize = terminalFontSize
+      setTimeout(fit, 100)
+    }
+  }, [terminalFontFamily, terminalFontSize, terminal])
+
+  // Debounced fit function
+  const resizeTimeoutRef = useRef<number | null>(null)
+  const fit = () => {
+    if (fitAddonRef.current && terminal && sessionId) {
+      fitAddonRef.current.fit()
+
+      if (resizeTimeoutRef.current) {
+        window.clearTimeout(resizeTimeoutRef.current)
+      }
+
+      resizeTimeoutRef.current = window.setTimeout(() => {
+        window.api.terminal.resize(sessionId, terminal.cols, terminal.rows)
+      }, 150) // 150ms debounce
+    }
+  }
+
+  // Handle auto-fit on window resize
+  useEffect(() => {
+    if (!sessionId) return
+
+    window.addEventListener('resize', fit)
+    return () => {
+      window.removeEventListener('resize', fit)
+      if (resizeTimeoutRef.current) {
+        window.clearTimeout(resizeTimeoutRef.current)
+      }
+    }
+  }, [terminal, sessionId])
+
+  return { containerRef, terminal, fit }
+}

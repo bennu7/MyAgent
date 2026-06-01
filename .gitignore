@@ -39,9 +39,9 @@ env.txt
 # Project specific ignores
 PRD-v1-previously.md
 PRD-v2-previously.md
-ISSUES.md
+# ISSUES.md
+ISSUE-R02.md
 
 .workspace/
 .antigravitycli/
 .devin/
-ISSUE-R02.md

@@ -115,7 +115,7 @@ export default function SettingsModal({ onClose }: Props): React.JSX.Element {
       onClick={(e) => e.target === overlayRef.current && onClose()}
       className="fixed inset-0 z-50 flex items-center justify-center bg-background/60 backdrop-blur-sm"
     >
-      <div className="w-full max-w-2xl h-[520px] mx-4 rounded-2xl bg-panel border border-border shadow-2xl overflow-hidden flex animate-in fade-in zoom-in-95 duration-200">
+      <div className="w-full max-w-3xl h-[720px] mx-4 rounded-2xl bg-panel border border-border shadow-2xl overflow-hidden flex animate-in fade-in zoom-in-95 duration-200">
         {/* Left Sidebar Menu */}
         <div className="w-48 bg-muted/30 border-r border-border p-4 flex flex-col gap-1 shrink-0">
           <div className="text-[10px] font-semibold text-muted-foreground tracking-wider uppercase px-2 mb-3">

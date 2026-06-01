@@ -9,11 +9,64 @@ export interface GeminiModel {
 
 export interface IpcApi {
   terminal: {
-    spawn: (opts: unknown) => Promise<string>
-    write: (id: string, data: string) => void
-    onData: (callback: (data: string) => void) => void
-    resize: (id: string, cols: number, rows: number) => void
-    list: () => Promise<unknown[]>
+    spawn: (request: {
+      projectId: string
+      cwd?: string
+      shell?: string
+      cols?: number
+      rows?: number
+      title?: string
+      agentId?: string
+    }) => Promise<{
+      id: string
+      projectId: string
+      shell: string
+      cwd: string
+      status: 'active' | 'detached' | 'ended'
+      pid?: number
+      title?: string
+      startedAt: string
+    }>
+    write: (sessionId: string, data: string) => void
+    attach: (sessionId: string) => Promise<{
+      session: {
+        id: string
+        projectId: string
+        shell: string
+        cwd: string
+        status: 'active' | 'detached' | 'ended'
+        pid?: number
+        title?: string
+        startedAt: string
+      }
+      buffer: string[]
+    }>
+    onData: (callback: (event: { sessionId: string; data: string }) => void) => () => void
+    onExit: (
+      callback: (event: {
+        sessionId: string
+        exitCode: number | null
+        signal: string | number | null
+      }) => void
+    ) => () => void
+    onError: (callback: (event: { sessionId: string; error: string }) => void) => () => void
+    resize: (sessionId: string, cols: number, rows: number) => void
+    list: (projectId?: string) => Promise<
+      Array<{
+        id: string
+        projectId: string
+        shell: string
+        cwd: string
+        status: 'active' | 'detached' | 'ended'
+        pid?: number
+        title?: string
+        startedAt: string
+        endedAt?: string | null
+        exitCode?: number | null
+        signal?: number | string | null
+      }>
+    >
+    kill: (sessionId: string) => Promise<{ success: boolean }>
   }
   agent: {
     execute: (
@@ -67,6 +120,16 @@ export interface IpcApi {
       }) => void
     ) => () => void
     stop: (agentId: string) => Promise<void>
+    onApprovalRequested: (
+      callback: (data: {
+        id: string
+        agentId: string
+        command: string
+        cwd: string
+        riskLevel: 'safe' | 'caution' | 'destructive'
+      }) => void
+    ) => () => void
+    resolveApproval: (id: string, approved: boolean) => Promise<{ success: boolean; error?: string }>
   }
   db: {
     query: <T = unknown>(sql: string, params?: unknown[]) => Promise<T[]>
@@ -74,6 +137,8 @@ export interface IpcApi {
   settings: {
     getApiKey: (keyName?: string) => Promise<string | null>
     setApiKey: (key: string, keyName?: string) => Promise<void>
+    getSetting: (key: string) => Promise<string | null>
+    setSetting: (key: string, value: string) => Promise<{ success: boolean }>
   }
   models: {
     list: () => Promise<{ success: boolean; models: GeminiModel[] }>

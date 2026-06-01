@@ -3,11 +3,20 @@ import { useSettings } from './hooks/useStores'
 import Sidebar from './components/Sidebar'
 import ChatPanel from './components/chat/ChatPanel'
 import SettingsModal from './components/SettingsModal'
+import TerminalView from './components/terminal/TerminalView'
+import ApprovalModal from './components/ApprovalModal'
 
 function App(): React.JSX.Element {
   const { providers } = useSettings()
   const [activeTab, setActiveTab] = useState('chat')
   const [showSettings, setShowSettings] = useState(false)
+  const [activeApproval, setActiveApproval] = useState<{
+    id: string
+    agentId: string
+    command: string
+    cwd: string
+    riskLevel: 'safe' | 'caution' | 'destructive'
+  } | null>(null)
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -17,8 +26,29 @@ function App(): React.JSX.Element {
       }
     }
     window.addEventListener('keydown', handleKeyDown)
-    return () => window.removeEventListener('keydown', handleKeyDown)
+
+    // Listen for agent tool execution approval requests
+    const unsubRequest = window.api.agent.onApprovalRequested((data) => {
+      setActiveApproval(data)
+    })
+    // Auto-clear approval if the agent stream ends or errors out
+    const unsubEnd = window.api.agent.onStreamEnd(() => {
+      setActiveApproval(null)
+    })
+
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown)
+      unsubRequest()
+      unsubEnd()
+    }
   }, [])
+
+  const handleResolveApproval = async (approved: boolean) => {
+    if (activeApproval) {
+      await window.api.agent.resolveApproval(activeApproval.id, approved)
+      setActiveApproval(null)
+    }
+  }
 
   // Loading state
   if (!providers) {
@@ -46,14 +76,7 @@ function App(): React.JSX.Element {
       <main className="flex-1 flex flex-col overflow-hidden">
         {activeTab === 'chat' && <ChatPanel onOpenSettings={() => setShowSettings(true)} />}
 
-        {activeTab === 'terminal' && (
-          <div className="flex-1 flex items-center justify-center text-muted-foreground">
-            <div className="text-center">
-              <span className="text-4xl mb-3 block">⌨️</span>
-              <p className="text-sm">Terminal — Coming soon</p>
-            </div>
-          </div>
-        )}
+        {activeTab === 'terminal' && <TerminalView />}
 
         {activeTab === 'artifacts' && (
           <div className="flex-1 flex items-center justify-center text-muted-foreground">
@@ -66,6 +89,17 @@ function App(): React.JSX.Element {
       </main>
 
       {showSettings && <SettingsModal onClose={() => setShowSettings(false)} />}
+
+      {activeApproval && (
+        <ApprovalModal
+          isOpen={!!activeApproval}
+          agentId={activeApproval.agentId}
+          command={activeApproval.command}
+          cwd={activeApproval.cwd}
+          riskLevel={activeApproval.riskLevel}
+          onResolve={handleResolveApproval}
+        />
+      )}
     </div>
   )
 }

@@ -176,6 +176,15 @@ export function initDb(): void {
       sql: `
         ALTER TABLE conversations ADD COLUMN duration_ms INTEGER;
       `
+    },
+    {
+      name: '008_create_app_settings_table',
+      sql: `
+        CREATE TABLE IF NOT EXISTS app_settings (
+          key TEXT PRIMARY KEY,
+          value TEXT NOT NULL
+        );
+      `
     }
   ]
 

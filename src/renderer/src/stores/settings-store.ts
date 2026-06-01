@@ -40,6 +40,10 @@ interface SettingsState {
   setModelsError: (error: string | null) => void
   setProviderApiKey: (provider: string, key: string) => Promise<void>
   getProviderApiKey: (provider: string) => string | null
+  terminalFontFamily: string
+  terminalFontSize: number
+  setTerminalFontFamily: (fontFamily: string) => Promise<void>
+  setTerminalFontSize: (fontSize: number) => Promise<void>
 }
 
 const DEFAULT_PROVIDERS: Record<string, ProviderConfig> = {
@@ -60,6 +64,8 @@ export const useSettingsStore = create<SettingsState>()(
       modelsError: null,
       providers: DEFAULT_PROVIDERS,
       congestedModels: {},
+      terminalFontFamily: "Menlo, Monaco, 'Courier New', monospace",
+      terminalFontSize: 12,
       markModelAsCongested: (modelId, message) => {
         set((state) => ({
           congestedModels: {
@@ -87,7 +93,26 @@ export const useSettingsStore = create<SettingsState>()(
               providers[key].apiKey = null
             }
           }
-          set({ providers, isLoaded: true })
+          
+          // Load terminal font settings
+          let fontFamily = "Menlo, Monaco, 'Courier New', monospace"
+          let fontSize = 12
+          try {
+            const dbFont = await window.api.settings.getSetting('terminal-font-family')
+            const dbSize = await window.api.settings.getSetting('terminal-font-size')
+            if (dbFont) fontFamily = dbFont
+            if (dbSize) fontSize = parseInt(dbSize, 10)
+          } catch (e) {
+            console.error('Failed to load terminal settings from SQLite:', e)
+          }
+
+          set({
+            providers,
+            terminalFontFamily: fontFamily,
+            terminalFontSize: fontSize,
+            isLoaded: true
+          })
+
           // Load models if any provider has API key
           const hasAnyApiKey = Object.values(providers).some((p) => p.apiKey)
           if (hasAnyApiKey) {
@@ -127,6 +152,14 @@ export const useSettingsStore = create<SettingsState>()(
       },
       getProviderApiKey: (provider: string) => {
         return get().providers[provider]?.apiKey || null
+      },
+      setTerminalFontFamily: async (fontFamily: string) => {
+        await window.api.settings.setSetting('terminal-font-family', fontFamily)
+        set({ terminalFontFamily: fontFamily })
+      },
+      setTerminalFontSize: async (fontSize: number) => {
+        await window.api.settings.setSetting('terminal-font-size', String(fontSize))
+        set({ terminalFontSize: fontSize })
       }
     }),
     {
@@ -135,7 +168,9 @@ export const useSettingsStore = create<SettingsState>()(
         selectedProvider: state.selectedProvider,
         selectedModel: state.selectedModel,
         theme: state.theme,
-        congestedModels: state.congestedModels
+        congestedModels: state.congestedModels,
+        terminalFontFamily: state.terminalFontFamily,
+        terminalFontSize: state.terminalFontSize
       })
     }
   )

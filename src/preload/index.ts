@@ -3,22 +3,54 @@ import { electronAPI } from '@electron-toolkit/preload'
 
 const api = {
   terminal: {
-    spawn: (opts) => ipcRenderer.invoke('terminal:spawn', opts),
-    write: (id, data) => ipcRenderer.send('terminal:write', { id, data }),
-    onData: (cb) => ipcRenderer.on('terminal:data', (_, data) => cb(data)),
-    resize: (id, cols, rows) => ipcRenderer.send('terminal:resize', { id, cols, rows }),
-    list: () => ipcRenderer.invoke('terminal:list')
+    spawn: (request) => ipcRenderer.invoke('terminal:spawn', request),
+    write: (sessionId, data) => ipcRenderer.send('terminal:write', { sessionId, data }),
+    attach: (sessionId) => ipcRenderer.invoke('terminal:attach', { sessionId }),
+    onData: (cb) => {
+      const listener = (_: unknown, event: { sessionId: string; data: string }) => cb(event)
+      ipcRenderer.on('terminal:data', listener)
+      return () => {
+        ipcRenderer.removeListener('terminal:data', listener)
+      }
+    },
+    onExit: (cb) => {
+      const listener = (
+        _: unknown,
+        event: { sessionId: string; exitCode: number | null; signal: string | number | null }
+      ) => cb(event)
+      ipcRenderer.on('terminal:exit', listener)
+      return () => {
+        ipcRenderer.removeListener('terminal:exit', listener)
+      }
+    },
+    onError: (cb) => {
+      const listener = (_: unknown, event: { sessionId: string; error: string }) => cb(event)
+      ipcRenderer.on('terminal:error', listener)
+      return () => {
+        ipcRenderer.removeListener('terminal:error', listener)
+      }
+    },
+    resize: (sessionId, cols, rows) =>
+      ipcRenderer.send('terminal:resize', { sessionId, cols, rows }),
+    list: (projectId) => ipcRenderer.invoke('terminal:list', { projectId }),
+    kill: (sessionId) => ipcRenderer.invoke('terminal:kill', { sessionId })
   },
   agent: {
     execute: (agentId, prompt, model, options?: { projectId?: string; messageId?: string }) =>
       ipcRenderer.invoke('agent:execute', { agentId, prompt, model, ...options }),
     onStream: (cb) => {
-      ipcRenderer.on('agent:stream', (_, data) => cb(data))
-      return () => ipcRenderer.removeListener('agent:stream', (_, data) => cb(data))
+      const listener = (_: unknown, data: any) => cb(data)
+      ipcRenderer.on('agent:stream', listener)
+      return () => {
+        ipcRenderer.removeListener('agent:stream', listener)
+      }
     },
     onStreamEnd: (cb) => {
-      ipcRenderer.on('agent:stream-end', (_, data) => cb(data))
-      return () => ipcRenderer.removeListener('agent:stream-end', (_, data) => cb(data))
+      const listener = (_: unknown, data: any) => cb(data)
+      ipcRenderer.on('agent:stream-end', listener)
+      return () => {
+        ipcRenderer.removeListener('agent:stream-end', listener)
+      }
     },
     onCompressing: (cb) => {
       const listener = (_: unknown, data: unknown) => cb(data)
@@ -40,7 +72,25 @@ const api = {
       ipcRenderer.on('agent:tool-call-complete', listener)
       return () => ipcRenderer.removeListener('agent:tool-call-complete', listener)
     },
-    stop: (messageId) => ipcRenderer.invoke('agent:stop', messageId)
+    stop: (messageId) => ipcRenderer.invoke('agent:stop', messageId),
+    onApprovalRequested: (cb) => {
+      const listener = (
+        _: unknown,
+        data: {
+          id: string
+          agentId: string
+          command: string
+          cwd: string
+          riskLevel: 'safe' | 'caution' | 'destructive'
+        }
+      ) => cb(data)
+      ipcRenderer.on('approval:requested', listener)
+      return () => {
+        ipcRenderer.removeListener('approval:requested', listener)
+      }
+    },
+    resolveApproval: (id: string, approved: boolean) =>
+      ipcRenderer.invoke('approval:resolve', { id, approved })
   },
   db: {
     query: (sql, params) => ipcRenderer.invoke('db:query', { sql, params })
@@ -48,7 +98,9 @@ const api = {
   settings: {
     getApiKey: (keyName?: string) => ipcRenderer.invoke('settings:get-api-key', keyName),
     setApiKey: (key: string, keyName?: string) =>
-      ipcRenderer.invoke('settings:set-api-key', key, keyName)
+      ipcRenderer.invoke('settings:set-api-key', key, keyName),
+    getSetting: (key: string) => ipcRenderer.invoke('settings:get-setting', key),
+    setSetting: (key: string, value: string) => ipcRenderer.invoke('settings:set-setting', key, value)
   },
   models: {
     list: () => ipcRenderer.invoke('models:list')

@@ -9,6 +9,7 @@ import { customModelService } from './services/custom-model-service'
 import { OUTPUT_TOKEN_RESERVE, tokenManager } from './services/token-manager'
 import { registerFilesystemTools } from './tools/filesystem-tools'
 import { registerGitTools } from './tools/git-tools'
+import { registerTerminalTools } from './tools/terminal-tools'
 import { toolRegistry } from './tools/tool-registry'
 import { providerGateway } from './providers/provider-gateway'
 import type { Message } from './providers/types'
@@ -24,13 +25,29 @@ import {
   logGeminiAPICall,
   logGeminiAPIResponse
 } from './logger'
+import { terminalManager } from './terminal/terminal-manager'
+import { randomUUID } from 'crypto'
+import { classifyCommand } from './terminal/terminal-safety'
 
 // Initialize tools
 registerFilesystemTools()
 registerGitTools()
+registerTerminalTools()
+
+// Clean up any active sessions from previous runs/crashes
+try {
+  db.prepare("UPDATE terminal_sessions SET status = 'ended', ended_at = ? WHERE status = 'active'").run(
+    new Date().toISOString()
+  )
+} catch (e) {
+  console.error('Failed to clean up active terminal sessions on startup:', e)
+}
 
 // Track active executions
 const activeExecutions = new Map<string, { cancelled: boolean }>()
+
+// Track pending agent tool execution approvals
+const pendingApprovals = new Map<string, (approved: boolean) => void>()
 
 async function loadAvailableModels(): Promise<any[]> {
   try {
@@ -330,10 +347,64 @@ export function registerIpcHandlers(): void {
   ipcMain.handle('settings:set-api-key', async (_, key, keyName = 'gemini-api-key') =>
     saveApiKey(key, keyName)
   )
+  ipcMain.handle('settings:get-setting', async (_, key) => {
+    try {
+      const row = db.prepare('SELECT value FROM app_settings WHERE key = ?').get(key) as
+        | { value: string }
+        | undefined
+      return row ? row.value : null
+    } catch (error) {
+      console.error(`Failed to get setting ${key}:`, error)
+      return null
+    }
+  })
+  ipcMain.handle('settings:set-setting', async (_, key, value) => {
+    try {
+      db.prepare('INSERT OR REPLACE INTO app_settings (key, value) VALUES (?, ?)').run(key, value)
+      return { success: true }
+    } catch (error) {
+      console.error(`Failed to set setting ${key}:`, error)
+      throw error
+    }
+  })
 
-  // ── Terminal (placeholder) ───────────────────────────────────
-  ipcMain.handle('terminal:spawn', async () => 'session-1')
-  ipcMain.handle('terminal:list', async () => [])
+  // ── Terminal ─────────────────────────────────────────────────
+  ipcMain.handle('terminal:spawn', async (event, request) => {
+    try {
+      return terminalManager.spawn(request, event.sender)
+    } catch (err: any) {
+      console.error('Failed to spawn PTY session:', err)
+      throw err
+    }
+  })
+
+  ipcMain.handle('terminal:list', async (_, { projectId } = {}) => {
+    return terminalManager.list(projectId)
+  })
+
+  ipcMain.handle('terminal:attach', async (event, { sessionId }) => {
+    return terminalManager.attach(sessionId, event.sender)
+  })
+
+  ipcMain.on('terminal:write', (_, { sessionId, data }) => {
+    try {
+      terminalManager.write(sessionId, data)
+    } catch (err) {
+      console.error(`Failed to write to session ${sessionId}:`, err)
+    }
+  })
+
+  ipcMain.on('terminal:resize', (_, { sessionId, cols, rows }) => {
+    terminalManager.resize(sessionId, cols, rows)
+  })
+
+  ipcMain.handle('terminal:kill', async (_, { sessionId }) => {
+    return terminalManager.kill(sessionId)
+  })
+
+  ipcMain.handle('terminal:read-output', async (_, { sessionId, lines }) => {
+    return terminalManager.readOutput(sessionId, lines)
+  })
 
   // ── Models ───────────────────────────────────────────────────
   ipcMain.handle('models:list', async () => {
@@ -468,10 +539,98 @@ export function registerIpcHandlers(): void {
               status: 'executing'
             })
 
+            let result: any
+            let isBlockedOrDenied = false
+            const isTerminalTool = tc.name.startsWith('terminal_')
+
+            // 1. Get agent configuration
+            const agentRow = db.prepare('SELECT safety_mode, permissions FROM agents WHERE id = ?').get(agentId) as
+              | { safety_mode: string; permissions: string }
+              | undefined
+
+            let safetyMode = 'approval'
+            let permissions = { terminal: false, write: false, delete: false }
+            if (agentRow) {
+              safetyMode = agentRow.safety_mode || 'approval'
+              if (agentRow.permissions) {
+                try {
+                  permissions = JSON.parse(agentRow.permissions)
+                } catch (e) {
+                  console.error('Failed to parse agent permissions:', e)
+                }
+              }
+            }
+
+            // 2. Perform permission check
+            if (isTerminalTool && !permissions.terminal) {
+              console.warn(`Denied tool call ${tc.name}: Agent does not have terminal permission`)
+              result = { error: 'Access Denied: Agent does not have permission to execute terminal commands.' }
+              isBlockedOrDenied = true
+            }
+
+            // 3. Perform safety / approval checks for terminal_exec
+            if (!isBlockedOrDenied && tc.name === 'terminal_exec') {
+              const command = String(tc.args.command || '')
+              const riskLevel = classifyCommand(command)
+
+              if (safetyMode === 'safe') {
+                console.warn(`Denied tool call ${tc.name}: Safety mode is safe`)
+                result = { error: 'Access Denied: Terminal command execution is blocked when Agent safety mode is Safe.' }
+                isBlockedOrDenied = true
+              } else {
+                const requiresApproval =
+                  safetyMode === 'approval' ||
+                  (safetyMode === 'autonomous' && riskLevel === 'destructive')
+
+                if (requiresApproval) {
+                  try {
+                    const approvalId = randomUUID()
+                    const approved = await new Promise<boolean>((resolvePromise, rejectPromise) => {
+                      const checkInterval = setInterval(() => {
+                        if (activeExecutions.get(messageId)?.cancelled) {
+                          clearInterval(checkInterval)
+                          pendingApprovals.delete(approvalId)
+                          rejectPromise(new Error('Agent execution cancelled by user'))
+                        }
+                      }, 200)
+
+                      pendingApprovals.set(approvalId, (val) => {
+                        clearInterval(checkInterval)
+                        resolvePromise(val)
+                      })
+
+                      event.sender.send('approval:requested', {
+                        id: approvalId,
+                        agentId,
+                        command,
+                        cwd: projectPath || '',
+                        riskLevel
+                      })
+                    })
+
+                    if (!approved) {
+                      console.log(`Command execution denied by user: ${command}`)
+                      result = { error: 'Execution Denied: User did not approve executing this command.' }
+                      isBlockedOrDenied = true
+                    }
+                  } catch (err) {
+                    if (err instanceof Error && err.message === 'Agent execution cancelled by user') {
+                      throw err
+                    }
+                    console.error('Approval flow error:', err)
+                    result = { error: `Internal error in approval flow: ${err instanceof Error ? err.message : String(err)}` }
+                    isBlockedOrDenied = true
+                  }
+                }
+              }
+            }
+
             const toolStartTime = Date.now()
-            const result = toolRegistry.execute(tc.name, tc.args, { projectRoot: projectPath })
+            if (!isBlockedOrDenied) {
+              result = toolRegistry.execute(tc.name, tc.args, { projectRoot: projectPath })
+            }
             const resultForContext = tokenManager.trimToolResult(result)
-            const toolDuration = Date.now() - toolStartTime
+            const toolDuration = isBlockedOrDenied ? 0 : Date.now() - toolStartTime
             logToolResult(agentId, steps + 1, tc.name, result, toolDuration)
 
             event.sender.send('agent:tool-call-complete', {
@@ -622,6 +781,16 @@ export function registerIpcHandlers(): void {
       return { success: true }
     }
     return { success: false, error: 'Execution not found' }
+  })
+
+  ipcMain.handle('approval:resolve', async (_, { id, approved }) => {
+    const resolver = pendingApprovals.get(id)
+    if (resolver) {
+      resolver(approved)
+      pendingApprovals.delete(id)
+      return { success: true }
+    }
+    return { success: false, error: 'Approval request not found or already resolved' }
   })
 
   // ── Tool Calls ───────────────────────────────────────────────
