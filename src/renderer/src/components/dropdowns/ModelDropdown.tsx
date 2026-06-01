@@ -74,6 +74,7 @@ export default function ModelDropdown({ onOpen }: Props): React.JSX.Element {
   // Map custom models into their respective provider groups in groupedModels
   const PROVIDER_NAMES: Record<string, string> = {
     openrouter: 'OpenRouter',
+    opencode: 'OpenCode',
     openai: 'OpenAI',
     gemini: 'Google Gemini'
   }
@@ -83,6 +84,13 @@ export default function ModelDropdown({ onOpen }: Props): React.JSX.Element {
     if (!groupedModels.has(providerName)) {
       groupedModels.set(providerName, [])
     }
+
+    // Skip if the model is already in this provider group (prevents duplicates)
+    const exists = groupedModels.get(providerName)!.some((am) => am.name === m.name)
+    if (exists) {
+      return
+    }
+
     const match = availableModels.find((am) => am.name === m.name)
     const contextWindow = match ? (match as any).contextWindow : undefined
 

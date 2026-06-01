@@ -15,6 +15,7 @@ export class ModelService {
           console.log(`Found ${models.length} models from ${provider.id}`)
           // Add provider field to each model
           models.forEach((m) => {
+            providerGateway.setModelProviderMapping(m.id, provider.id)
             allModels.push({
               ...m,
               provider: provider.id,

@@ -43,7 +43,8 @@ interface SettingsState {
 const DEFAULT_PROVIDERS: Record<string, ProviderConfig> = {
   gemini: { id: 'gemini', name: 'Google Gemini', apiKey: null },
   openai: { id: 'openai', name: 'OpenAI', apiKey: null },
-  openrouter: { id: 'openrouter', name: 'OpenRouter', apiKey: null }
+  openrouter: { id: 'openrouter', name: 'OpenRouter', apiKey: null },
+  opencode: { id: 'opencode', name: 'OpenCode', apiKey: null }
 }
 
 export const useSettingsStore = create<SettingsState>()(

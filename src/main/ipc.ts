@@ -192,11 +192,18 @@ function getSummarizerCandidates(modelId: string): Array<{ providerId: string; m
       { providerId: 'openrouter', model: 'meta-llama/llama-3.1-8b-instruct' }
     ]
   }
+  if (providerId === 'opencode') {
+    return [
+      { providerId: 'opencode', model: 'opencode/gpt-4o' },
+      { providerId: 'opencode', model: 'opencode/deepseek-r1' }
+    ]
+  }
 
   return [
     { providerId: 'gemini', model: 'gemini-2.5-flash' },
     { providerId: 'openai', model: 'gpt-4o-mini' },
-    { providerId: 'openrouter', model: 'google/gemini-2.5-flash' }
+    { providerId: 'openrouter', model: 'google/gemini-2.5-flash' },
+    { providerId: 'opencode', model: 'opencode/gpt-4o' }
   ]
 }
 
@@ -705,6 +712,7 @@ export function registerIpcHandlers(): void {
     async (_, { modelId, displayName, provider = 'provider-not-set' }) => {
       try {
         const model = customModelService.addCustomModel(modelId, displayName, provider)
+        providerGateway.setModelProviderMapping(modelId, provider)
         return { success: true, model }
       } catch (error: unknown) {
         console.error('Add custom model error:', error)

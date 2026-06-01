@@ -1,0 +1,161 @@
+import { getApiKey } from '../safe-storage'
+import type {
+  ModelProvider,
+  ModelInfo,
+  GenerateRequest,
+  GenerateResult,
+  Message,
+  ToolCall
+} from './types'
+import { toolRegistry } from '../tools/tool-registry'
+import { customModelService } from '../services/custom-model-service'
+
+function messageToOpenCodeMessage(msg: Message): Record<string, unknown> {
+  if (msg.role === 'tool') {
+    return {
+      role: 'tool',
+      content: msg.content,
+      tool_call_id: msg.toolResults?.[0]?.callId || ''
+    }
+  }
+
+  if (msg.toolCalls) {
+    return {
+      role: 'assistant',
+      content: msg.content,
+      tool_calls: msg.toolCalls.map((tc) => ({
+        id: tc.id,
+        type: 'function',
+        function: {
+          name: tc.name,
+          arguments: JSON.stringify(tc.args)
+        }
+      }))
+    }
+  }
+
+  return {
+    role: msg.role === 'assistant' ? 'assistant' : 'user',
+    content: msg.content
+  }
+}
+
+export class OpenCodeProvider implements ModelProvider {
+  id = 'opencode'
+  name = 'OpenCode'
+
+  isConfigured(): boolean {
+    const key = getApiKey('opencode-api-key')
+    return !!key
+  }
+
+  async listModels(): Promise<ModelInfo[]> {
+    try {
+      // Load manual models from SQLite custom_models table
+      const customModels = customModelService
+        .listCustomModels()
+        .filter((m) => m.provider === 'opencode')
+      return customModels.map((m) => ({
+        id: m.model_id,
+        name: m.model_id,
+        displayName: m.display_name,
+        description: 'Manual OpenCode Model',
+        supportedMethods: ['generateContent'],
+        type: 'text' as const,
+        contextWindow: 128000
+      }))
+    } catch (error) {
+      console.error('Error loading custom OpenCode models:', error)
+      return []
+    }
+  }
+
+  async generate(req: GenerateRequest): Promise<GenerateResult> {
+    const apiKey = getApiKey('opencode-api-key')
+    if (!apiKey) throw new Error('OpenCode API key not configured')
+
+    const apiMessages: Record<string, unknown>[] = []
+
+    if (req.system) {
+      apiMessages.push({ role: 'system', content: req.system })
+    }
+
+    for (const msg of req.messages) {
+      if (msg.role === 'tool' && msg.toolResults && msg.toolResults.length > 0) {
+        for (const tr of msg.toolResults) {
+          apiMessages.push({
+            role: 'tool',
+            content: typeof tr.result === 'string' ? tr.result : JSON.stringify(tr.result),
+            tool_call_id: tr.callId
+          })
+        }
+      } else {
+        apiMessages.push(messageToOpenCodeMessage(msg))
+      }
+    }
+
+    const tools = req.tools && req.tools.length > 0 ? toolRegistry.toOpenAIFormat() : undefined
+
+    const response = await fetch('https://opencode.ai/zen/v1/chat/completions', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({
+        model: req.model,
+        messages: apiMessages,
+        tools
+      })
+    })
+
+    if (!response.ok) {
+      const error = await response.text()
+      throw new Error(`OpenCode API error: ${response.status} - ${error}`)
+    }
+
+    const data = (await response.json()) as {
+      choices: Array<{
+        message: {
+          content: string | null
+          tool_calls?: Array<{
+            id: string
+            type: string
+            function: { name: string; arguments: string }
+          }>
+        }
+      }>
+      usage?: { prompt_tokens: number; completion_tokens: number }
+    }
+
+    const choice = data.choices[0]
+    let text = ''
+    const toolCalls: ToolCall[] = []
+
+    if (choice.message.content) {
+      text = choice.message.content
+    }
+
+    if (choice.message.tool_calls) {
+      for (const tc of choice.message.tool_calls) {
+        if (tc.type === 'function') {
+          toolCalls.push({
+            id: tc.id,
+            name: tc.function.name,
+            args: JSON.parse(tc.function.arguments || '{}')
+          })
+        }
+      }
+    }
+
+    return {
+      text,
+      toolCalls: toolCalls.length > 0 ? toolCalls : undefined,
+      finishReason: 'stop',
+      usage: {
+        inputTokens: data.usage?.prompt_tokens || 0,
+        outputTokens: data.usage?.completion_tokens || 0
+      }
+    }
+  }
+}

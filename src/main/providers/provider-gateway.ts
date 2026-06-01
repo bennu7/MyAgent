@@ -2,6 +2,7 @@ import type { ModelProvider, ModelInfo } from './types'
 import { GeminiProvider } from './gemini-provider'
 import { OpenAIProvider } from './openai-provider'
 import { OpenRouterProvider } from './openrouter-provider'
+import { OpenCodeProvider } from './opencode-provider'
 import { customModelService } from '../services/custom-model-service'
 
 class ProviderGateway {
@@ -28,6 +29,13 @@ class ProviderGateway {
       console.log('✓ OpenRouterProvider registered')
     } catch (error) {
       console.error('Failed to register OpenRouterProvider:', error)
+    }
+
+    try {
+      this.registerProvider(new OpenCodeProvider())
+      console.log('✓ OpenCodeProvider registered')
+    } catch (error) {
+      console.error('Failed to register OpenCodeProvider:', error)
     }
   }
 
@@ -80,8 +88,23 @@ class ProviderGateway {
     return allModels
   }
 
+  setModelProviderMapping(modelId: string, providerId: string): void {
+    this.modelToProvider.set(modelId, providerId)
+  }
+
   getProviderForModel(modelId: string): ModelProvider | null {
-    const providerId = this.modelToProvider.get(modelId)
+    let providerId = this.modelToProvider.get(modelId)
+    if (!providerId) {
+      try {
+        const customModel = customModelService.getCustomModel(modelId)
+        if (customModel) {
+          providerId = customModel.provider
+          this.modelToProvider.set(modelId, providerId)
+        }
+      } catch (error) {
+        console.error('Error fetching custom model fallback:', error)
+      }
+    }
     if (!providerId) {
       console.warn(`No provider found for model: ${modelId}`)
       return null
@@ -90,7 +113,19 @@ class ProviderGateway {
   }
 
   getProviderIdForModel(modelId: string): string | null {
-    return this.modelToProvider.get(modelId) || null
+    let providerId = this.modelToProvider.get(modelId)
+    if (!providerId) {
+      try {
+        const customModel = customModelService.getCustomModel(modelId)
+        if (customModel) {
+          providerId = customModel.provider
+          this.modelToProvider.set(modelId, providerId)
+        }
+      } catch (error) {
+        console.error('Error fetching custom model ID fallback:', error)
+      }
+    }
+    return providerId || null
   }
 
   listProviders(): ModelProvider[] {

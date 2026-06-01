@@ -6,10 +6,11 @@ interface Props {
 }
 
 const PROVIDERS = [
-  { id: 'gemini', name: 'Google Gemini', icon: '🔵' },
-  { id: 'openai', name: 'OpenAI', icon: '⚫' },
+  { id: 'opencode', name: 'OpenCode', icon: '💻' },
   { id: 'openrouter', name: 'OpenRouter', icon: '🌐' },
-  { id: 'custom', name: 'Custom Models', icon: '🔧' }
+  { id: 'custom', name: 'Custom Models', icon: '🔧' },
+  { id: 'gemini', name: 'Google Gemini', icon: '🔵' },
+  { id: 'openai', name: 'OpenAI', icon: '⚫' }
 ]
 
 export default function SettingsModal({ onClose }: Props): React.JSX.Element {
@@ -183,6 +184,7 @@ export default function SettingsModal({ onClose }: Props): React.JSX.Element {
                   <option value="openrouter">OpenRouter</option>
                   <option value="openai">OpenAI</option>
                   <option value="gemini">Gemini</option>
+                  <option value="opencode">OpenCode</option>
                 </select>
               </div>
 
@@ -210,7 +212,7 @@ export default function SettingsModal({ onClose }: Props): React.JSX.Element {
                           {model.display_name}
                         </p>
                         <p className="text-xs text-zinc-500 truncate">{model.model_id}</p>
-                        <p className="text-xs text-zinc-600">{model.provider}</p>
+                        <p className="text-xs text-zinc-650 truncate">{model.provider}</p>
                       </div>
                       <button
                         onClick={() => handleRemoveCustomModel(model.model_id)}
@@ -268,6 +270,99 @@ export default function SettingsModal({ onClose }: Props): React.JSX.Element {
               >
                 Simpan
               </button>
+
+              {/* Special Input Manual List ID AI for OpenCode */}
+              {activeTab === 'opencode' && isConfigured && (
+                <>
+                  <div className="border-t border-zinc-800 my-4" />
+                  <h3 className="text-xs font-semibold text-zinc-350 mb-2">
+                    Kelola Model OpenCode Manual
+                  </h3>
+                  <div className="space-y-3 p-3 rounded-xl bg-zinc-950 border border-zinc-800">
+                    <div>
+                      <label className="block text-[10px] font-medium text-zinc-550 mb-1">
+                        Model ID
+                      </label>
+                      <input
+                        type="text"
+                        value={newModelId}
+                        onChange={(e) => setNewModelId(e.target.value)}
+                        placeholder="e.g., opencode/deepseek-r1-custom"
+                        className="w-full px-3 py-1.5 rounded-lg bg-zinc-900 border border-zinc-800 text-zinc-100 placeholder-zinc-600 focus:outline-none focus:border-emerald-500 transition-colors text-xs"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[10px] font-medium text-zinc-550 mb-1">
+                        Nama Tampilan
+                      </label>
+                      <input
+                        type="text"
+                        value={newModelName}
+                        onChange={(e) => setNewModelName(e.target.value)}
+                        placeholder="e.g., DeepSeek R1 Custom"
+                        className="w-full px-3 py-1.5 rounded-lg bg-zinc-900 border border-zinc-800 text-zinc-100 placeholder-zinc-600 focus:outline-none focus:border-emerald-500 transition-colors text-xs"
+                      />
+                    </div>
+                    <button
+                      onClick={async () => {
+                        if (!newModelId.trim() || !newModelName.trim()) {
+                          setError('Model ID dan nama tidak boleh kosong')
+                          return
+                        }
+                        setError('')
+                        try {
+                          await window.api.customModel.add(
+                            newModelId.trim(),
+                            newModelName.trim(),
+                            'opencode'
+                          )
+                          setNewModelId('')
+                          setNewModelName('')
+                          setSaved(true)
+                          setTimeout(() => setSaved(false), 2000)
+                          await loadCustomModels()
+                          window.dispatchEvent(new Event('custom-models-updated'))
+                        } catch (err) {
+                          setError(err instanceof Error ? err.message : 'Gagal menambah model')
+                        }
+                      }}
+                      className="w-full px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-medium transition-colors text-xs"
+                    >
+                      Tambah Model OpenCode
+                    </button>
+                  </div>
+
+                  {/* Custom OpenCode Models List */}
+                  {customModels.filter((m) => m.provider === 'opencode').length > 0 && (
+                    <div className="space-y-2 mt-4">
+                      <p className="text-[10px] font-medium text-zinc-500">
+                        Model Kustom Terdaftar:
+                      </p>
+                      {customModels
+                        .filter((m) => m.provider === 'opencode')
+                        .map((model) => (
+                          <div
+                            key={model.model_id}
+                            className="flex items-center justify-between p-2 rounded-lg bg-zinc-950 border border-zinc-800"
+                          >
+                            <div className="flex-1 min-w-0">
+                              <p className="text-xs font-medium text-zinc-200 truncate">
+                                {model.display_name}
+                              </p>
+                              <p className="text-[10px] text-zinc-500 truncate">{model.model_id}</p>
+                            </div>
+                            <button
+                              onClick={() => handleRemoveCustomModel(model.model_id)}
+                              className="ml-2 px-2 py-1 rounded text-[10px] bg-red-500/10 text-red-400 hover:bg-red-500/20 transition-colors"
+                            >
+                              Hapus
+                            </button>
+                          </div>
+                        ))}
+                    </div>
+                  )}
+                </>
+              )}
             </>
           )}
         </div>
