@@ -17,69 +17,26 @@ export default function ChatTopBar({
   const [showClearConfirm, setShowClearConfirm] = useState(false)
 
   return (
-    <div
-      style={{
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'space-between',
-        padding: '8px 16px',
-        borderBottom: '1px solid #27272a',
-        background: 'rgba(24,24,27,0.4)',
-        flexShrink: 0
-      }}
-    >
+    <div className="flex items-center justify-between px-4 py-2 border-b border-border bg-panel/40 shrink-0">
       {/* Left: session name + subtitle */}
       <div>
-        <p style={{ fontSize: 13, fontWeight: 500, color: '#f4f4f5', lineHeight: 1.3 }}>
-          {sessionName}
-        </p>
-        <p style={{ fontSize: 11, color: '#71717a', lineHeight: 1.3, marginTop: 1 }}>
+        <p className="text-[13px] font-medium text-foreground leading-tight">{sessionName}</p>
+        <p className="text-[11px] text-muted-foreground leading-tight mt-0.5">
           {modelName.split('/')[1] || modelName}
         </p>
       </div>
 
       {/* Right: Clear + Download + Maximize icon buttons */}
-      <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+      <div className="flex items-center gap-1">
         {/* Show/Hide Path */}
-        <div
-          style={{
-            position: 'relative',
-            display: 'flex',
-            alignItems: 'center',
-            gap: 6
-          }}
-          onMouseEnter={() => {
-            if (projectPath) {
-              setIsShowPath(projectPath)
-            }
-          }}
-          onMouseLeave={() => {
-            setIsShowPath(null)
-          }}
-        >
+        <div className="relative flex items-center gap-1.5">
           <button
             title={projectPath || 'No project selected'}
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              width: 28,
-              height: 28,
-              borderRadius: 6,
-              background: 'transparent',
-              border: '0.5px solid #2a2a2a',
-              color: '#71717a',
-              cursor: 'pointer',
-              padding: 0
+            className="flex items-center justify-center w-7 h-7 rounded-md bg-transparent border border-border/50 text-muted-foreground cursor-pointer p-0 hover:text-foreground hover:bg-muted transition-colors"
+            onMouseEnter={() => {
+              if (projectPath) setIsShowPath(projectPath)
             }}
-            onMouseEnter={(e) => {
-              e.currentTarget.style.color = '#a1a1aa'
-              e.currentTarget.style.background = '#222'
-            }}
-            onMouseLeave={(e) => {
-              e.currentTarget.style.color = '#71717a'
-              e.currentTarget.style.background = 'transparent'
-            }}
+            onMouseLeave={() => setIsShowPath(null)}
           >
             <svg
               width="14"
@@ -99,57 +56,18 @@ export default function ChatTopBar({
 
           {/* Path Tooltip - Show on hover */}
           {isShowPath && (
-            <div
-              style={{
-                position: 'absolute',
-                top: '100%',
-                right: 0,
-                marginTop: 8,
-                padding: '8px 12px',
-                backgroundColor: '#1a1a1a',
-                border: '1px solid #333',
-                borderRadius: 6,
-                color: '#e4e4e7',
-                fontSize: '12px',
-                fontFamily: 'monospace',
-                whiteSpace: 'nowrap',
-                zIndex: 50,
-                boxShadow: '0 4px 12px rgba(0, 0, 0, 0.5)',
-                maxWidth: '400px',
-                overflow: 'hidden',
-                textOverflow: 'ellipsis'
-              }}
-            >
+            <div className="absolute top-full right-0 mt-2 px-3 py-2 bg-panel border border-border rounded-md text-foreground text-xs font-mono whitespace-nowrap z-50 shadow-lg max-w-[400px] overflow-hidden text-ellipsis">
               {isShowPath}
             </div>
           )}
         </div>
 
         {/* Clear history */}
-        <div style={{ position: 'relative' }}>
+        <div className="relative">
           <button
             title="Clear chat history"
             onClick={() => setShowClearConfirm(true)}
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              width: 28,
-              height: 28,
-              borderRadius: 6,
-              background: 'transparent',
-              border: '0.5px solid #2a2a2a',
-              color: '#71717a',
-              cursor: 'pointer'
-            }}
-            onMouseEnter={(e) => {
-              e.currentTarget.style.color = '#a1a1aa'
-              e.currentTarget.style.background = '#222'
-            }}
-            onMouseLeave={(e) => {
-              e.currentTarget.style.color = '#71717a'
-              e.currentTarget.style.background = 'transparent'
-            }}
+            className="flex items-center justify-center w-7 h-7 rounded-md bg-transparent border border-border/50 text-muted-foreground cursor-pointer hover:text-foreground hover:bg-muted transition-colors"
           >
             <svg
               width="13"
@@ -170,80 +88,21 @@ export default function ChatTopBar({
 
           {/* Clear confirmation dialog */}
           {showClearConfirm && (
-            <div
-              style={{
-                position: 'absolute',
-                top: '100%',
-                right: 0,
-                marginTop: 8,
-                backgroundColor: '#1a1a1a',
-                border: '1px solid #333',
-                borderRadius: 8,
-                padding: '12px 16px',
-                zIndex: 50,
-                boxShadow: '0 4px 12px rgba(0, 0, 0, 0.5)',
-                minWidth: '220px'
-              }}
-            >
-              <p
-                style={{
-                  color: '#e4e4e7',
-                  fontSize: '13px',
-                  marginBottom: '12px',
-                  fontWeight: 500
-                }}
-              >
-                Clear chat history?
-              </p>
-              <div style={{ display: 'flex', gap: 8 }}>
+            <div className="absolute top-full right-0 mt-2 bg-panel border border-border rounded-lg p-3 z-50 shadow-lg min-w-[220px]">
+              <p className="text-[13px] text-foreground mb-3 font-medium">Clear chat history?</p>
+              <div className="flex gap-2">
                 <button
                   onClick={() => {
                     onClearHistory()
                     setShowClearConfirm(false)
                   }}
-                  style={{
-                    flex: 1,
-                    padding: '6px 12px',
-                    borderRadius: 4,
-                    border: 'none',
-                    backgroundColor: '#ef4444',
-                    color: 'white',
-                    fontSize: '12px',
-                    fontWeight: 500,
-                    cursor: 'pointer',
-                    transition: 'background-color 0.2s'
-                  }}
-                  onMouseEnter={(e) => {
-                    e.currentTarget.style.backgroundColor = '#dc2626'
-                  }}
-                  onMouseLeave={(e) => {
-                    e.currentTarget.style.backgroundColor = '#ef4444'
-                  }}
+                  className="flex-1 px-3 py-1.5 rounded text-xs font-medium bg-destructive text-white cursor-pointer hover:bg-destructive/80 transition-colors"
                 >
                   Delete
                 </button>
                 <button
                   onClick={() => setShowClearConfirm(false)}
-                  style={{
-                    flex: 1,
-                    padding: '6px 12px',
-                    borderRadius: 4,
-                    border: '1px solid #333',
-                    backgroundColor: 'transparent',
-                    color: '#a1a1aa',
-                    fontSize: '12px',
-                    fontWeight: 500,
-                    cursor: 'pointer',
-                    transition: 'all 0.2s'
-                  }}
-                  onMouseEnter={(e) => {
-                    e.currentTarget.style.backgroundColor = '#222'
-                    e.currentTarget.style.color = '#e4e4e7'
-                  }}
-                  onMouseLeave={(e) => {
-                    e.currentTarget.style.backgroundColor = 'transparent'
-                    e.currentTarget.style.color = '#a1a1aa'
-                  }}
+                  className="flex-1 px-3 py-1.5 rounded text-xs font-medium bg-transparent border border-border text-muted-foreground cursor-pointer hover:bg-muted hover:text-foreground transition-colors"
                 >
                   Cancel
                 </button>
@@ -253,29 +112,10 @@ export default function ChatTopBar({
         </div>
 
         {/* Download */}
-        <div style={{ position: 'relative' }}>
+        <div className="relative">
           <button
             title="Download"
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              width: 28,
-              height: 28,
-              borderRadius: 6,
-              background: 'transparent',
-              border: '0.5px solid #2a2a2a',
-              color: '#71717a',
-              cursor: 'not-allowed'
-            }}
-            onMouseEnter={(e) => {
-              e.currentTarget.style.color = '#a1a1aa'
-              e.currentTarget.style.background = '#222'
-            }}
-            onMouseLeave={(e) => {
-              e.currentTarget.style.color = '#71717a'
-              e.currentTarget.style.background = 'transparent'
-            }}
+            className="flex items-center justify-center w-7 h-7 rounded-md bg-transparent border border-border/50 text-muted-foreground cursor-not-allowed hover:text-foreground hover:bg-muted transition-colors"
             disabled
           >
             <svg
@@ -295,55 +135,16 @@ export default function ChatTopBar({
           </button>
 
           {/* Coming soon tooltip - Download */}
-          <div
-            style={{
-              position: 'absolute',
-              top: '100%',
-              right: 0,
-              marginTop: 8,
-              padding: '6px 10px',
-              backgroundColor: '#1a1a1a',
-              border: '1px solid #333',
-              borderRadius: 4,
-              color: '#a1a1aa',
-              fontSize: '11px',
-              fontWeight: 500,
-              whiteSpace: 'nowrap',
-              zIndex: 50,
-              boxShadow: '0 4px 12px rgba(0, 0, 0, 0.5)',
-              opacity: 0,
-              pointerEvents: 'none',
-              transition: 'opacity 0.2s'
-            }}
-          >
+          <div className="absolute top-full right-0 mt-2 px-2.5 py-1.5 bg-panel border border-border rounded text-muted-foreground text-[11px] font-medium whitespace-nowrap z-50 shadow-lg opacity-0 pointer-events-none transition-opacity">
             Coming soon
           </div>
         </div>
 
         {/* Maximize */}
-        <div style={{ position: 'relative' }}>
+        <div className="relative">
           <button
             title="Maximize"
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              width: 28,
-              height: 28,
-              borderRadius: 6,
-              background: 'transparent',
-              border: '0.5px solid #2a2a2a',
-              color: '#71717a',
-              cursor: 'not-allowed'
-            }}
-            onMouseEnter={(e) => {
-              e.currentTarget.style.color = '#a1a1aa'
-              e.currentTarget.style.background = '#222'
-            }}
-            onMouseLeave={(e) => {
-              e.currentTarget.style.color = '#71717a'
-              e.currentTarget.style.background = 'transparent'
-            }}
+            className="flex items-center justify-center w-7 h-7 rounded-md bg-transparent border border-border/50 text-muted-foreground cursor-not-allowed hover:text-foreground hover:bg-muted transition-colors"
             disabled
           >
             <svg
@@ -364,27 +165,7 @@ export default function ChatTopBar({
           </button>
 
           {/* Coming soon tooltip - Maximize */}
-          <div
-            style={{
-              position: 'absolute',
-              top: '100%',
-              right: 0,
-              marginTop: 8,
-              padding: '6px 10px',
-              backgroundColor: '#1a1a1a',
-              border: '1px solid #333',
-              borderRadius: 4,
-              color: '#a1a1aa',
-              fontSize: '11px',
-              fontWeight: 500,
-              whiteSpace: 'nowrap',
-              zIndex: 50,
-              boxShadow: '0 4px 12px rgba(0, 0, 0, 0.5)',
-              opacity: 0,
-              pointerEvents: 'none',
-              transition: 'opacity 0.2s'
-            }}
-          >
+          <div className="absolute top-full right-0 mt-2 px-2.5 py-1.5 bg-panel border border-border rounded text-muted-foreground text-[11px] font-medium whitespace-nowrap z-50 shadow-lg opacity-0 pointer-events-none transition-opacity">
             Coming soon
           </div>
         </div>

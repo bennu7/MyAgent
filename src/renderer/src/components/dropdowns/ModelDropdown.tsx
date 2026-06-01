@@ -134,7 +134,7 @@ export default function ModelDropdown({ onOpen }: Props): React.JSX.Element {
       {/* Trigger */}
       <button
         onClick={handleOpen}
-        className="flex items-center gap-1.5 px-2 py-0.5 rounded-md border border-zinc-800 bg-transparent text-zinc-400 text-[11px] whitespace-nowrap cursor-pointer hover:border-zinc-700 hover:text-zinc-300 transition-colors"
+        className="flex items-center gap-1.5 px-2 py-0.5 rounded-md border border-border bg-transparent text-muted-foreground text-[11px] whitespace-nowrap cursor-pointer hover:border-foreground/20 hover:text-foreground transition-colors"
       >
         {congestedModels[selectedModel] && (
           <span
@@ -142,7 +142,7 @@ export default function ModelDropdown({ onOpen }: Props): React.JSX.Element {
             title={`Congested: ${congestedModels[selectedModel]?.message}`}
           />
         )}
-        <span className="font-medium text-zinc-200">
+        <span className="font-medium text-foreground">
           {currentModel.displayName.replace('models/', '')}
         </span>
         <svg
@@ -161,12 +161,12 @@ export default function ModelDropdown({ onOpen }: Props): React.JSX.Element {
 
       {/* Dropdown panel */}
       {open && (
-        <div className="absolute bottom-[calc(100%+4px)] left-0 bg-zinc-900 border border-zinc-800 rounded-lg p-1 min-w-[200px] max-h-[300px] overflow-y-auto z-100">
+        <div className="absolute bottom-[calc(100%+4px)] left-0 bg-panel border border-border rounded-lg p-1 min-w-[200px] max-h-[300px] overflow-y-auto z-100">
           {/* Provider models groups */}
           {Array.from(groupedModels.entries()).map(([providerName, models], idx) => (
             <div key={providerName}>
-              {idx > 0 && <div className="h-px bg-zinc-800 my-1" />}
-              <p className="text-[10px] text-zinc-700 tracking-widest uppercase px-2 py-1">
+              {idx > 0 && <div className="h-px bg-border my-1" />}
+              <p className="text-[10px] text-muted-foreground tracking-widest uppercase px-2 py-1">
                 {providerName}
               </p>
               {models.map((model) => {
@@ -187,18 +187,18 @@ export default function ModelDropdown({ onOpen }: Props): React.JSX.Element {
                     key={model.name}
                     onClick={() => handleSelect(model.name)}
                     className={`flex items-center gap-2 w-full px-2 py-1.5 rounded-md text-left cursor-pointer transition-colors ${
-                      isSelected ? 'bg-zinc-800/60' : 'bg-transparent hover:bg-zinc-800/60'
+                      isSelected ? 'bg-muted/60' : 'bg-transparent hover:bg-muted/60'
                     }`}
                     title={titleStr}
                   >
                     {isCongested && (
-                      <span className="w-1.5 h-1.5 rounded-full bg-red-500 animate-pulse flex-shrink-0" />
+                      <span className="w-1.5 h-1.5 rounded-full bg-red-500 animate-pulse shrink-0" />
                     )}
-                    <span className="flex-1 text-xs text-zinc-300">
+                    <span className="flex-1 text-xs text-foreground">
                       {model.displayName.replace('models/', '')}
                     </span>
                     {contextWindowStr && (
-                      <span className="text-[9px] text-zinc-500">{contextWindowStr}</span>
+                      <span className="text-[9px] text-muted-foreground">{contextWindowStr}</span>
                     )}
                     {isSelected && (
                       <svg

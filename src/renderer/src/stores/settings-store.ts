@@ -18,8 +18,10 @@ interface ProviderConfig {
   apiKey: string | null
 }
 
+import type { Theme } from '../lib/theme/theme-types'
+
 interface SettingsState {
-  theme: 'dark' | 'light'
+  theme: Theme
   isLoaded: boolean
   selectedProvider: string
   selectedModel: string
@@ -31,7 +33,7 @@ interface SettingsState {
   clearModelCongestion: (modelId: string) => void
   loadSettings: () => Promise<void>
   loadModels: () => Promise<void>
-  setTheme: (theme: 'dark' | 'light') => void
+  setTheme: (theme: Theme) => void
   setSelectedProvider: (provider: string) => void
   setSelectedModel: (model: string) => void
   setAvailableModels: (models: GeminiModel[]) => void
@@ -50,7 +52,7 @@ const DEFAULT_PROVIDERS: Record<string, ProviderConfig> = {
 export const useSettingsStore = create<SettingsState>()(
   persist(
     (set, get) => ({
-      theme: 'dark',
+      theme: 'dark' as Theme,
       isLoaded: false,
       selectedProvider: 'gemini',
       selectedModel: 'gemini-2.5-flash',
@@ -106,7 +108,7 @@ export const useSettingsStore = create<SettingsState>()(
           set({ modelsError: err instanceof Error ? err.message : 'Failed to load models' })
         }
       },
-      setTheme: (theme) => set({ theme }),
+      setTheme: (theme: Theme) => set({ theme }),
       setSelectedProvider: (provider) => set({ selectedProvider: provider }),
       setSelectedModel: (model) => set({ selectedModel: model }),
       setAvailableModels: (models) => set({ availableModels: models }),

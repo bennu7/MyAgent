@@ -2,6 +2,7 @@ import { useEffect } from 'react'
 import { useProjectStore, Project } from '../stores/project-store'
 import { useAgentStore, Agent } from '../stores/agent-store'
 import { useSettingsStore } from '../stores/settings-store'
+import type { Theme } from '../lib/theme/theme-types'
 
 export function useProjects(): {
   projects: Project[]
@@ -38,8 +39,8 @@ export function useAgents(): {
 }
 
 export function useSettings(): {
-  theme: 'dark' | 'light'
-  setTheme: (theme: 'dark' | 'light') => void
+  theme: Theme
+  setTheme: (theme: Theme) => void
   selectedProvider: string
   setSelectedProvider: (provider: string) => void
   selectedModel: string

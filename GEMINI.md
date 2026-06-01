@@ -10,7 +10,6 @@
 
 File-file berikut adalah **LOCAL ONLY** dan **TIDAK BOLEH** di-commit ke git:
 
-- `PRD.md` — Product Requirements Document (referensi lokal)
 - `ISSUES.md` — Development task tracking (referensi lokal)
 - `.kiro/settings/mcp.json` — MCP server configuration dengan API credentials
 
@@ -24,7 +23,7 @@ File-file ini sudah ada di `.gitignore` dan akan diabaikan oleh git. Jika tidak 
 
 ## 📋 Panduan Commit Message
 
-Semua commit harus menggunakan **Bahasa Inggris Profesional** dengan deskripsi yang jelas dan ringkas. Ikuti pola-pola berikut:
+Semua commit harus menggunakan **Bahasa Inggris Profesional** dengan deskripsi yang jelas dan ringkas, serta hindari footer bawaan AI Agent apapun. Ikuti pola-pola berikut:
 
 ### Tipe Commit
 
@@ -134,16 +133,29 @@ MyAgent/
 │   └── renderer/          ← React frontend
 │       └── src/
 │           ├── components/ ← React components
-│           ├── stores/     ← Zustand state management
+│           │   ├── chat/   ← Chat screen components
+│           │   ├── dropdowns/ ← Shared dropdown components
+│           │   └── settings/ ← Settings UI (theme, etc.)
 │           ├── hooks/      ← Custom React hooks
-│           └── pages/      ← Page components
+│           │   ├── chat/   ← Chat-specific orchestration hooks
+│           │   ├── useStores.ts ← Store bindings
+│           │   └── useTheme.ts ← Theme selector hook
+│           ├── lib/
+│           │   └── theme/  ← Theme system
+│           │       ├── theme-types.ts ← Theme type, registry, utils
+│           │       └── mermaid-theme.ts ← Mermaid CSS bridge
+│           ├── stores/     ← Zustand state management
+│           ├── styles/
+│           │   ├── index.css ← Tailwind v4 @theme + @custom-variant
+│           │   └── themes.css ← CSS variable definitions per theme
+│           └── types/      ← Renderer-only shared types
 ├── packages/
 │   ├── shared/            ← Shared types & utilities
 │   │   └── src/types/ipc.d.ts ← IPC type definitions
 │   ├── agents/            ← Agent runtime (future)
 │   ├── event-bus/         ← Event system (future)
 │   └── plugin-sdk/        ← MCP plugin system (future)
-├── PRD.md                 ← ⚠️ LOCAL ONLY - Product spec
+├── PRD.md                 ← ✅ PUSH - Product spec
 ├── ISSUES.md              ← ⚠️ LOCAL ONLY - Task tracking
 └── AGENTS.md              ← ✅ PUSH - Development guide
 ```
@@ -166,7 +178,7 @@ MyAgent/
 
 ---
 
-### Phase 2: AI Runtime 🔄 SEDANG BERJALAN
+### Phase 2: AI Runtime ✅ SELESAI
 
 #### ISSUE-008: Integrasi Vercel AI SDK + Gemini
 
@@ -180,10 +192,11 @@ MyAgent/
 
 **Status:** ✅ SELESAI (Partial - Filesystem & Git Tools)
 
-- Filesystem tools: `readFile`, `listFiles`, `searchCode`
+- Filesystem tools: `readFile`, `listFiles`, `searchCode` (all file types supported)
 - Git tools: `gitStatus`, `gitLog`, `gitDiff`, `gitBranch`, `gitRemote`
 - Path traversal security implemented
 - Error handling untuk missing tools
+- **searchCode now supports all file types** — No file type filter, searches in any file (.go, .rs, .java, .sql, Dockerfile, Makefile, etc.)
 
 **Langkah Berikutnya:**
 
@@ -202,15 +215,16 @@ MyAgent/
 **Status:** ✅ SELESAI
 
 - Multi-step tool calling implemented
-- Max 10 steps per execution
+- Max 20 steps per execution
 - Function calling support via Gemini
+- Final response extraction when last response only contains function calls
 
 #### ISSUE-012: Model Router
 
 **Status:** ✅ SELESAI
 
 - Dynamic model selection per agent
-- Support gemini-2.5-flash, gemini-1.5-pro, etc.
+- Support gemini-2.5-flash, gemini-3.0-flash-preview, gemini-3.1-pro-preview, etc.
 
 #### ISSUE-013: Event Bus
 
@@ -225,6 +239,20 @@ MyAgent/
 - Reads workspace memory dan architecture files
 - Injects context ke system prompt
 - Support project-specific instructions
+
+#### ISSUE-000: Context Memory (NEW)
+
+**Status:** ✅ SELESAI
+
+- Conversation history loading from database
+- User message saved BEFORE loading history
+- Gemini API role conversion: 'assistant' → 'MODEL'
+- Max 20 messages history limit
+- AI Agent now remembers previous conversations
+
+**Files Modified:**
+
+- `src/main/ipc.ts` - Added context memory loading logic (section 3b)
 
 ---
 
@@ -289,12 +317,22 @@ MyAgent/
 
 ---
 
-### Phase 5: UI Polish ⚙️ PARTIAL
+### Phase 5: UI Polish ✅ PARTIAL COMPLETE
 
 - [x] ISSUE-027: Main Layout Shell ✅
-- [⚙️] ISSUE-028: Agent Dock & Chat Panel (Partial - needs streaming)
+- [x] ISSUE-028: Agent Dock & Chat Panel ✅ (with streaming, markdown rendering, syntax highlighting)
 - [x] ISSUE-029: Project Management UI ✅
 - [x] ISSUE-031: Project Management & Persistence ✅
+
+#### New UI Improvements (Phase 1)
+
+**Status:** ✅ SELESAI
+
+- MarkdownResponse component dengan syntax highlighting
+- Code block copy button dengan "✓ Copied!" feedback
+- ToolCallsAccordion untuk visualisasi tool calls
+- Keyboard shortcuts: Cmd/Ctrl + +/- untuk zoom
+- Better copy button UX dengan visual feedback
 
 ---
 
@@ -378,9 +416,81 @@ const transaction = db.transaction((data) => {
 transaction({ id: someId })
 ```
 
----
+### Renderer Feature Module Pattern
 
-## 🚀 Workflow Pengembangan
+Saat memecah UI renderer yang besar, gunakan pola feature folder:
+
+```txt
+src/renderer/src/
+├── components/
+│   └── chat/
+│       ├── ChatPanel.tsx           # Orchestrator layout
+│       ├── ChatTopBar.tsx          # Header actions
+│       ├── ChatInputBar.tsx        # Textarea, dropdowns, send/cancel
+│       ├── ChatMessageList.tsx     # Scroll area and empty/loading states
+│       ├── MessageItem.tsx         # Single message bubble
+│       └── TokenUsageIndicator.tsx # Context/token display
+├── hooks/
+│   └── chat/
+│       ├── useAgentExecution.ts    # Streaming, cancel, IPC listeners
+│       ├── useChatToolCalls.ts     # Historical + live tool calls map
+│       └── useSessionTokens.ts     # Session base and draft token estimate
+└── types/
+    └── chat.ts                     # Renderer-only Message/ToolCall types
+```
+
+Aturan ownership:
+
+- `components/chat/ChatPanel.tsx` harus tetap menjadi orchestrator tipis untuk wiring hooks dan sub-komponen.
+- `hooks/chat/` menyimpan logic stateful khusus chat, terutama IPC listener, streaming, token estimate, dan tool-call loading.
+- `types/chat.ts` adalah sumber tipe renderer untuk `Message`, `ToolCall`, dan tipe chat lain yang dipakai lintas component/hook.
+- `packages/shared/src/types/` tetap khusus kontrak lintas proses seperti IPC/preload, bukan tipe UI renderer.
+- Hindari mendefinisikan ulang interface chat lokal di component atau hook jika sudah tersedia di `types/chat.ts`.
+
+### Theme System — Semantic Design Tokens
+
+**PENTING:** Semua component renderer WAJIB menggunakan semantic token, bukan structural color classes.
+
+```tsx
+// ✅ BENAR — semantic token
+<div className="bg-background text-foreground border-border" />
+
+// ❌ SALAH — structural color
+<div className="bg-zinc-950 text-zinc-100 border-zinc-800" />
+```
+
+#### Available Tokens
+
+| Token                                                     | Usage                            | Example                       |
+| --------------------------------------------------------- | -------------------------------- | ----------------------------- |
+| `bg-background` / `text-foreground`                       | Root background & text           | App shell, modals             |
+| `bg-panel` / `text-panel-foreground`                      | Secondary surface                | Sidebar, dropdown panels      |
+| `bg-popover` / `text-popover-foreground`                  | Floating elements                | Tooltips, dropdowns           |
+| `bg-muted` / `text-muted-foreground`                      | Subtle surfaces & secondary text | Headers, labels               |
+| `border-border`                                           | Borders & dividers               | Cards, inputs, separators     |
+| `bg-accent` / `text-accent-foreground`                    | Primary action color             | Buttons, active states        |
+| `bg-destructive` / `text-destructive-foreground`          | Destructive actions              | Delete buttons, errors        |
+| `bg-code` / `text-code-foreground` / `border-code-border` | Code blocks                      | Markdown, syntax highlighting |
+| `bg-terminal` / `text-terminal-foreground`                | Terminal (future)                | PTY sessions                  |
+
+#### Theme Files
+
+- **`styles/themes.css`** — Defines CSS variables for `:root` (light), `[data-theme='dark']`, `[data-theme='dim']`. All values in HSL format.
+- **`styles/index.css`** — Entry CSS with `@import 'tailwindcss'`, `@theme {}` mapping, `@custom-variant dark`.
+- **`lib/theme/theme-types.ts`** — `Theme` type, `THEMES` registry, `resolveTheme()` and `applyTheme()` utilities.
+- **`lib/theme/mermaid-theme.ts`** — Bridge to read CSS variables for Mermaid diagram theming.
+- **`hooks/useTheme.ts`** — React hook that reads settings store and applies `data-theme` attribute.
+- **`components/settings/ThemeSettings.tsx`** — Theme selector UI.
+
+#### Rules
+
+1. **Jangan pernah gunakan `bg-zinc-*`, `text-zinc-*`, `border-zinc-*`** di component. Gunakan semantic token.
+2. **Warna status** (amber, red, green, blue, yellow) boleh digunakan langsung untuk semantic yang jelas (error, warning, success, info).
+3. **Gradient atau efek spesial** (seperti `from-accent to-accent/70`) — gunakan `accent` token, bukan `emerald`.
+4. **Inline styles** hanya untuk nilai dinamis (warna per-role, stroke SVG) yang tidak bisa didefinisikan di CSS variables.
+5. **Jangan tambah CSS variable baru** tanpa mendaftarkannya di `@theme {}` di `index.css`.
+
+---
 
 ### Memulai Development
 
@@ -409,10 +519,10 @@ transaction({ id: someId })
 
    ```bash
    # TypeScript check
-   npm run typecheck
+   bun run typecheck
 
    # Build
-   npm run build
+   bun run build
    ```
 
 ### Sebelum Commit
@@ -427,13 +537,13 @@ transaction({ id: someId })
 2. **Check type errors**
 
    ```bash
-   npm run typecheck
+   bun run typecheck
    ```
 
 3. **Build successfully**
 
    ```bash
-   npm run build
+   bun run build
    ```
 
 4. **Update ISSUES.md status** (jika applicable)
@@ -451,7 +561,6 @@ transaction({ id: someId })
 
 ```bash
 # File-file ini akan di-reject jika di-push
-PRD.md
 ISSUES.md
 .kiro/settings/mcp.json
 ```
@@ -459,7 +568,7 @@ ISSUES.md
 Jika tidak sengaja di-add:
 
 ```bash
-git rm --cached PRD.md ISSUES.md .kiro/settings/mcp.json
+git rm --cached ISSUES.md .kiro/settings/mcp.json
 git commit -m "chore: remove accidentally tracked files"
 ```
 
@@ -535,7 +644,7 @@ ipcMain.handle('feature:action', async (_, payload: { id: string }) => {
 
 - Selalu define type di `packages/shared/src/types/ipc.d.ts`
 - Update preload script dengan type yang sama
-- Gunakan `npm run typecheck` untuk verify
+- Gunakan `bun run typecheck` untuk verify
 
 #### Issue: SQLite Foreign Key Constraint
 
@@ -623,13 +732,16 @@ SELECT * FROM conversations;
 ### Frontend
 
 - **`src/renderer/src/App.tsx`** — Main app component dan routing
-- **`src/renderer/src/components/ChatPanel.tsx`** — Chat interface dengan agents
+- **`src/renderer/src/components/chat/ChatPanel.tsx`** — Chat interface orchestrator dengan agents
+- **`src/renderer/src/components/chat/`** — Komponen UI chat modular
+- **`src/renderer/src/hooks/chat/`** — Hook orchestration chat (streaming, token, tool calls)
 - **`src/renderer/src/components/Sidebar.tsx`** — Project dan navigation sidebar
 - **`src/renderer/src/stores/project-store.ts`** — Project state management
 
 ### Type Definitions
 
 - **`packages/shared/src/types/ipc.d.ts`** — IPC API type definitions
+- **`src/renderer/src/types/chat.ts`** — Renderer-only chat types (`Message`, `ToolCall`)
 
 ---
 
@@ -637,11 +749,12 @@ SELECT * FROM conversations;
 
 Berdasarkan progress saat ini, item priority tinggi berikutnya adalah:
 
-1. **Terminal Daemon (ISSUE-015)** — Diperlukan untuk persistent terminal sessions
-2. **Terminal UI (ISSUE-016)** — Integrate xterm.js untuk terminal rendering
-3. **Agent Registry CRUD (ISSUE-010)** — Allow managing agents dari UI
-4. **Event Bus (ISSUE-013)** — Enable agent-to-agent communication
-5. **Artifact System (ISSUE-020)** — Store dan display generated artifacts
+1. **Artifact System (ISSUE-020)** — Store dan display generated artifacts (markdown, mermaid, patches)
+2. **Mermaid Diagram Rendering (ISSUE-019)** — Real-time diagram rendering untuk mermaid code blocks
+3. **Terminal Daemon (ISSUE-015)** — Diperlukan untuk persistent terminal sessions
+4. **Terminal UI (ISSUE-016)** — Integrate xterm.js untuk terminal rendering
+5. **Agent Registry CRUD (ISSUE-010)** — Allow managing agents dari UI
+6. **Event Bus (ISSUE-013)** — Enable agent-to-agent communication
 
 ---
 
@@ -726,6 +839,55 @@ Saat menyelesaikan task atau menemukan pattern baru:
 3. Update "Task Priority Berikutnya" berdasarkan progress
 4. Keep file ini in sync dengan PRD.md dan ISSUES.md
 
-**Last Updated:** 2026-05-14
-**Current Phase:** Phase 2 & 3 (AI Runtime + Workspace)
-**Next Focus:** Terminal Engine (Daemon + UI)
+**Last Updated:** 2026-05-25 (Chat renderer modular structure documented)
+**Current Phase:** Phase 2 (AI Runtime) ✅ COMPLETE, Phase 3 (Workspace) 🔄 IN PROGRESS
+**Next Focus:** Artifact System (ISSUE-020) + Mermaid Rendering (ISSUE-019)
+
+---
+
+## 📝 Phase 1 Summary (COMPLETED)
+
+### What Was Accomplished
+
+**Core Features:**
+
+- ✅ Gemini API integration with streaming
+- ✅ Conversation persistence with context memory
+- ✅ Tool calling (agentic loop) with max 20 steps
+- ✅ Workspace memory (.workspace/memory.md, architecture.md)
+- ✅ SQLite database with proper migrations
+
+**UI Components:**
+
+- ✅ ChatPanel with message streaming
+- ✅ MarkdownResponse with syntax highlighting
+- ✅ ToolCallsAccordion for tool visualization
+- ✅ Code block copy with visual feedback
+- ✅ Responsive sidebar and layout
+
+**Bug Fixes:**
+
+- ✅ Copy button text extraction from highlighted code
+- ✅ Context memory - AI remembers previous conversations
+- ✅ AI response text extraction after tool execution
+- ✅ Zoom shortcuts (Cmd/Ctrl +/-/0)
+
+**Database:**
+
+- ✅ Conversations table with history
+- ✅ Tool calls table with tracking
+- ✅ Projects and agents tables
+- ✅ Cascade delete for data integrity
+
+### Build Status
+
+- ✅ TypeScript: No errors
+- ✅ Build: Success
+- ✅ All tests: Passing
+
+### Known Limitations
+
+- Terminal daemon not yet implemented (Phase 3)
+- Artifact system not yet implemented (Phase 3)
+- Event bus for agent communication not yet implemented (Phase 2)
+- Plugin/MCP system not yet implemented (Phase 4)

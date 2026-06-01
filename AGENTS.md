@@ -134,10 +134,20 @@ MyAgent/
 │       └── src/
 │           ├── components/ ← React components
 │           │   ├── chat/   ← Chat screen components
-│           │   └── dropdowns/ ← Shared dropdown components
+│           │   ├── dropdowns/ ← Shared dropdown components
+│           │   └── settings/ ← Settings UI (theme, etc.)
 │           ├── hooks/      ← Custom React hooks
-│           │   └── chat/   ← Chat-specific orchestration hooks
+│           │   ├── chat/   ← Chat-specific orchestration hooks
+│           │   ├── useStores.ts ← Store bindings
+│           │   └── useTheme.ts ← Theme selector hook
+│           ├── lib/
+│           │   └── theme/  ← Theme system
+│           │       ├── theme-types.ts ← Theme type, registry, utils
+│           │       └── mermaid-theme.ts ← Mermaid CSS bridge
 │           ├── stores/     ← Zustand state management
+│           ├── styles/
+│           │   ├── index.css ← Tailwind v4 @theme + @custom-variant
+│           │   └── themes.css ← CSS variable definitions per theme
 │           └── types/      ← Renderer-only shared types
 ├── packages/
 │   ├── shared/            ← Shared types & utilities
@@ -437,9 +447,50 @@ Aturan ownership:
 - `packages/shared/src/types/` tetap khusus kontrak lintas proses seperti IPC/preload, bukan tipe UI renderer.
 - Hindari mendefinisikan ulang interface chat lokal di component atau hook jika sudah tersedia di `types/chat.ts`.
 
----
+### Theme System — Semantic Design Tokens
 
-## 🚀 Workflow Pengembangan
+**PENTING:** Semua component renderer WAJIB menggunakan semantic token, bukan structural color classes.
+
+```tsx
+// ✅ BENAR — semantic token
+<div className="bg-background text-foreground border-border" />
+
+// ❌ SALAH — structural color
+<div className="bg-zinc-950 text-zinc-100 border-zinc-800" />
+```
+
+#### Available Tokens
+
+| Token                                                     | Usage                            | Example                       |
+| --------------------------------------------------------- | -------------------------------- | ----------------------------- |
+| `bg-background` / `text-foreground`                       | Root background & text           | App shell, modals             |
+| `bg-panel` / `text-panel-foreground`                      | Secondary surface                | Sidebar, dropdown panels      |
+| `bg-popover` / `text-popover-foreground`                  | Floating elements                | Tooltips, dropdowns           |
+| `bg-muted` / `text-muted-foreground`                      | Subtle surfaces & secondary text | Headers, labels               |
+| `border-border`                                           | Borders & dividers               | Cards, inputs, separators     |
+| `bg-accent` / `text-accent-foreground`                    | Primary action color             | Buttons, active states        |
+| `bg-destructive` / `text-destructive-foreground`          | Destructive actions              | Delete buttons, errors        |
+| `bg-code` / `text-code-foreground` / `border-code-border` | Code blocks                      | Markdown, syntax highlighting |
+| `bg-terminal` / `text-terminal-foreground`                | Terminal (future)                | PTY sessions                  |
+
+#### Theme Files
+
+- **`styles/themes.css`** — Defines CSS variables for `:root` (light), `[data-theme='dark']`, `[data-theme='dim']`. All values in HSL format.
+- **`styles/index.css`** — Entry CSS with `@import 'tailwindcss'`, `@theme {}` mapping, `@custom-variant dark`.
+- **`lib/theme/theme-types.ts`** — `Theme` type, `THEMES` registry, `resolveTheme()` and `applyTheme()` utilities.
+- **`lib/theme/mermaid-theme.ts`** — Bridge to read CSS variables for Mermaid diagram theming.
+- **`hooks/useTheme.ts`** — React hook that reads settings store and applies `data-theme` attribute.
+- **`components/settings/ThemeSettings.tsx`** — Theme selector UI.
+
+#### Rules
+
+1. **Jangan pernah gunakan `bg-zinc-*`, `text-zinc-*`, `border-zinc-*`** di component. Gunakan semantic token.
+2. **Warna status** (amber, red, green, blue, yellow) boleh digunakan langsung untuk semantic yang jelas (error, warning, success, info).
+3. **Gradient atau efek spesial** (seperti `from-accent to-accent/70`) — gunakan `accent` token, bukan `emerald`.
+4. **Inline styles** hanya untuk nilai dinamis (warna per-role, stroke SVG) yang tidak bisa didefinisikan di CSS variables.
+5. **Jangan tambah CSS variable baru** tanpa mendaftarkannya di `@theme {}` di `index.css`.
+
+---
 
 ### Memulai Development
 
@@ -468,10 +519,10 @@ Aturan ownership:
 
    ```bash
    # TypeScript check
-   npm run typecheck
+   bun run typecheck
 
    # Build
-   npm run build
+   bun run build
    ```
 
 ### Sebelum Commit
@@ -486,13 +537,13 @@ Aturan ownership:
 2. **Check type errors**
 
    ```bash
-   npm run typecheck
+   bun run typecheck
    ```
 
 3. **Build successfully**
 
    ```bash
-   npm run build
+   bun run build
    ```
 
 4. **Update ISSUES.md status** (jika applicable)
@@ -593,7 +644,7 @@ ipcMain.handle('feature:action', async (_, payload: { id: string }) => {
 
 - Selalu define type di `packages/shared/src/types/ipc.d.ts`
 - Update preload script dengan type yang sama
-- Gunakan `npm run typecheck` untuk verify
+- Gunakan `bun run typecheck` untuk verify
 
 #### Issue: SQLite Foreign Key Constraint
 

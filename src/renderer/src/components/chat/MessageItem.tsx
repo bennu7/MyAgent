@@ -54,12 +54,12 @@ const MessageItem = memo(function MessageItem({ msg, toolCalls }: Props): React.
           <div
             className={`px-4 py-3 rounded-2xl text-sm leading-relaxed break-words [word-break:break-word] ${
               msg.role === 'user'
-                ? 'bg-emerald-600/20 text-emerald-100 rounded-br-md border border-emerald-500/20'
-                : 'bg-zinc-800/80 text-zinc-300 rounded-bl-md border border-zinc-700/50'
+                ? 'bg-accent/20 text-accent-foreground/90 rounded-br-md border border-accent/20'
+                : 'bg-muted/80 text-muted-foreground rounded-bl-md border border-border/50'
             }`}
           >
             {msg.role === 'assistant' && msg.agentName && (
-              <p className="text-[10px] uppercase tracking-wider text-emerald-500/70 font-medium mb-2">
+              <p className="text-[10px] uppercase tracking-wider text-accent/70 font-medium mb-2">
                 {msg.agentName}
               </p>
             )}
@@ -70,7 +70,7 @@ const MessageItem = memo(function MessageItem({ msg, toolCalls }: Props): React.
             ) : (
               <p className="whitespace-pre-wrap">{msg.content}</p>
             )}
-            <div className="flex items-center justify-between gap-3 text-[10px] text-zinc-600 mt-2">
+            <div className="flex items-center justify-between gap-3 text-[10px] text-muted-foreground mt-2">
               <span>{formatDeviceTime(msg.timestamp)}</span>
               {msg.role === 'assistant' && formatResponseDuration(msg.responseDurationMs) && (
                 <span>AI {formatResponseDuration(msg.responseDurationMs)}</span>

@@ -30,14 +30,14 @@ export default function Sidebar({
   ]
 
   return (
-    <aside className="w-60 h-full bg-zinc-900/60 border-r border-zinc-800 flex flex-col">
+    <aside className="w-60 h-full bg-panel/60 border-r border-border flex flex-col">
       {/* Logo */}
-      <div className="p-4 border-b border-zinc-800">
+      <div className="p-4 border-b border-border">
         <div className="flex items-center gap-2">
-          <div className="w-7 h-7 rounded-lg bg-gradient-to-br from-emerald-500 to-emerald-700 flex items-center justify-center text-white font-bold text-xs shadow-md shadow-emerald-500/20">
+          <div className="w-7 h-7 rounded-lg bg-gradient-to-br from-accent to-accent/70 flex items-center justify-center text-white font-bold text-xs shadow-md shadow-accent/20">
             M
           </div>
-          <span className="font-semibold text-zinc-200 text-sm">MyAgent</span>
+          <span className="font-semibold text-foreground text-sm">MyAgent</span>
         </div>
       </div>
 
@@ -53,15 +53,15 @@ export default function Sidebar({
       )}
 
       {/* Project selector */}
-      <div className="p-3 border-b border-zinc-800">
+      <div className="p-3 border-b border-border">
         <div className="flex items-center justify-between mb-1.5">
-          <label className="text-[10px] uppercase tracking-wider text-zinc-600 font-medium">
+          <label className="text-[10px] uppercase tracking-wider text-muted-foreground font-medium">
             Project
           </label>
           <button
             onClick={() => setShowCreateModal(true)}
             title="Buat project baru"
-            className="w-4 h-4 rounded flex items-center justify-center text-zinc-600 hover:text-emerald-400 hover:bg-zinc-800 transition-colors text-xs font-bold"
+            className="w-4 h-4 rounded flex items-center justify-center text-muted-foreground hover:text-accent hover:bg-muted transition-colors text-xs font-bold"
           >
             +
           </button>
@@ -74,7 +74,7 @@ export default function Sidebar({
                 const p = projects.find((proj) => proj.id === e.target.value)
                 setActiveProject(p || null)
               }}
-              className="flex-1 px-2 py-1.5 rounded-lg bg-zinc-950 border border-zinc-800 text-sm text-zinc-300 focus:outline-none focus:border-emerald-500 cursor-pointer"
+              className="flex-1 px-2 py-1.5 rounded-lg bg-background border border-border text-sm text-foreground focus:outline-none focus:border-accent cursor-pointer"
             >
               {projects.length < 1 && <option value="">Pilih project...</option>}
               {projects.map((p) => (
@@ -90,7 +90,7 @@ export default function Sidebar({
                   setShowDeleteModal(true)
                 }}
                 title="Hapus project"
-                className="px-2 py-1.5 rounded-lg bg-zinc-950 border border-zinc-800 text-zinc-600 hover:text-red-400 hover:border-red-500/30 hover:bg-red-500/5 transition-colors text-xs font-bold"
+                className="px-2 py-1.5 rounded-lg bg-background border border-border text-muted-foreground hover:text-destructive hover:border-destructive/30 hover:bg-destructive/5 transition-colors text-xs font-bold"
               >
                 🗑️
               </button>
@@ -99,7 +99,7 @@ export default function Sidebar({
         ) : (
           <button
             onClick={() => setShowCreateModal(true)}
-            className="text-xs text-zinc-600 italic hover:text-emerald-400 transition-colors"
+            className="text-xs text-muted-foreground italic hover:text-accent transition-colors"
           >
             + Buat project pertama
           </button>
@@ -114,8 +114,8 @@ export default function Sidebar({
             onClick={() => onTabChange(item.id)}
             className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-sm transition-all ${
               activeTab === item.id
-                ? 'bg-emerald-500/10 text-emerald-400 font-medium'
-                : 'text-zinc-400 hover:bg-zinc-800/60 hover:text-zinc-200'
+                ? 'bg-accent/10 text-accent font-medium'
+                : 'text-muted-foreground hover:bg-muted/60 hover:text-foreground'
             }`}
           >
             <span className="text-base">{item.icon}</span>
@@ -125,30 +125,30 @@ export default function Sidebar({
       </nav>
 
       {/* Agents status */}
-      {/* <div className="p-3 border-t border-zinc-800">
-        <label className="text-[10px] uppercase tracking-wider text-zinc-600 font-medium mb-2 block">
+      {/* <div className="p-3 border-t border-border">
+        <label className="text-[10px] uppercase tracking-wider text-muted-foreground font-medium mb-2 block">
           Agents
         </label>
         <div className="space-y-1.5">
           {agents.length > 0 ? (
             agents.map((a) => (
-              <div key={a.id} className="flex items-center gap-2 text-xs text-zinc-500">
-                <span className="w-1.5 h-1.5 rounded-full bg-zinc-600" />
+              <div key={a.id} className="flex items-center gap-2 text-xs text-muted-foreground">
+                <span className="w-1.5 h-1.5 rounded-full bg-muted-foreground" />
                 <span className="truncate">{a.name}</span>
-                <span className="text-[10px] text-zinc-700 ml-auto">{a.role}</span>
+                <span className="text-[10px] text-muted-foreground ml-auto">{a.role}</span>
               </div>
             ))
           ) : (
-            <p className="text-[11px] text-zinc-700 italic">Idle</p>
+            <p className="text-[11px] text-muted-foreground italic">Idle</p>
           )}
         </div>
       </div> */}
 
       {/* Settings button */}
-      <div className="p-2 border-t border-zinc-800">
+      <div className="p-2 border-t border-border">
         <button
           onClick={onOpenSettings}
-          className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-sm text-zinc-400 hover:bg-zinc-800/60 hover:text-zinc-200 transition-all"
+          className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-sm text-muted-foreground hover:bg-muted/60 hover:text-foreground transition-all"
         >
           <span className="text-base">⚙️</span>
           Pengaturan

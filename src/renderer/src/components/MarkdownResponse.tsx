@@ -66,17 +66,19 @@ function MarkdownResponse({ content }: Props): React.JSX.Element {
         components={{
           // Headings
           h1: ({ children }) => (
-            <h1 className="text-2xl font-bold text-zinc-100 mt-4 mb-2">{children}</h1>
+            <h1 className="text-2xl font-bold text-foreground mt-4 mb-2">{children}</h1>
           ),
           h2: ({ children }) => (
-            <h2 className="text-xl font-bold text-zinc-100 mt-3 mb-2">{children}</h2>
+            <h2 className="text-xl font-bold text-foreground mt-3 mb-2">{children}</h2>
           ),
           h3: ({ children }) => (
-            <h3 className="text-lg font-bold text-zinc-100 mt-2 mb-1">{children}</h3>
+            <h3 className="text-lg font-bold text-foreground mt-2 mb-1">{children}</h3>
           ),
 
           // Paragraphs
-          p: ({ children }) => <p className="text-zinc-300 mb-3 leading-relaxed">{children}</p>,
+          p: ({ children }) => (
+            <p className="text-muted-foreground mb-3 leading-relaxed">{children}</p>
+          ),
 
           // Code blocks with copy button
           code: ({ inline, className, children }: any) => {
@@ -95,7 +97,7 @@ function MarkdownResponse({ content }: Props): React.JSX.Element {
 
             if (isInlineCode) {
               return (
-                <code className="bg-zinc-800 text-emerald-400 px-1.5 py-0.5 rounded text-sm font-mono">
+                <code className="bg-muted text-accent px-1.5 py-0.5 rounded text-sm font-mono">
                   {children}
                 </code>
               )
@@ -106,7 +108,7 @@ function MarkdownResponse({ content }: Props): React.JSX.Element {
 
             if (!isCodeOrConfig) {
               return (
-                <pre className="p-3 my-2 overflow-x-auto rounded-lg bg-zinc-900/50 border border-zinc-800/80 text-zinc-300 font-mono text-sm leading-relaxed">
+                <pre className="p-3 my-2 overflow-x-auto rounded-lg bg-code/50 border border-code-border/80 text-code-foreground font-mono text-sm leading-relaxed">
                   <code>{children}</code>
                 </pre>
               )
@@ -119,10 +121,10 @@ function MarkdownResponse({ content }: Props): React.JSX.Element {
             }
 
             return (
-              <div className="relative mb-4 rounded-lg overflow-hidden bg-zinc-900 border border-zinc-800">
+              <div className="relative mb-4 rounded-lg overflow-hidden bg-code border border-code-border">
                 {/* Language label */}
                 {language && (
-                  <div className="absolute top-2 right-2 text-xs text-zinc-500 font-mono bg-zinc-800 px-2 py-1 rounded">
+                  <div className="absolute top-2 right-2 text-xs text-muted-foreground font-mono bg-muted px-2 py-1 rounded">
                     {language}
                   </div>
                 )}
@@ -132,8 +134,8 @@ function MarkdownResponse({ content }: Props): React.JSX.Element {
                   onClick={handleCopy}
                   className={`absolute top-2 left-2 text-xs px-3 py-1.5 rounded transition-all ${
                     copied
-                      ? 'bg-emerald-600 text-white'
-                      : 'bg-zinc-700 hover:bg-zinc-600 text-zinc-100'
+                      ? 'bg-accent text-accent-foreground'
+                      : 'bg-muted hover:bg-secondary text-foreground'
                   }`}
                   title="Copy code"
                 >
@@ -142,7 +144,7 @@ function MarkdownResponse({ content }: Props): React.JSX.Element {
 
                 {/* Code content - prevent text selection of explanation */}
                 <pre className="p-4 pt-10 overflow-x-auto select-all">
-                  <code className={`language-${language} text-sm text-zinc-300 font-mono`}>
+                  <code className={`language-${language} text-sm text-code-foreground font-mono`}>
                     {children}
                   </code>
                 </pre>
@@ -152,16 +154,16 @@ function MarkdownResponse({ content }: Props): React.JSX.Element {
 
           // Lists
           ul: ({ children }) => (
-            <ul className="list-disc pl-6 text-zinc-300 mb-3 space-y-1">{children}</ul>
+            <ul className="list-disc pl-6 text-muted-foreground mb-3 space-y-1">{children}</ul>
           ),
           ol: ({ children }) => (
-            <ol className="list-decimal pl-6 text-zinc-300 mb-3 space-y-1">{children}</ol>
+            <ol className="list-decimal pl-6 text-muted-foreground mb-3 space-y-1">{children}</ol>
           ),
-          li: ({ children }) => <li className="text-zinc-300">{children}</li>,
+          li: ({ children }) => <li className="text-muted-foreground">{children}</li>,
 
           // Blockquotes
           blockquote: ({ children }) => (
-            <blockquote className="border-l-4 border-emerald-500 pl-4 py-2 my-3 text-zinc-400 italic bg-zinc-900/50 rounded">
+            <blockquote className="border-l-4 border-accent pl-4 py-2 my-3 text-muted-foreground italic bg-code/50 rounded">
               {children}
             </blockquote>
           ),
@@ -172,7 +174,7 @@ function MarkdownResponse({ content }: Props): React.JSX.Element {
               href={href}
               target="_blank"
               rel="noopener noreferrer"
-              className="text-emerald-400 hover:text-emerald-300 underline"
+              className="text-accent hover:text-accent/80 underline"
             >
               {children}
             </a>
@@ -181,29 +183,31 @@ function MarkdownResponse({ content }: Props): React.JSX.Element {
           // Tables
           table: ({ children }) => (
             <div className="overflow-x-auto mb-4">
-              <table className="border-collapse border border-zinc-700 text-sm text-zinc-300">
+              <table className="border-collapse border border-border text-sm text-muted-foreground">
                 {children}
               </table>
             </div>
           ),
           thead: ({ children }) => (
-            <thead className="bg-zinc-800 border-b border-zinc-700">{children}</thead>
+            <thead className="bg-muted border-b border-border">{children}</thead>
           ),
           tbody: ({ children }) => <tbody>{children}</tbody>,
-          tr: ({ children }) => <tr className="border-b border-zinc-700">{children}</tr>,
+          tr: ({ children }) => <tr className="border-b border-border">{children}</tr>,
           th: ({ children }) => (
-            <th className="border border-zinc-700 px-3 py-2 text-left font-semibold text-zinc-200">
+            <th className="border border-border px-3 py-2 text-left font-semibold text-foreground">
               {children}
             </th>
           ),
-          td: ({ children }) => <td className="border border-zinc-700 px-3 py-2">{children}</td>,
+          td: ({ children }) => <td className="border border-border px-3 py-2">{children}</td>,
 
           // Horizontal rule
-          hr: () => <hr className="my-4 border-zinc-700" />,
+          hr: () => <hr className="my-4 border-border" />,
 
           // Strong & emphasis
-          strong: ({ children }) => <strong className="font-bold text-zinc-100">{children}</strong>,
-          em: ({ children }) => <em className="italic text-zinc-300">{children}</em>
+          strong: ({ children }) => (
+            <strong className="font-bold text-foreground">{children}</strong>
+          ),
+          em: ({ children }) => <em className="italic text-muted-foreground">{children}</em>
         }}
       >
         {normalizedContent}

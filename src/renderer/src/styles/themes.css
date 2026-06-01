@@ -1,0 +1,157 @@
+/* ============================================================
+ * Theme tokens — light, dark, dim
+ * All values in HSL format for Tailwind v4 opacity modifier support
+ * ============================================================ */
+
+/* LIGHT THEME (default) */
+:root,
+[data-theme='light'] {
+  color-scheme: light;
+
+  --background: hsl(0 0% 100%);
+  --foreground: hsl(240 10% 4%);
+
+  --panel: hsl(240 5% 96%);
+  --panel-foreground: hsl(240 10% 4%);
+
+  --popover: hsl(0 0% 100%);
+  --popover-foreground: hsl(240 10% 4%);
+
+  --muted: hsl(240 5% 96%);
+  --muted-foreground: hsl(240 4% 46%);
+
+  --border: hsl(240 6% 90%);
+  --input: hsl(240 6% 90%);
+  --ring: hsl(221 83% 53%);
+
+  --accent: hsl(160 84% 39%);
+  --accent-foreground: hsl(0 0% 100%);
+
+  --primary: hsl(221 83% 53%);
+  --primary-foreground: hsl(0 0% 100%);
+
+  --secondary: hsl(240 5% 96%);
+  --secondary-foreground: hsl(240 6% 10%);
+
+  --destructive: hsl(0 84% 60%);
+  --destructive-foreground: hsl(0 0% 100%);
+
+  --success: hsl(142 71% 45%);
+  --success-foreground: hsl(0 0% 100%);
+
+  --warning: hsl(38 92% 50%);
+  --warning-foreground: hsl(240 10% 4%);
+
+  --code-background: hsl(240 6% 10%);
+  --code-foreground: hsl(0 0% 95%);
+  --code-border: hsl(240 4% 16%);
+
+  --terminal-background: hsl(240 10% 4%);
+  --terminal-foreground: hsl(0 0% 90%);
+
+  --artifact-background: hsl(240 5% 96%);
+  --artifact-foreground: hsl(240 10% 4%);
+  --artifact-border: hsl(240 6% 90%);
+
+  --radius: 0.75rem;
+}
+
+/* DARK THEME */
+[data-theme='dark'] {
+  color-scheme: dark;
+
+  --background: hsl(240 10% 4%);
+  --foreground: hsl(240 5% 96%);
+
+  --panel: hsl(240 6% 10%);
+  --panel-foreground: hsl(240 5% 96%);
+
+  --popover: hsl(240 6% 10%);
+  --popover-foreground: hsl(240 5% 96%);
+
+  --muted: hsl(240 4% 16%);
+  --muted-foreground: hsl(240 4% 64%);
+
+  --border: hsl(240 4% 16%);
+  --input: hsl(240 4% 16%);
+  --ring: hsl(217 91% 60%);
+
+  --accent: hsl(160 84% 39%);
+  --accent-foreground: hsl(0 0% 100%);
+
+  --primary: hsl(217 91% 60%);
+  --primary-foreground: hsl(240 10% 4%);
+
+  --secondary: hsl(240 4% 16%);
+  --secondary-foreground: hsl(240 5% 96%);
+
+  --destructive: hsl(0 72% 51%);
+  --destructive-foreground: hsl(0 0% 100%);
+
+  --success: hsl(142 71% 45%);
+  --success-foreground: hsl(0 0% 100%);
+
+  --warning: hsl(38 92% 50%);
+  --warning-foreground: hsl(240 10% 4%);
+
+  --code-background: hsl(240 6% 10%);
+  --code-foreground: hsl(0 0% 95%);
+  --code-border: hsl(240 4% 16%);
+
+  --terminal-background: hsl(240 10% 4%);
+  --terminal-foreground: hsl(0 0% 90%);
+
+  --artifact-background: hsl(240 6% 10%);
+  --artifact-foreground: hsl(240 5% 96%);
+  --artifact-border: hsl(240 4% 16%);
+}
+
+/* DIM THEME — reduced contrast variant */
+[data-theme='dim'] {
+  color-scheme: dark;
+
+  --background: hsl(220 18% 10%);
+  --foreground: hsl(210 20% 92%);
+
+  --panel: hsl(220 16% 14%);
+  --panel-foreground: hsl(210 20% 92%);
+
+  --popover: hsl(220 16% 14%);
+  --popover-foreground: hsl(210 20% 92%);
+
+  --muted: hsl(220 14% 20%);
+  --muted-foreground: hsl(215 14% 70%);
+
+  --border: hsl(220 14% 22%);
+  --input: hsl(220 14% 22%);
+  --ring: hsl(199 89% 58%);
+
+  --accent: hsl(160 84% 45%);
+  --accent-foreground: hsl(220 18% 10%);
+
+  --primary: hsl(199 89% 58%);
+  --primary-foreground: hsl(220 18% 10%);
+
+  --secondary: hsl(220 14% 20%);
+  --secondary-foreground: hsl(210 20% 92%);
+
+  --destructive: hsl(0 72% 51%);
+  --destructive-foreground: hsl(0 0% 100%);
+
+  --success: hsl(142 71% 45%);
+  --success-foreground: hsl(0 0% 100%);
+
+  --warning: hsl(38 92% 50%);
+  --warning-foreground: hsl(220 18% 10%);
+
+  --code-background: hsl(220 18% 8%);
+  --code-foreground: hsl(210 20% 92%);
+  --code-border: hsl(220 14% 22%);
+
+  --terminal-background: hsl(220 18% 8%);
+  --terminal-foreground: hsl(210 20% 92%);
+
+  --artifact-background: hsl(220 16% 14%);
+  --artifact-foreground: hsl(210 20% 92%);
+  --artifact-border: hsl(220 14% 22%);
+}

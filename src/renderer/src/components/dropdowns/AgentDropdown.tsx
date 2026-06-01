@@ -57,11 +57,11 @@ export default function AgentDropdown({ onOpen }: Props): React.JSX.Element {
       {/* Trigger */}
       <button
         onClick={handleOpen}
-        className="flex items-center gap-1.5 px-2 py-0.5 rounded-md border border-zinc-800 bg-transparent text-zinc-400 text-[11px] whitespace-nowrap cursor-pointer hover:border-zinc-700 hover:text-zinc-300 transition-colors"
+        className="flex items-center gap-1.5 px-2 py-0.5 rounded-md border border-border bg-transparent text-muted-foreground text-[11px] whitespace-nowrap cursor-pointer hover:border-foreground/20 hover:text-foreground transition-colors"
       >
         {/* Role dot — warna dinamis tetap inline */}
         <span className="w-1.5 h-1.5 rounded-full shrink-0" style={{ background: displayColor }} />
-        <span className="font-medium text-zinc-200">{displayName}</span>
+        <span className="font-medium text-foreground">{displayName}</span>
         {/* chevron-down */}
         <svg
           width="10"
@@ -79,9 +79,11 @@ export default function AgentDropdown({ onOpen }: Props): React.JSX.Element {
 
       {/* Dropdown panel */}
       {open && (
-        <div className="absolute bottom-[calc(100%+4px)] left-0 bg-zinc-900 border border-zinc-800 rounded-lg p-1 min-w-[200px] z-100">
+        <div className="absolute bottom-[calc(100%+4px)] left-0 bg-panel border border-border rounded-lg p-1 min-w-[200px] z-100">
           {/* Section label */}
-          <p className="text-[10px] text-zinc-700 tracking-widest uppercase px-2 py-1">Agents</p>
+          <p className="text-[10px] text-muted-foreground tracking-widest uppercase px-2 py-1">
+            Agents
+          </p>
 
           {/* Agent items */}
           {agents.map((agent) => {
@@ -91,12 +93,12 @@ export default function AgentDropdown({ onOpen }: Props): React.JSX.Element {
               <button
                 key={agent.id}
                 onClick={() => handleSelect(agent)}
-                className="flex items-center gap-2 w-full px-2 py-1.5 rounded-md bg-transparent text-left cursor-pointer hover:bg-zinc-800/60 transition-colors"
+                className="flex items-center gap-2 w-full px-2 py-1.5 rounded-md bg-transparent text-left cursor-pointer hover:bg-muted/60 transition-colors"
               >
                 {/* Role dot */}
                 <span className="w-1.5 h-1.5 rounded-full shrink-0" style={{ background: color }} />
                 <span className="flex-1">
-                  <span className="block text-xs text-zinc-300">{agent.name}</span>
+                  <span className="block text-xs text-foreground">{agent.name}</span>
                 </span>
                 {isSelected && (
                   <svg
@@ -117,12 +119,12 @@ export default function AgentDropdown({ onOpen }: Props): React.JSX.Element {
           })}
 
           {/* Divider */}
-          <div className="h-px bg-zinc-800 my-1" />
+          <div className="h-px bg-border my-1" />
 
           {/* Broadcast item */}
           <button
             onClick={handleBroadcast}
-            className="flex items-center gap-2 w-full px-2 py-1.5 rounded-md bg-transparent text-left cursor-pointer hover:bg-zinc-800/60 transition-colors"
+            className="flex items-center gap-2 w-full px-2 py-1.5 rounded-md bg-transparent text-left cursor-pointer hover:bg-muted/60 transition-colors"
           >
             {/* grid icon */}
             <svg
@@ -134,14 +136,14 @@ export default function AgentDropdown({ onOpen }: Props): React.JSX.Element {
               strokeWidth={2}
               strokeLinecap="round"
               strokeLinejoin="round"
-              className="text-zinc-500 shrink-0"
+              className="text-muted-foreground shrink-0"
             >
               <rect x="3" y="3" width="7" height="7" />
               <rect x="14" y="3" width="7" height="7" />
               <rect x="3" y="14" width="7" height="7" />
               <rect x="14" y="14" width="7" height="7" />
             </svg>
-            <span className="flex-1 text-xs text-zinc-400">Broadcast semua</span>
+            <span className="flex-1 text-xs text-muted-foreground">Broadcast semua</span>
             {!activeAgent && (
               <svg
                 width="11"

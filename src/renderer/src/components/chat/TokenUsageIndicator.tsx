@@ -91,23 +91,15 @@ export default function TokenUsageIndicator({
     <div
       onMouseEnter={() => setHovered(true)}
       onMouseLeave={() => setHovered(false)}
-      style={{
-        position: 'relative',
-        display: 'inline-flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        width: 18,
-        height: 18,
-        cursor: 'pointer'
-      }}
+      className="relative inline-flex items-center justify-center w-[18px] h-[18px] cursor-pointer"
     >
-      <svg width="16" height="16" viewBox="0 0 16 16" style={{ transform: 'rotate(-90deg)' }}>
+      <svg width="16" height="16" viewBox="0 0 16 16" className="-rotate-90">
         <circle
           cx="8"
           cy="8"
           r={radius}
           fill="none"
-          stroke="rgba(255, 255, 255, 0.08)"
+          stroke="rgb(from var(--muted-foreground) r g b / 0.15)"
           strokeWidth={strokeWidth}
         />
         <circle
@@ -125,86 +117,51 @@ export default function TokenUsageIndicator({
       </svg>
 
       {hovered && (
-        <div
-          style={{
-            position: 'absolute',
-            bottom: 'calc(100% + 8px)',
-            left: '50%',
-            transform: 'translateX(-50%)',
-            width: 230,
-            padding: 10,
-            borderRadius: 8,
-            border: '1.5px solid rgba(63, 63, 70, 0.4)',
-            backgroundColor: 'rgba(9, 9, 11, 0.95)',
-            backdropFilter: 'blur(12px)',
-            boxShadow: '0 10px 25px -5px rgba(0, 0, 0, 0.5), 0 8px 10px -6px rgba(0, 0, 0, 0.5)',
-            zIndex: 1000,
-            pointerEvents: 'none',
-            color: '#f4f4f5',
-            fontFamily: 'inherit',
-            display: 'flex',
-            flexDirection: 'column',
-            gap: 6
-          }}
-        >
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+        <div className="absolute bottom-[calc(100%+8px)] left-1/2 -translate-x-1/2 w-[230px] p-2.5 rounded-lg border border-border/40 bg-background/95 backdrop-blur-xl shadow-2xl z-[1000] pointer-events-none text-foreground flex flex-col gap-1.5">
+          <div className="flex justify-between items-center">
             <span
-              style={{
-                fontSize: 11,
-                fontWeight: 600,
-                color: '#e4e4e7',
-                whiteSpace: 'nowrap',
-                overflow: 'hidden',
-                textOverflow: 'ellipsis',
-                maxWidth: 150
-              }}
+              className="text-[11px] font-semibold text-foreground whitespace-nowrap overflow-hidden text-ellipsis max-w-[150px]"
               title={displayName}
             >
               {displayName}
             </span>
-            <span
-              style={{
-                fontSize: 11,
-                fontWeight: 700,
-                color: strokeColor
-              }}
-            >
+            <span className="text-[11px] font-bold" style={{ color: strokeColor }}>
               {percentage.toFixed(1)}%
             </span>
           </div>
 
-          <div style={{ height: 1, background: 'rgba(63, 63, 70, 0.4)' }} />
+          <div className="h-px bg-border/40" />
 
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 10 }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-              <span style={{ color: '#a1a1aa' }}>Session Base:</span>
-              <span style={{ fontWeight: 500 }}>
+          <div className="flex flex-col gap-1 text-[10px]">
+            <div className="flex justify-between">
+              <span className="text-muted-foreground">Session Base:</span>
+              <span className="font-medium">
                 {formatNum(sessionBase?.baseTokens || usage?.inputTokens || 0)} tkn
               </span>
             </div>
-            <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-              <span style={{ color: '#a1a1aa' }}>Draft Input:</span>
-              <span style={{ fontWeight: 500 }}>{formatNum(inputTokens)} tkn</span>
+            <div className="flex justify-between">
+              <span className="text-muted-foreground">Draft Input:</span>
+              <span className="font-medium">{formatNum(inputTokens)} tkn</span>
             </div>
             {usage && (
-              <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                <span style={{ color: '#a1a1aa' }}>Last Response:</span>
-                <span style={{ fontWeight: 500 }}>{formatNum(usage.outputTokens)} tkn</span>
+              <div className="flex justify-between">
+                <span className="text-muted-foreground">Last Response:</span>
+                <span className="font-medium">{formatNum(usage.outputTokens)} tkn</span>
               </div>
             )}
             {sessionBase && (
-              <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                <span style={{ color: '#a1a1aa' }}>Safe Budget:</span>
-                <span style={{ fontWeight: 500 }}>{formatNum(sessionBase.budget)} tkn</span>
+              <div className="flex justify-between">
+                <span className="text-muted-foreground">Safe Budget:</span>
+                <span className="font-medium">{formatNum(sessionBase.budget)} tkn</span>
               </div>
             )}
-            <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 2 }}>
-              <span style={{ color: '#e4e4e7', fontWeight: 500 }}>Estimated Context:</span>
-              <span style={{ fontWeight: 600 }}>{formatNum(totalTokens)} tkn</span>
+            <div className="flex justify-between mt-0.5">
+              <span className="text-foreground font-medium">Estimated Context:</span>
+              <span className="font-semibold">{formatNum(totalTokens)} tkn</span>
             </div>
-            <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-              <span style={{ color: '#a1a1aa' }}>Context Limit:</span>
-              <span style={{ color: '#d4d4d8' }}>{formatNum(contextWindow)} tkn</span>
+            <div className="flex justify-between">
+              <span className="text-muted-foreground">Context Limit:</span>
+              <span className="text-muted-foreground">{formatNum(contextWindow)} tkn</span>
             </div>
           </div>
         </div>

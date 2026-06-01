@@ -48,14 +48,7 @@ export default function ChatInputBar({
   }
 
   return (
-    <div
-      style={{
-        padding: '12px 16px',
-        borderTop: '1px solid #27272a',
-        background: 'rgba(24,24,27,0.4)',
-        flexShrink: 0
-      }}
-    >
+    <div className="px-4 py-3 border-t border-border bg-panel/40 shrink-0">
       {/* Textarea */}
       <textarea
         value={input}
@@ -64,38 +57,11 @@ export default function ChatInputBar({
         placeholder="Berikan perintah kepada agent..."
         disabled={isLoading}
         rows={3}
-        style={{
-          width: '100%',
-          background: '#111',
-          border: '0.5px solid #2a2a2a',
-          borderRadius: 8,
-          padding: '10px 12px',
-          color: '#f4f4f5',
-          fontSize: 13,
-          resize: 'none',
-          outline: 'none',
-          fontFamily: 'inherit',
-          lineHeight: 1.5,
-          boxSizing: 'border-box'
-        }}
-        onFocus={(e) => {
-          e.currentTarget.style.borderColor = '#3f3f46'
-        }}
-        onBlur={(e) => {
-          e.currentTarget.style.borderColor = '#2a2a2a'
-        }}
+        className="w-full bg-background border border-border/50 rounded-lg p-2.5 text-foreground text-[13px] resize-none outline-none font-inherit leading-relaxed box-border focus:border-muted-foreground transition-colors"
       />
 
       {/* Meta row: AgentDropdown + ModelDropdown + token counter */}
-      <div
-        style={{
-          display: 'flex',
-          alignItems: 'center',
-          gap: 6,
-          marginTop: 8,
-          position: 'relative'
-        }}
-      >
+      <div className="flex items-center gap-1.5 mt-2 relative">
         <AgentDropdown onOpen={() => setOpenDropdown('agent')} />
         <ModelDropdown onOpen={() => setOpenDropdown('model')} />
         <TokenUsageIndicator
@@ -105,13 +71,7 @@ export default function ChatInputBar({
           sessionBase={sessionTokenBase}
           inputTokens={inputTokenEstimate}
         />
-        <span
-          style={{
-            fontSize: 11,
-            color: '#52525b',
-            marginLeft: 'auto'
-          }}
-        >
+        <span className="text-[11px] text-muted-foreground ml-auto">
           {inputTokenEstimate > 0 ? `~${inputTokenEstimate} tokens` : ''}
         </span>
 
@@ -119,20 +79,13 @@ export default function ChatInputBar({
         <button
           onClick={isLoading ? onCancel : onSend}
           disabled={isLoading ? false : !input.trim()}
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            width: 28,
-            height: 28,
-            borderRadius: 6,
-            background: isLoading ? '#ef4444' : input.trim() ? '#10b981' : '#1a1a1a',
-            border: '0.5px solid #2a2a2a',
-            color: isLoading || (input.trim() && !isLoading) ? '#fff' : '#3f3f46',
-            cursor: isLoading || (input.trim() && !isLoading) ? 'pointer' : 'not-allowed',
-            transition: 'background 0.15s, color 0.15s',
-            flexShrink: 0
-          }}
+          className={`flex items-center justify-center w-7 h-7 rounded-md border border-border/50 shrink-0 transition-colors ${
+            isLoading
+              ? 'bg-destructive text-white cursor-pointer'
+              : input.trim()
+                ? 'bg-accent text-accent-foreground cursor-pointer'
+                : 'bg-muted text-muted-foreground cursor-not-allowed'
+          }`}
           title={isLoading ? 'Cancel execution' : 'Send message'}
         >
           {isLoading ? (

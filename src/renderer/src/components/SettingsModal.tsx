@@ -1,5 +1,7 @@
 import { useState, useEffect, useRef } from 'react'
 import { useSettings } from '../hooks/useStores'
+import { useTheme } from '../hooks/useTheme'
+import ThemeSettings from './settings/ThemeSettings'
 
 interface Props {
   onClose: () => void
@@ -15,7 +17,9 @@ const PROVIDERS = [
 
 export default function SettingsModal({ onClose }: Props): React.JSX.Element {
   const { providers, setProviderApiKey } = useSettings()
-  const [activeTab, setActiveTab] = useState('gemini')
+  const { theme, setTheme } = useTheme()
+  const [activeMenu, setActiveMenu] = useState<'appearance' | 'providers'>('appearance')
+  const [activeTab, setActiveTab] = useState('opencode')
   const [newKey, setNewKey] = useState('')
   const [saved, setSaved] = useState(false)
   const [error, setError] = useState('')
@@ -24,7 +28,7 @@ export default function SettingsModal({ onClose }: Props): React.JSX.Element {
   >([])
   const [newModelId, setNewModelId] = useState('')
   const [newModelName, setNewModelName] = useState('')
-  const [newModelProvider, setNewModelProvider] = useState('openrouter')
+  const [newModelProvider, setNewModelProvider] = useState('opencode')
   const overlayRef = useRef<HTMLDivElement>(null)
 
   // Load custom models on mount
@@ -109,262 +113,337 @@ export default function SettingsModal({ onClose }: Props): React.JSX.Element {
     <div
       ref={overlayRef}
       onClick={(e) => e.target === overlayRef.current && onClose()}
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-background/60 backdrop-blur-sm"
     >
-      <div className="w-full max-w-md mx-4 rounded-2xl bg-zinc-900 border border-zinc-800 shadow-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-200">
-        {/* Header */}
-        <div className="flex items-center justify-between px-6 py-4 border-b border-zinc-800">
-          <h2 className="text-lg font-semibold text-zinc-100">Pengaturan</h2>
+      <div className="w-full max-w-2xl h-[520px] mx-4 rounded-2xl bg-panel border border-border shadow-2xl overflow-hidden flex animate-in fade-in zoom-in-95 duration-200">
+        {/* Left Sidebar Menu */}
+        <div className="w-48 bg-muted/30 border-r border-border p-4 flex flex-col gap-1 shrink-0">
+          <div className="text-[10px] font-semibold text-muted-foreground tracking-wider uppercase px-2 mb-3">
+            Menu
+          </div>
           <button
-            onClick={onClose}
-            className="w-8 h-8 rounded-lg flex items-center justify-center text-zinc-500 hover:text-zinc-300 hover:bg-zinc-800 transition-colors"
+            onClick={() => {
+              setActiveMenu('appearance')
+              setError('')
+            }}
+            className={`flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-medium transition-all text-left cursor-pointer ${
+              activeMenu === 'appearance'
+                ? 'bg-accent/15 text-accent border border-accent/20'
+                : 'text-muted-foreground hover:text-foreground hover:bg-muted border border-transparent'
+            }`}
           >
-            ✕
+            Tampilan
+          </button>
+          <button
+            onClick={() => {
+              setActiveMenu('providers')
+              setError('')
+            }}
+            className={`flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-medium transition-all text-left cursor-pointer ${
+              activeMenu === 'providers'
+                ? 'bg-accent/15 text-accent border border-accent/20'
+                : 'text-muted-foreground hover:text-foreground hover:bg-muted border border-transparent'
+            }`}
+          >
+            API Key Provider
           </button>
         </div>
 
-        {/* Provider Tabs */}
-        <div className="flex border-b border-zinc-800 bg-zinc-950/50 overflow-x-auto">
-          {PROVIDERS.map((provider) => (
+        {/* Right Content Panel */}
+        <div className="flex-1 flex flex-col min-w-0">
+          {/* Header */}
+          <div className="flex items-center justify-between px-6 py-4 border-b border-border bg-background/25">
+            <h2 className="text-sm font-semibold text-foreground">
+              {activeMenu === 'appearance' ? 'Pengaturan Tampilan' : 'Pengaturan API Key Provider'}
+            </h2>
             <button
-              key={provider.id}
-              onClick={() => {
-                setActiveTab(provider.id)
-                setNewKey('')
-                setNewModelId('')
-                setNewModelName('')
-                setError('')
-              }}
-              className={`flex-1 px-3 py-3 text-xs font-medium transition-colors border-b-2 whitespace-nowrap ${
-                activeTab === provider.id
-                  ? 'border-emerald-500 text-emerald-400'
-                  : 'border-transparent text-zinc-400 hover:text-zinc-300'
-              }`}
+              onClick={onClose}
+              className="w-7 h-7 rounded-lg flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted transition-colors text-xs cursor-pointer"
             >
-              <span className="mr-1">{provider.icon}</span>
-              {provider.name}
+              ✕
             </button>
-          ))}
-        </div>
+          </div>
 
-        {/* Content */}
-        <div className="p-6 space-y-5 max-h-[60vh] overflow-y-auto">
-          {activeTab === 'custom' ? (
-            <>
-              {/* Custom Models Section */}
-              <div>
-                <label className="block text-sm font-medium text-zinc-400 mb-2">Model ID</label>
-                <input
-                  type="text"
-                  value={newModelId}
-                  onChange={(e) => setNewModelId(e.target.value)}
-                  placeholder="e.g., deepseek/deepseek-v4-flash:free"
-                  className="w-full px-3 py-2 rounded-lg bg-zinc-950 border border-zinc-800 text-zinc-100 placeholder-zinc-600 focus:outline-none focus:border-emerald-500 transition-colors text-xs"
-                />
-              </div>
-
-              <div>
-                <label className="block text-sm font-medium text-zinc-400 mb-2">Display Name</label>
-                <input
-                  type="text"
-                  value={newModelName}
-                  onChange={(e) => setNewModelName(e.target.value)}
-                  placeholder="e.g., DeepSeek V4 Flash"
-                  className="w-full px-3 py-2 rounded-lg bg-zinc-950 border border-zinc-800 text-zinc-100 placeholder-zinc-600 focus:outline-none focus:border-emerald-500 transition-colors text-xs"
-                />
-              </div>
-
-              <div>
-                <label className="block text-sm font-medium text-zinc-400 mb-2">Provider</label>
-                <select
-                  value={newModelProvider}
-                  onChange={(e) => setNewModelProvider(e.target.value)}
-                  className="w-full px-3 py-2 rounded-lg bg-zinc-950 border border-zinc-800 text-zinc-100 focus:outline-none focus:border-emerald-500 transition-colors text-xs"
+          {/* Tab Navigation for Providers (Only shown when activeMenu === 'providers') */}
+          {activeMenu === 'providers' && (
+            <div className="flex border-b border-border bg-background/50 overflow-x-auto shrink-0 scrollbar-none">
+              {PROVIDERS.map((provider) => (
+                <button
+                  key={provider.id}
+                  onClick={() => {
+                    setActiveTab(provider.id)
+                    setNewKey('')
+                    setNewModelId('')
+                    setNewModelName('')
+                    setError('')
+                  }}
+                  className={`flex-1 min-w-[80px] px-3 py-3 text-[11px] font-medium transition-colors border-b-2 whitespace-nowrap cursor-pointer ${
+                    activeTab === provider.id
+                      ? 'border-accent text-accent'
+                      : 'border-transparent text-muted-foreground hover:text-foreground'
+                  }`}
                 >
-                  <option value="openrouter">OpenRouter</option>
-                  <option value="openai">OpenAI</option>
-                  <option value="gemini">Gemini</option>
-                  <option value="opencode">OpenCode</option>
-                </select>
-              </div>
+                  <span className="mr-1">{provider.icon}</span>
+                  {provider.name}
+                </button>
+              ))}
+            </div>
+          )}
 
-              {error && <p className="text-xs text-red-400">{error}</p>}
-              {saved && <p className="text-xs text-emerald-400">✓ Model ditambahkan</p>}
-
-              <button
-                onClick={handleAddCustomModel}
-                className="w-full px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-medium transition-colors text-sm"
-              >
-                Tambah Model
-              </button>
-
-              {/* Custom Models List */}
-              {customModels.length > 0 && (
-                <div className="space-y-2">
-                  <p className="text-xs font-medium text-zinc-400">Model yang ditambahkan:</p>
-                  {customModels.map((model) => (
-                    <div
-                      key={model.model_id}
-                      className="flex items-center justify-between p-2 rounded-lg bg-zinc-950 border border-zinc-800"
-                    >
-                      <div className="flex-1 min-w-0">
-                        <p className="text-xs font-medium text-zinc-200 truncate">
-                          {model.display_name}
-                        </p>
-                        <p className="text-xs text-zinc-500 truncate">{model.model_id}</p>
-                        <p className="text-xs text-zinc-650 truncate">{model.provider}</p>
+          {/* Main Content Area */}
+          <div className="p-6 overflow-y-auto flex-1 space-y-5">
+            {activeMenu === 'appearance' ? (
+              <ThemeSettings currentTheme={theme} onThemeChange={setTheme} />
+            ) : (
+              <>
+                {activeTab === 'custom' ? (
+                  <>
+                    {/* Custom Models Section */}
+                    <div className="space-y-4">
+                      <div>
+                        <label className="block text-[11px] font-medium text-muted-foreground mb-1">
+                          Model ID
+                        </label>
+                        <input
+                          type="text"
+                          value={newModelId}
+                          onChange={(e) => setNewModelId(e.target.value)}
+                          placeholder="e.g., deepseek/deepseek-v4-flash:free"
+                          className="w-full px-3 py-2 rounded-lg bg-background border border-border text-foreground placeholder-muted-foreground focus:outline-none focus:border-accent transition-colors text-xs"
+                        />
                       </div>
+
+                      <div>
+                        <label className="block text-[11px] font-medium text-muted-foreground mb-1">
+                          Display Name
+                        </label>
+                        <input
+                          type="text"
+                          value={newModelName}
+                          onChange={(e) => setNewModelName(e.target.value)}
+                          placeholder="e.g., DeepSeek V4 Flash"
+                          className="w-full px-3 py-2 rounded-lg bg-background border border-border text-foreground placeholder-muted-foreground focus:outline-none focus:border-accent transition-colors text-xs"
+                        />
+                      </div>
+
+                      <div>
+                        <label className="block text-[11px] font-medium text-muted-foreground mb-1">
+                          Provider
+                        </label>
+                        <select
+                          value={newModelProvider}
+                          onChange={(e) => setNewModelProvider(e.target.value)}
+                          className="w-full px-3 py-2 rounded-lg bg-background border border-border text-foreground focus:outline-none focus:border-accent transition-colors text-xs"
+                        >
+                          <option value="openrouter">OpenRouter</option>
+                          <option value="openai">OpenAI</option>
+                          <option value="gemini">Gemini</option>
+                          <option value="opencode">OpenCode</option>
+                        </select>
+                      </div>
+
+                      {error && <p className="text-xs text-destructive">{error}</p>}
+                      {saved && <p className="text-xs text-accent">✓ Model ditambahkan</p>}
+
                       <button
-                        onClick={() => handleRemoveCustomModel(model.model_id)}
-                        className="ml-2 px-2 py-1 rounded text-xs bg-red-500/10 text-red-400 hover:bg-red-500/20 transition-colors"
+                        onClick={handleAddCustomModel}
+                        className="w-full px-4 py-2 rounded-lg bg-accent hover:bg-accent/80 text-accent-foreground font-medium transition-colors text-sm cursor-pointer"
                       >
-                        Hapus
+                        Tambah Model
                       </button>
+
+                      {/* Custom Models List */}
+                      {customModels.length > 0 && (
+                        <div className="space-y-2 pt-2 border-t border-border">
+                          <p className="text-[11px] font-medium text-muted-foreground">
+                            Model yang ditambahkan:
+                          </p>
+                          <div className="grid grid-cols-1 gap-2 max-h-[200px] overflow-y-auto pr-1">
+                            {customModels.map((model) => (
+                              <div
+                                key={model.model_id}
+                                className="flex items-center justify-between p-2.5 rounded-lg bg-background border border-border"
+                              >
+                                <div className="flex-1 min-w-0">
+                                  <p className="text-xs font-medium text-foreground truncate">
+                                    {model.display_name}
+                                  </p>
+                                  <p className="text-[10px] text-muted-foreground truncate">
+                                    {model.model_id}
+                                  </p>
+                                  <p className="text-[9px] text-accent/80 uppercase font-semibold mt-0.5">
+                                    {model.provider}
+                                  </p>
+                                </div>
+                                <button
+                                  onClick={() => handleRemoveCustomModel(model.model_id)}
+                                  className="ml-2 px-2 py-1 rounded text-[10px] bg-destructive/10 text-destructive hover:bg-destructive/20 transition-colors cursor-pointer"
+                                >
+                                  Hapus
+                                </button>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      )}
                     </div>
-                  ))}
-                </div>
-              )}
-            </>
-          ) : (
-            <>
-              {/* API Key Section */}
-              <div className="p-3 rounded-xl bg-zinc-950 border border-zinc-800">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs text-zinc-500">Status</span>
-                  <span
-                    className={`text-xs font-medium px-2 py-0.5 rounded-full ${
-                      isConfigured
-                        ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20'
-                        : 'bg-amber-500/10 text-amber-400 border border-amber-500/20'
-                    }`}
-                  >
-                    {isConfigured ? 'Aktif' : 'Belum dikonfigurasi'}
-                  </span>
-                </div>
-                {isConfigured && (
-                  <p className="font-mono text-xs text-zinc-400 mt-2">
-                    ••••••••••••{currentProvider?.apiKey?.slice(-4)}
-                  </p>
-                )}
-              </div>
+                  </>
+                ) : (
+                  <>
+                    <div className="space-y-4">
+                      {/* API Key Section */}
+                      <div className="p-3.5 rounded-xl bg-background border border-border flex items-center justify-between">
+                        <div className="space-y-0.5">
+                          <span className="text-[10px] text-muted-foreground uppercase font-semibold tracking-wider">
+                            Status
+                          </span>
+                          {isConfigured ? (
+                            <p className="font-mono text-xs text-muted-foreground mt-0.5">
+                              ••••••••••••{currentProvider?.apiKey?.slice(-4)}
+                            </p>
+                          ) : (
+                            <p className="text-xs text-muted-foreground mt-0.5">
+                              Belum dikonfigurasi
+                            </p>
+                          )}
+                        </div>
+                        <span
+                          className={`text-[10px] font-semibold px-2 py-0.5 rounded-full ${
+                            isConfigured
+                              ? 'bg-accent/10 text-accent border border-accent/20'
+                              : 'bg-warning/10 text-warning border border-warning/20'
+                          }`}
+                        >
+                          {isConfigured ? 'AKTIF' : 'BELUM AKTIF'}
+                        </span>
+                      </div>
 
-              <div>
-                <label className="block text-sm font-medium text-zinc-400 mb-2">
-                  {currentProvider?.name} API Key
-                </label>
-                <input
-                  type="password"
-                  value={newKey}
-                  onChange={(e) => setNewKey(e.target.value)}
-                  placeholder="Paste your API key here..."
-                  className="w-full px-3 py-2 rounded-lg bg-zinc-950 border border-zinc-800 text-zinc-100 placeholder-zinc-600 focus:outline-none focus:border-emerald-500 transition-colors text-xs"
-                />
-              </div>
+                      <div className="space-y-2">
+                        <label className="block text-[11px] font-medium text-muted-foreground">
+                          {currentProvider?.name} API Key
+                        </label>
+                        <input
+                          type="password"
+                          value={newKey}
+                          onChange={(e) => setNewKey(e.target.value)}
+                          placeholder={`Masukkan API key ${currentProvider?.name} di sini...`}
+                          className="w-full px-3 py-2 rounded-lg bg-background border border-border text-foreground placeholder-muted-foreground focus:outline-none focus:border-accent transition-colors text-xs"
+                        />
+                      </div>
 
-              {error && <p className="text-xs text-red-400">{error}</p>}
-              {saved && <p className="text-xs text-emerald-400">✓ API Key tersimpan</p>}
+                      {error && <p className="text-xs text-destructive">{error}</p>}
+                      {saved && <p className="text-xs text-accent">✓ API Key tersimpan</p>}
 
-              <button
-                onClick={handleSave}
-                className="w-full px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-medium transition-colors text-sm"
-              >
-                Simpan
-              </button>
+                      <button
+                        onClick={handleSave}
+                        className="w-full px-4 py-2 rounded-lg bg-accent hover:bg-accent/80 text-accent-foreground font-medium transition-colors text-sm cursor-pointer"
+                      >
+                        Simpan
+                      </button>
 
-              {/* Special Input Manual List ID AI for OpenCode */}
-              {activeTab === 'opencode' && isConfigured && (
-                <>
-                  <div className="border-t border-zinc-800 my-4" />
-                  <h3 className="text-xs font-semibold text-zinc-350 mb-2">
-                    Kelola Model OpenCode Manual
-                  </h3>
-                  <div className="space-y-3 p-3 rounded-xl bg-zinc-950 border border-zinc-800">
-                    <div>
-                      <label className="block text-[10px] font-medium text-zinc-550 mb-1">
-                        Model ID
-                      </label>
-                      <input
-                        type="text"
-                        value={newModelId}
-                        onChange={(e) => setNewModelId(e.target.value)}
-                        placeholder="e.g., opencode/deepseek-r1-custom"
-                        className="w-full px-3 py-1.5 rounded-lg bg-zinc-900 border border-zinc-800 text-zinc-100 placeholder-zinc-600 focus:outline-none focus:border-emerald-500 transition-colors text-xs"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-[10px] font-medium text-zinc-550 mb-1">
-                        Nama Tampilan
-                      </label>
-                      <input
-                        type="text"
-                        value={newModelName}
-                        onChange={(e) => setNewModelName(e.target.value)}
-                        placeholder="e.g., DeepSeek R1 Custom"
-                        className="w-full px-3 py-1.5 rounded-lg bg-zinc-900 border border-zinc-800 text-zinc-100 placeholder-zinc-600 focus:outline-none focus:border-emerald-500 transition-colors text-xs"
-                      />
-                    </div>
-                    <button
-                      onClick={async () => {
-                        if (!newModelId.trim() || !newModelName.trim()) {
-                          setError('Model ID dan nama tidak boleh kosong')
-                          return
-                        }
-                        setError('')
-                        try {
-                          await window.api.customModel.add(
-                            newModelId.trim(),
-                            newModelName.trim(),
-                            'opencode'
-                          )
-                          setNewModelId('')
-                          setNewModelName('')
-                          setSaved(true)
-                          setTimeout(() => setSaved(false), 2000)
-                          await loadCustomModels()
-                          window.dispatchEvent(new Event('custom-models-updated'))
-                        } catch (err) {
-                          setError(err instanceof Error ? err.message : 'Gagal menambah model')
-                        }
-                      }}
-                      className="w-full px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-medium transition-colors text-xs"
-                    >
-                      Tambah Model OpenCode
-                    </button>
-                  </div>
-
-                  {/* Custom OpenCode Models List */}
-                  {customModels.filter((m) => m.provider === 'opencode').length > 0 && (
-                    <div className="space-y-2 mt-4">
-                      <p className="text-[10px] font-medium text-zinc-500">
-                        Model Kustom Terdaftar:
-                      </p>
-                      {customModels
-                        .filter((m) => m.provider === 'opencode')
-                        .map((model) => (
-                          <div
-                            key={model.model_id}
-                            className="flex items-center justify-between p-2 rounded-lg bg-zinc-950 border border-zinc-800"
-                          >
-                            <div className="flex-1 min-w-0">
-                              <p className="text-xs font-medium text-zinc-200 truncate">
-                                {model.display_name}
-                              </p>
-                              <p className="text-[10px] text-zinc-500 truncate">{model.model_id}</p>
+                      {/* Special Input Manual List ID AI for OpenCode */}
+                      {activeTab === 'opencode' && isConfigured && (
+                        <div className="pt-4 border-t border-border space-y-3">
+                          <h3 className="text-xs font-semibold text-foreground">
+                            Kelola Model OpenCode Manual
+                          </h3>
+                          <div className="space-y-3 p-3.5 rounded-xl bg-background border border-border">
+                            <div>
+                              <label className="block text-[10px] font-medium text-muted-foreground mb-1">
+                                Model ID
+                              </label>
+                              <input
+                                type="text"
+                                value={newModelId}
+                                onChange={(e) => setNewModelId(e.target.value)}
+                                placeholder="e.g., opencode/deepseek-r1-custom"
+                                className="w-full px-3 py-1.5 rounded-lg bg-muted border border-border text-foreground placeholder-muted-foreground focus:outline-none focus:border-accent transition-colors text-xs"
+                              />
+                            </div>
+                            <div>
+                              <label className="block text-[10px] font-medium text-muted-foreground mb-1">
+                                Nama Tampilan
+                              </label>
+                              <input
+                                type="text"
+                                value={newModelName}
+                                onChange={(e) => setNewModelName(e.target.value)}
+                                placeholder="e.g., DeepSeek R1 Custom"
+                                className="w-full px-3 py-1.5 rounded-lg bg-muted border border-border text-foreground placeholder-muted-foreground focus:outline-none focus:border-accent transition-colors text-xs"
+                              />
                             </div>
                             <button
-                              onClick={() => handleRemoveCustomModel(model.model_id)}
-                              className="ml-2 px-2 py-1 rounded text-[10px] bg-red-500/10 text-red-400 hover:bg-red-500/20 transition-colors"
+                              onClick={async () => {
+                                if (!newModelId.trim() || !newModelName.trim()) {
+                                  setError('Model ID dan nama tidak boleh kosong')
+                                  return
+                                }
+                                setError('')
+                                try {
+                                  await window.api.customModel.add(
+                                    newModelId.trim(),
+                                    newModelName.trim(),
+                                    'opencode'
+                                  )
+                                  setNewModelId('')
+                                  setNewModelName('')
+                                  setSaved(true)
+                                  setTimeout(() => setSaved(false), 2000)
+                                  await loadCustomModels()
+                                  window.dispatchEvent(new Event('custom-models-updated'))
+                                } catch (err) {
+                                  setError(
+                                    err instanceof Error ? err.message : 'Gagal menambah model'
+                                  )
+                                }
+                              }}
+                              className="w-full px-3 py-1.5 rounded-lg bg-accent hover:bg-accent/80 text-accent-foreground font-medium transition-colors text-xs cursor-pointer"
                             >
-                              Hapus
+                              Tambah Model OpenCode
                             </button>
                           </div>
-                        ))}
+
+                          {/* Custom OpenCode Models List */}
+                          {customModels.filter((m) => m.provider === 'opencode').length > 0 && (
+                            <div className="space-y-2 mt-3">
+                              <p className="text-[10px] font-semibold text-muted-foreground tracking-wider uppercase">
+                                Model Kustom Terdaftar:
+                              </p>
+                              <div className="grid grid-cols-1 gap-2 max-h-[150px] overflow-y-auto pr-1">
+                                {customModels
+                                  .filter((m) => m.provider === 'opencode')
+                                  .map((model) => (
+                                    <div
+                                      key={model.model_id}
+                                      className="flex items-center justify-between p-2.5 rounded-lg bg-background border border-border"
+                                    >
+                                      <div className="flex-1 min-w-0">
+                                        <p className="text-xs font-medium text-foreground truncate">
+                                          {model.display_name}
+                                        </p>
+                                        <p className="text-[10px] text-muted-foreground truncate">
+                                          {model.model_id}
+                                        </p>
+                                      </div>
+                                      <button
+                                        onClick={() => handleRemoveCustomModel(model.model_id)}
+                                        className="ml-2 px-2 py-1 rounded text-[10px] bg-destructive/10 text-destructive hover:bg-destructive/20 transition-colors cursor-pointer"
+                                      >
+                                        Hapus
+                                      </button>
+                                    </div>
+                                  ))}
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                      )}
                     </div>
-                  )}
-                </>
-              )}
-            </>
-          )}
+                  </>
+                )}
+              </>
+            )}
+          </div>
         </div>
       </div>
     </div>
