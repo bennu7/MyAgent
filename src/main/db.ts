@@ -185,6 +185,12 @@ export function initDb(): void {
           value TEXT NOT NULL
         );
       `
+    },
+    {
+      name: '009_add_title_to_terminal_sessions',
+      sql: `
+        ALTER TABLE terminal_sessions ADD COLUMN title TEXT;
+      `
     }
   ]
 

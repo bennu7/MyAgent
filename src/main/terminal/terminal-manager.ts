@@ -85,8 +85,8 @@ class TerminalManager {
 
     // 6. Record in SQLite db
     db.prepare(
-      'INSERT INTO terminal_sessions (id, project_id, shell, cwd, status, started_at) VALUES (?, ?, ?, ?, ?, ?)'
-    ).run(sessionId, projectId, shellPath, safeCwd, 'active', startedAt)
+      'INSERT INTO terminal_sessions (id, project_id, shell, cwd, status, title, started_at) VALUES (?, ?, ?, ?, ?, ?, ?)'
+    ).run(sessionId, projectId, shellPath, safeCwd, 'active', sessionTitle, startedAt)
 
     // 7. Create runtime session object
     const runtimeSession: TerminalRuntimeSession = {
@@ -256,6 +256,17 @@ class TerminalManager {
   }
 
   /**
+   * Renames the terminal session title.
+   */
+  rename(sessionId: string, title: string): void {
+    const session = this.sessions.get(sessionId)
+    if (session) {
+      session.title = title
+    }
+    db.prepare('UPDATE terminal_sessions SET title = ? WHERE id = ?').run(title, sessionId)
+  }
+
+  /**
    * Kills/terminates the PTY process.
    */
   kill(sessionId: string): { success: boolean } {
@@ -298,6 +309,7 @@ class TerminalManager {
       shell: string
       cwd: string
       status: 'active' | 'detached' | 'ended'
+      title?: string
       started_at: string
       ended_at: string | null
     }>
@@ -311,7 +323,7 @@ class TerminalManager {
         cwd: r.cwd,
         status: activeSession ? 'active' : 'ended', // force sync status
         pid: activeSession?.ptyProcess.pid,
-        title: activeSession?.title || `Terminal Sesi (${r.shell.split('/').pop()})`,
+        title: activeSession?.title || r.title || `Terminal Sesi (${r.shell.split('/').pop()})`,
         startedAt: r.started_at,
         endedAt: r.ended_at
       }

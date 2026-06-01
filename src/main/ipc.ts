@@ -36,9 +36,9 @@ registerTerminalTools()
 
 // Clean up any active sessions from previous runs/crashes
 try {
-  db.prepare("UPDATE terminal_sessions SET status = 'ended', ended_at = ? WHERE status = 'active'").run(
-    new Date().toISOString()
-  )
+  db.prepare(
+    "UPDATE terminal_sessions SET status = 'ended', ended_at = ? WHERE status = 'active'"
+  ).run(new Date().toISOString())
 } catch (e) {
   console.error('Failed to clean up active terminal sessions on startup:', e)
 }
@@ -402,6 +402,16 @@ export function registerIpcHandlers(): void {
     return terminalManager.kill(sessionId)
   })
 
+  ipcMain.handle('terminal:rename', async (_, { sessionId, title }) => {
+    try {
+      terminalManager.rename(sessionId, title)
+      return { success: true }
+    } catch (err) {
+      console.error(`Failed to rename terminal session ${sessionId}:`, err)
+      throw err
+    }
+  })
+
   ipcMain.handle('terminal:read-output', async (_, { sessionId, lines }) => {
     return terminalManager.readOutput(sessionId, lines)
   })
@@ -544,9 +554,9 @@ export function registerIpcHandlers(): void {
             const isTerminalTool = tc.name.startsWith('terminal_')
 
             // 1. Get agent configuration
-            const agentRow = db.prepare('SELECT safety_mode, permissions FROM agents WHERE id = ?').get(agentId) as
-              | { safety_mode: string; permissions: string }
-              | undefined
+            const agentRow = db
+              .prepare('SELECT safety_mode, permissions FROM agents WHERE id = ?')
+              .get(agentId) as { safety_mode: string; permissions: string } | undefined
 
             let safetyMode = 'approval'
             let permissions = { terminal: false, write: false, delete: false }
@@ -564,7 +574,9 @@ export function registerIpcHandlers(): void {
             // 2. Perform permission check
             if (isTerminalTool && !permissions.terminal) {
               console.warn(`Denied tool call ${tc.name}: Agent does not have terminal permission`)
-              result = { error: 'Access Denied: Agent does not have permission to execute terminal commands.' }
+              result = {
+                error: 'Access Denied: Agent does not have permission to execute terminal commands.'
+              }
               isBlockedOrDenied = true
             }
 
@@ -575,7 +587,10 @@ export function registerIpcHandlers(): void {
 
               if (safetyMode === 'safe') {
                 console.warn(`Denied tool call ${tc.name}: Safety mode is safe`)
-                result = { error: 'Access Denied: Terminal command execution is blocked when Agent safety mode is Safe.' }
+                result = {
+                  error:
+                    'Access Denied: Terminal command execution is blocked when Agent safety mode is Safe.'
+                }
                 isBlockedOrDenied = true
               } else {
                 const requiresApproval =
@@ -610,15 +625,22 @@ export function registerIpcHandlers(): void {
 
                     if (!approved) {
                       console.log(`Command execution denied by user: ${command}`)
-                      result = { error: 'Execution Denied: User did not approve executing this command.' }
+                      result = {
+                        error: 'Execution Denied: User did not approve executing this command.'
+                      }
                       isBlockedOrDenied = true
                     }
                   } catch (err) {
-                    if (err instanceof Error && err.message === 'Agent execution cancelled by user') {
+                    if (
+                      err instanceof Error &&
+                      err.message === 'Agent execution cancelled by user'
+                    ) {
                       throw err
                     }
                     console.error('Approval flow error:', err)
-                    result = { error: `Internal error in approval flow: ${err instanceof Error ? err.message : String(err)}` }
+                    result = {
+                      error: `Internal error in approval flow: ${err instanceof Error ? err.message : String(err)}`
+                    }
                     isBlockedOrDenied = true
                   }
                 }

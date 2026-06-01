@@ -33,7 +33,8 @@ const api = {
     resize: (sessionId, cols, rows) =>
       ipcRenderer.send('terminal:resize', { sessionId, cols, rows }),
     list: (projectId) => ipcRenderer.invoke('terminal:list', { projectId }),
-    kill: (sessionId) => ipcRenderer.invoke('terminal:kill', { sessionId })
+    kill: (sessionId) => ipcRenderer.invoke('terminal:kill', { sessionId }),
+    rename: (sessionId, title) => ipcRenderer.invoke('terminal:rename', { sessionId, title })
   },
   agent: {
     execute: (agentId, prompt, model, options?: { projectId?: string; messageId?: string }) =>
@@ -100,7 +101,8 @@ const api = {
     setApiKey: (key: string, keyName?: string) =>
       ipcRenderer.invoke('settings:set-api-key', key, keyName),
     getSetting: (key: string) => ipcRenderer.invoke('settings:get-setting', key),
-    setSetting: (key: string, value: string) => ipcRenderer.invoke('settings:set-setting', key, value)
+    setSetting: (key: string, value: string) =>
+      ipcRenderer.invoke('settings:set-setting', key, value)
   },
   models: {
     list: () => ipcRenderer.invoke('models:list')

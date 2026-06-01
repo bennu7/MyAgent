@@ -93,7 +93,7 @@ export const useSettingsStore = create<SettingsState>()(
               providers[key].apiKey = null
             }
           }
-          
+
           // Load terminal font settings
           let fontFamily = "Menlo, Monaco, 'Courier New', monospace"
           let fontSize = 12

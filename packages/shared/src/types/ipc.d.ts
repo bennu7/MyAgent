@@ -67,6 +67,7 @@ export interface IpcApi {
       }>
     >
     kill: (sessionId: string) => Promise<{ success: boolean }>
+    rename: (sessionId: string, title: string) => Promise<{ success: boolean }>
   }
   agent: {
     execute: (
@@ -129,7 +130,10 @@ export interface IpcApi {
         riskLevel: 'safe' | 'caution' | 'destructive'
       }) => void
     ) => () => void
-    resolveApproval: (id: string, approved: boolean) => Promise<{ success: boolean; error?: string }>
+    resolveApproval: (
+      id: string,
+      approved: boolean
+    ) => Promise<{ success: boolean; error?: string }>
   }
   db: {
     query: <T = unknown>(sql: string, params?: unknown[]) => Promise<T[]>

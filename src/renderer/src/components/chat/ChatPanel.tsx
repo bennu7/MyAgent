@@ -8,6 +8,8 @@ import ChatInputBar from './ChatInputBar'
 import { useSessionTokens } from '../../hooks/chat/useSessionTokens'
 import { useChatToolCalls } from '../../hooks/chat/useChatToolCalls'
 import { useAgentExecution } from '../../hooks/chat/useAgentExecution'
+import TerminalPane from '../terminal/TerminalPane'
+import SelectTerminalModal from './SelectTerminalModal'
 
 interface Props {
   onOpenSettings: () => void
@@ -30,6 +32,110 @@ export default function ChatPanel({ onOpenSettings }: Props): React.JSX.Element 
   const messagesEndRef = useRef<HTMLDivElement>(null)
 
   const sessionName = 'MyAgent Workspace'
+
+  const [showRightTerminal, setShowRightTerminal] = useState(false)
+  const [embeddedSessionId, setEmbeddedSessionId] = useState<string | null>(null)
+  const [showSelectModal, setShowSelectModal] = useState(false)
+  const [activeSessionsForSelect, setActiveSessionsForSelect] = useState<any[]>([])
+
+  // Close sidebar terminal when project changes to avoid invalid project context
+  useEffect(() => {
+    setShowRightTerminal(false)
+    setEmbeddedSessionId(null)
+  }, [activeProject?.id])
+
+  // Listen for Ctrl + ` keyboard shortcut to toggle terminal sidebar
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.ctrlKey && e.key === '`') {
+        e.preventDefault()
+        handleToggleTerminal()
+      }
+    }
+
+    window.addEventListener('keydown', handleKeyDown)
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown)
+    }
+  }, [showRightTerminal, activeProject?.id, activeSessionsForSelect])
+
+  const handleToggleTerminal = async () => {
+    if (showRightTerminal) {
+      setShowRightTerminal(false)
+      setEmbeddedSessionId(null)
+      return
+    }
+
+    if (!activeProject?.id) return
+
+    try {
+      const list = await window.api.terminal.list(activeProject.id)
+      const activeSessions = list.filter((s) => s.status === 'active')
+
+      if (activeSessions.length === 0) {
+        // Spawn session automatically
+        const newSession = await window.api.terminal.spawn({
+          projectId: activeProject.id,
+          cwd: activeProject.path
+        })
+        setEmbeddedSessionId(newSession.id)
+        const updatedList = await window.api.terminal.list(activeProject.id)
+        setActiveSessionsForSelect(updatedList.filter((s) => s.status === 'active'))
+        setShowRightTerminal(true)
+      } else if (activeSessions.length === 1) {
+        // Exactly 1 active -> show it
+        setEmbeddedSessionId(activeSessions[0].id)
+        setActiveSessionsForSelect(activeSessions)
+        setShowRightTerminal(true)
+      } else {
+        // More than 1 active -> open selection dialog
+        setActiveSessionsForSelect(activeSessions)
+        setShowSelectModal(true)
+      }
+    } catch (err) {
+      console.error('Failed to toggle terminal sidebar:', err)
+    }
+  }
+
+  const openSelectionFromSidebar = async () => {
+    if (!activeProject?.id) return
+    try {
+      const list = await window.api.terminal.list(activeProject.id)
+      const activeSessions = list.filter((s) => s.status === 'active')
+      setActiveSessionsForSelect(activeSessions)
+      setShowSelectModal(true)
+    } catch (err) {
+      console.error('Failed to open selection from sidebar:', err)
+    }
+  }
+
+  const handleSelectSession = (sessionId: string) => {
+    setEmbeddedSessionId(sessionId)
+    setShowRightTerminal(true)
+    setShowSelectModal(false)
+  }
+
+  const handleCreateNewSessionFromModal = async () => {
+    if (!activeProject?.id) return
+    try {
+      const newSession = await window.api.terminal.spawn({
+        projectId: activeProject.id,
+        cwd: activeProject.path
+      })
+      setEmbeddedSessionId(newSession.id)
+      const list = await window.api.terminal.list(activeProject.id)
+      setActiveSessionsForSelect(list.filter((s) => s.status === 'active'))
+      setShowRightTerminal(true)
+      setShowSelectModal(false)
+    } catch (err) {
+      console.error('Failed to spawn new session from modal:', err)
+    }
+  }
+
+  const handleCloseSidebar = () => {
+    setShowRightTerminal(false)
+    setEmbeddedSessionId(null)
+  }
 
   // Load chat history when project or agent changes
   useEffect(() => {
@@ -106,37 +212,89 @@ export default function ChatPanel({ onOpenSettings }: Props): React.JSX.Element 
   const hasApiKey = Object.values(providers).some((p) => p.apiKey)
 
   return (
-    <div className="flex flex-col h-full">
+    <div className="flex flex-col h-full bg-background overflow-hidden">
       <ChatTopBar
         sessionName={sessionName}
         modelName={selectedModel}
         projectPath={activeProject?.path}
         onClearHistory={handleClearHistory}
+        showTerminal={showRightTerminal}
+        onToggleTerminal={handleToggleTerminal}
       />
 
-      <ChatMessageList
-        messages={messages}
-        toolCallsMap={toolCallsMap}
-        isLoading={isLoading}
-        isCompressingContext={isCompressingContext}
-        hasApiKey={hasApiKey}
-        messagesEndRef={messagesEndRef}
-        onOpenSettings={onOpenSettings}
-      />
+      <div className="flex-1 flex min-h-0 w-full overflow-hidden">
+        {/* Left Side: Chat Messages & Input */}
+        <div className="flex-1 flex flex-col h-full min-w-0">
+          <ChatMessageList
+            messages={messages}
+            toolCallsMap={toolCallsMap}
+            isLoading={isLoading}
+            isCompressingContext={isCompressingContext}
+            hasApiKey={hasApiKey}
+            messagesEndRef={messagesEndRef}
+            onOpenSettings={onOpenSettings}
+          />
 
-      <ChatInputBar
-        input={input}
-        isLoading={isLoading}
-        inputTokenEstimate={inputTokenEstimate}
-        sessionTokenBase={sessionTokenBase}
-        lastTokenUsage={lastTokenUsage}
-        selectedModel={selectedModel}
-        availableModels={availableModels}
-        onInputChange={setInput}
-        onSend={() => handleSend(input, () => setInput(''))}
-        onCancel={handleCancel}
-        setOpenDropdown={setOpenDropdown}
-      />
+          <ChatInputBar
+            input={input}
+            isLoading={isLoading}
+            inputTokenEstimate={inputTokenEstimate}
+            sessionTokenBase={sessionTokenBase}
+            lastTokenUsage={lastTokenUsage}
+            selectedModel={selectedModel}
+            availableModels={availableModels}
+            onInputChange={setInput}
+            onSend={() => handleSend(input, () => setInput(''))}
+            onCancel={handleCancel}
+            setOpenDropdown={setOpenDropdown}
+          />
+        </div>
+
+        {/* Right Side: Embedded Terminal Sidebar */}
+        {showRightTerminal && embeddedSessionId && (
+          <div className="w-[420px] lg:w-[480px] border-l border-border flex flex-col h-full bg-background overflow-hidden shrink-0">
+            {/* Sidebar Terminal Header */}
+            <div className="flex items-center justify-between px-3 py-2 border-b border-border bg-panel shrink-0">
+              <div className="flex items-center gap-1.5 min-w-0">
+                <span className="w-1.5 h-1.5 rounded-full bg-accent animate-pulse" />
+                <span className="text-xs font-semibold font-mono truncate text-foreground">
+                  {activeSessionsForSelect.find((s) => s.id === embeddedSessionId)?.title ||
+                    'Terminal'}
+                </span>
+              </div>
+              <div className="flex items-center gap-1.5">
+                <button
+                  onClick={openSelectionFromSidebar}
+                  className="px-2 py-1 text-[10px] border border-border rounded hover:bg-muted text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
+                >
+                  Ganti Sesi
+                </button>
+                <button
+                  onClick={handleCloseSidebar}
+                  className="p-1 rounded text-muted-foreground hover:text-foreground hover:bg-muted transition-colors cursor-pointer text-xs"
+                  title="Tutup Panel"
+                >
+                  ✕
+                </button>
+              </div>
+            </div>
+
+            {/* Terminal Pane */}
+            <TerminalPane sessionId={embeddedSessionId} />
+          </div>
+        )}
+      </div>
+
+      {showSelectModal && (
+        <SelectTerminalModal
+          isOpen={showSelectModal}
+          sessions={activeSessionsForSelect}
+          onSelect={handleSelectSession}
+          onCreateNew={handleCreateNewSessionFromModal}
+          onClose={() => setShowSelectModal(false)}
+        />
+      )}
+
       {openDropdown === null && null}
     </div>
   )

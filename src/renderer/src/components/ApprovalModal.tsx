@@ -21,11 +21,7 @@ export default function ApprovalModal({
 
   // Map agentId to readable name
   const agentName =
-    agentId === 'planner-agent'
-      ? 'Planner'
-      : agentId === 'executor-agent'
-        ? 'Executor'
-        : 'Reviewer'
+    agentId === 'planner-agent' ? 'Planner' : agentId === 'executor-agent' ? 'Executor' : 'Reviewer'
 
   // Map risk levels to visual elements
   const riskConfig = {
@@ -65,7 +61,9 @@ export default function ApprovalModal({
             <span className="text-xl">🤖</span>
             <div>
               <h2 className="text-sm font-semibold text-foreground">Persetujuan Perintah</h2>
-              <p className="text-xs text-muted-foreground">Agen {agentName} meminta izin eksekusi</p>
+              <p className="text-xs text-muted-foreground">
+                Agen {agentName} meminta izin eksekusi
+              </p>
             </div>
           </div>
           <span

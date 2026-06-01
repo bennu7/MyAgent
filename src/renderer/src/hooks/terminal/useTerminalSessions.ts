@@ -55,7 +55,9 @@ export function useTerminalSessions(projectId: string | undefined) {
       return newSession.id
     } catch (err) {
       console.error('Failed to spawn new session:', err)
-      alert('Gagal membuat sesi terminal baru: ' + (err instanceof Error ? err.message : String(err)))
+      alert(
+        'Gagal membuat sesi terminal baru: ' + (err instanceof Error ? err.message : String(err))
+      )
       return null
     }
   }
@@ -75,12 +77,22 @@ export function useTerminalSessions(projectId: string | undefined) {
     }
   }
 
+  const renameSession = async (sessionId: string, title: string) => {
+    try {
+      await window.api.terminal.rename(sessionId, title)
+      setSessions((prev) => prev.map((s) => (s.id === sessionId ? { ...s, title } : s)))
+    } catch (err) {
+      console.error(`Failed to rename session ${sessionId}:`, err)
+    }
+  }
+
   return {
     sessions,
     activeSessionId,
     setActiveSessionId,
     spawnSession,
     killSession,
+    renameSession,
     refreshSessions: loadSessions,
     loading
   }

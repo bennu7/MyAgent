@@ -5,6 +5,15 @@ import db from '../db'
 
 const TERMINAL_TOOLS: ToolDefinition[] = [
   {
+    name: 'terminal_list_sessions',
+    description:
+      'Mendapatkan daftar semua sesi terminal aktif untuk proyek saat ini beserta judul dan cuplikan outputnya.',
+    parameters: {
+      type: 'object',
+      properties: {}
+    }
+  },
+  {
     name: 'terminal_exec',
     description:
       'Menjalankan perintah shell di dalam terminal proyek aktif. Keadaan direktori dan environment akan bertahan antar pemanggilan.',
@@ -18,6 +27,11 @@ const TERMINAL_TOOLS: ToolDefinition[] = [
         timeout: {
           type: 'number',
           description: 'Batas waktu eksekusi dalam milidetik. Default: 30000 (30 detik).'
+        },
+        sessionId: {
+          type: 'string',
+          description:
+            'ID sesi terminal aktif untuk menjalankan perintah. Jika kosong, akan menggunakan terminal aktif pertama.'
         }
       },
       required: ['command']
@@ -32,6 +46,11 @@ const TERMINAL_TOOLS: ToolDefinition[] = [
         lines: {
           type: 'number',
           description: 'Jumlah baris output terbaru yang ingin dibaca. Default: 100.'
+        },
+        sessionId: {
+          type: 'string',
+          description:
+            'ID sesi terminal aktif untuk membaca output. Jika kosong, akan menggunakan terminal aktif pertama.'
         }
       }
     }
@@ -46,6 +65,11 @@ const TERMINAL_TOOLS: ToolDefinition[] = [
         input: {
           type: 'string',
           description: 'Karakter input mentah yang akan dikirimkan ke stdin terminal.'
+        },
+        sessionId: {
+          type: 'string',
+          description:
+            'ID sesi terminal aktif untuk mengirim input. Jika kosong, akan menggunakan terminal aktif pertama.'
         }
       },
       required: ['input']
@@ -54,9 +78,9 @@ const TERMINAL_TOOLS: ToolDefinition[] = [
 ]
 
 /**
- * Helper to find or spawn an active terminal session for a project path.
+ * Helper to resolve, validate or spawn a terminal session.
  */
-function getOrCreateSession(projectRoot: string): string {
+function resolveSession(sessionId: string | undefined, projectRoot: string): string {
   const project = db.prepare('SELECT id, name FROM projects WHERE path = ?').get(projectRoot) as
     | { id: string; name: string }
     | undefined
@@ -65,13 +89,20 @@ function getOrCreateSession(projectRoot: string): string {
     throw new Error(`Project di path ${projectRoot} tidak ditemukan`)
   }
 
-  // Find active session
   const activeSessions = terminalManager.list(project.id).filter((s) => s.status === 'active')
+
+  if (sessionId) {
+    const found = activeSessions.find((s) => s.id === sessionId)
+    if (!found) {
+      throw new Error(`Sesi terminal aktif dengan ID ${sessionId} tidak ditemukan untuk proyek ini`)
+    }
+    return sessionId
+  }
+
   if (activeSessions.length > 0) {
     return activeSessions[0].id
   }
 
-  // Spawn new session
   const session = terminalManager.spawn({
     projectId: project.id,
     cwd: projectRoot,
@@ -96,9 +127,10 @@ async function handleTerminalExec(
   if (!projectRoot) return { error: 'Project root tidak tersedia di context' }
 
   const timeoutMs = Number(args.timeout ?? 30000)
+  const sessionIdArg = args.sessionId ? String(args.sessionId) : undefined
 
   try {
-    const sessionId = getOrCreateSession(projectRoot)
+    const sessionId = resolveSession(sessionIdArg, projectRoot)
 
     // Wait for output sentinel matching: __CMD_FINISHED_CODE_(\d+)__
     return new Promise((resolvePromise) => {
@@ -209,6 +241,45 @@ async function handleTerminalExec(
 }
 
 /**
+ * Tool Handler: terminal_list_sessions
+ */
+function handleTerminalListSessions(
+  _args: Record<string, unknown>,
+  context: Record<string, unknown>
+): Record<string, unknown> {
+  const projectRoot = String(context.projectRoot ?? '')
+  if (!projectRoot) return { error: 'Project root tidak tersedia' }
+
+  try {
+    const project = db.prepare('SELECT id FROM projects WHERE path = ?').get(projectRoot) as
+      | { id: string }
+      | undefined
+
+    if (!project) return { error: `Project di path ${projectRoot} tidak ditemukan` }
+
+    const activeSessions = terminalManager.list(project.id).filter((s) => s.status === 'active')
+    const list = activeSessions.map((s) => {
+      const recentOutput = terminalManager.readOutput(s.id, 5).join('\n')
+      return {
+        id: s.id,
+        title: s.title,
+        cwd: s.cwd,
+        shell: s.shell,
+        startedAt: s.startedAt,
+        recentOutput
+      }
+    })
+
+    return {
+      sessions: list,
+      count: list.length
+    }
+  } catch (err) {
+    return { error: err instanceof Error ? err.message : String(err) }
+  }
+}
+
+/**
  * Tool Handler: terminal_read_output
  */
 function handleTerminalReadOutput(
@@ -219,9 +290,10 @@ function handleTerminalReadOutput(
   if (!projectRoot) return { error: 'Project root tidak tersedia' }
 
   const lines = Number(args.lines ?? 100)
+  const sessionIdArg = args.sessionId ? String(args.sessionId) : undefined
 
   try {
-    const sessionId = getOrCreateSession(projectRoot)
+    const sessionId = resolveSession(sessionIdArg, projectRoot)
     const outputLines = terminalManager.readOutput(sessionId, lines)
     return {
       sessionId,
@@ -246,8 +318,10 @@ function handleTerminalSendInput(
   const projectRoot = String(context.projectRoot ?? '')
   if (!projectRoot) return { error: 'Project root tidak tersedia' }
 
+  const sessionIdArg = args.sessionId ? String(args.sessionId) : undefined
+
   try {
-    const sessionId = getOrCreateSession(projectRoot)
+    const sessionId = resolveSession(sessionIdArg, projectRoot)
     terminalManager.write(sessionId, input)
     return {
       success: true,
@@ -261,6 +335,9 @@ function handleTerminalSendInput(
 export function registerTerminalTools(): void {
   TERMINAL_TOOLS.forEach((tool) => {
     switch (tool.name) {
+      case 'terminal_list_sessions':
+        toolRegistry.register(tool, handleTerminalListSessions)
+        break
       case 'terminal_exec':
         toolRegistry.register(tool, handleTerminalExec as any)
         break

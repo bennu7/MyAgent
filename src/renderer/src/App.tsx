@@ -74,9 +74,17 @@ function App(): React.JSX.Element {
       />
 
       <main className="flex-1 flex flex-col overflow-hidden">
-        {activeTab === 'chat' && <ChatPanel onOpenSettings={() => setShowSettings(true)} />}
+        {/* Chat — always mounted, visibility toggled to preserve scroll position */}
+        <div className={activeTab === 'chat' ? 'flex-1 flex flex-col overflow-hidden' : 'hidden'}>
+          <ChatPanel onOpenSettings={() => setShowSettings(true)} />
+        </div>
 
-        {activeTab === 'terminal' && <TerminalView />}
+        {/* Terminal — always mounted, visibility toggled to preserve session */}
+        <div
+          className={activeTab === 'terminal' ? 'flex-1 flex flex-col overflow-hidden' : 'hidden'}
+        >
+          <TerminalView />
+        </div>
 
         {activeTab === 'artifacts' && (
           <div className="flex-1 flex items-center justify-center text-muted-foreground">

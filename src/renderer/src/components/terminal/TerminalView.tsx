@@ -12,6 +12,7 @@ export default function TerminalView(): React.JSX.Element {
     setActiveSessionId,
     spawnSession,
     killSession,
+    renameSession,
     refreshSessions
   } = useTerminalSessions(activeProject?.id)
 
@@ -34,6 +35,7 @@ export default function TerminalView(): React.JSX.Element {
         activeSessionId={activeSessionId}
         onSelectSession={setActiveSessionId}
         onCloseSession={killSession}
+        onRenameSession={renameSession}
       />
 
       {/* Terminal Display */}

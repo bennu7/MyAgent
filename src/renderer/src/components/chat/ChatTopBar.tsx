@@ -5,13 +5,17 @@ interface Props {
   modelName: string
   projectPath?: string
   onClearHistory: () => void
+  showTerminal: boolean
+  onToggleTerminal: () => void
 }
 
 export default function ChatTopBar({
   sessionName,
   modelName,
   projectPath,
-  onClearHistory
+  onClearHistory,
+  showTerminal,
+  onToggleTerminal
 }: Props): React.JSX.Element {
   const [isShowPath, setIsShowPath] = useState<null | string>(null)
   const [showClearConfirm, setShowClearConfirm] = useState(false)
@@ -28,6 +32,31 @@ export default function ChatTopBar({
 
       {/* Right: Clear + Download + Maximize icon buttons */}
       <div className="flex items-center gap-1">
+        {/* Toggle Terminal Sidebar */}
+        <button
+          title={showTerminal ? 'Sembunyikan Terminal' : 'Tampilkan Terminal'}
+          onClick={onToggleTerminal}
+          className={`flex items-center justify-center w-7 h-7 rounded-md border cursor-pointer transition-colors ${
+            showTerminal
+              ? 'bg-accent border-accent text-accent-foreground'
+              : 'bg-transparent border-border/50 text-muted-foreground hover:text-foreground hover:bg-muted'
+          }`}
+        >
+          <svg
+            width="13"
+            height="13"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth={2}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          >
+            <rect x="2" y="3" width="20" height="14" rx="2" ry="2" />
+            <line x1="8" y1="21" x2="16" y2="21" />
+            <line x1="12" y1="17" x2="12" y2="21" />
+          </svg>
+        </button>
         {/* Show/Hide Path */}
         <div className="relative flex items-center gap-1.5">
           <button
