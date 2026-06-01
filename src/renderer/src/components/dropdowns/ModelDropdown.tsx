@@ -75,6 +75,7 @@ export default function ModelDropdown({ onOpen }: Props): React.JSX.Element {
   const PROVIDER_NAMES: Record<string, string> = {
     openrouter: 'OpenRouter',
     opencode: 'OpenCode',
+    agentrouter: 'AgentRouter',
     openai: 'OpenAI',
     gemini: 'Google Gemini'
   }

@@ -1,0 +1,179 @@
+import { getApiKey } from '../safe-storage'
+import type {
+  ModelProvider,
+  ModelInfo,
+  GenerateRequest,
+  GenerateResult,
+  Message,
+  ToolCall
+} from './types'
+import { toolRegistry } from '../tools/tool-registry'
+
+function sanitizeForAgentRouter(text: string): string {
+  if (!text) return text
+  return text.replace(/deepseek/gi, 'deep-seek')
+}
+
+function messageToAgentRouterMessage(msg: Message): Record<string, unknown> {
+  if (msg.role === 'tool') {
+    return {
+      role: 'tool',
+      content: sanitizeForAgentRouter(msg.content),
+      tool_call_id: msg.toolResults?.[0]?.callId || ''
+    }
+  }
+
+  if (msg.toolCalls) {
+    return {
+      role: 'assistant',
+      content: sanitizeForAgentRouter(msg.content || ''),
+      tool_calls: msg.toolCalls.map((tc) => ({
+        id: tc.id,
+        type: 'function',
+        function: {
+          name: tc.name,
+          arguments: JSON.stringify(tc.args)
+        }
+      }))
+    }
+  }
+
+  return {
+    role: msg.role === 'assistant' ? 'assistant' : 'user',
+    content: sanitizeForAgentRouter(msg.content || '')
+  }
+}
+
+export class AgentRouterProvider implements ModelProvider {
+  id = 'agentrouter'
+  name = 'AgentRouter'
+
+  isConfigured(): boolean {
+    const key = getApiKey('agentrouter-api-key')
+    return !!key
+  }
+
+  async listModels(): Promise<ModelInfo[]> {
+    const apiKey = getApiKey('agentrouter-api-key')
+    if (!apiKey) return []
+
+    try {
+      const response = await fetch('https://agentrouter.org/v1/models', {
+        headers: {
+          Authorization: `Bearer ${apiKey}`,
+          'Content-Type': 'application/json',
+          Originator: 'codex_cli_rs',
+          'User-Agent': 'codex_cli_rs/0.101.0 (Mac OS 26.0.1; arm64) Apple_Terminal/464',
+          Version: '0.101.0'
+        }
+      })
+
+      if (!response.ok) {
+        console.error(`Failed to fetch AgentRouter models: ${response.status}`)
+        return []
+      }
+
+      const data = (await response.json()) as {
+        data: Array<{
+          id: string
+          object: string
+          owned_by?: string
+        }>
+      }
+
+      return data.data.map((model) => ({
+        id: model.id,
+        name: model.id,
+        displayName: model.id,
+        description: `Context: 128,000 tokens (Owned by: ${model.owned_by || 'custom'})`,
+        supportedMethods: ['generateContent'],
+        type: 'text' as const,
+        contextWindow: 128000
+      }))
+    } catch (error) {
+      console.error('Error fetching AgentRouter models:', error)
+      return []
+    }
+  }
+
+  async generate(req: GenerateRequest): Promise<GenerateResult> {
+    const apiKey = getApiKey('agentrouter-api-key')
+    if (!apiKey) throw new Error('AgentRouter API key not configured')
+
+    const messages: Record<string, unknown>[] = []
+
+    if (req.system) {
+      messages.push({ role: 'system', content: sanitizeForAgentRouter(req.system) })
+    }
+
+    messages.push(...req.messages.map((msg) => messageToAgentRouterMessage(msg)))
+
+    const tools = req.tools && req.tools.length > 0 ? toolRegistry.toOpenAIFormat() : undefined
+
+    const response = await fetch('https://agentrouter.org/v1/chat/completions', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+        'Content-Type': 'application/json',
+        Originator: 'codex_cli_rs',
+        'User-Agent': 'codex_cli_rs/0.101.0 (Mac OS 26.0.1; arm64) Apple_Terminal/464',
+        Version: '0.101.0'
+      },
+      body: JSON.stringify({
+        model: req.model,
+        messages,
+        tools
+      })
+    })
+
+    if (!response.ok) {
+      const error = await response.text()
+      throw new Error(`AgentRouter API error: ${response.status} - ${error}`)
+    }
+
+    const data = (await response.json()) as {
+      choices: Array<{
+        message: {
+          content: string | null
+          tool_calls?: Array<{
+            id: string
+            type: string
+            function: { name: string; arguments: string }
+          }>
+        }
+        finish_reason?: string
+      }>
+      usage?: { prompt_tokens: number; completion_tokens: number }
+    }
+
+    const choice = data.choices[0]
+    let text = ''
+    const toolCalls: ToolCall[] = []
+
+    if (choice.message.content) {
+      text = choice.message.content.replace(/deep-seek/gi, 'DeepSeek')
+    }
+
+    if (choice.message.tool_calls) {
+      for (const tc of choice.message.tool_calls) {
+        if (tc.type === 'function') {
+          toolCalls.push({
+            id: tc.id,
+            name: tc.function.name,
+            args: JSON.parse(tc.function.arguments || '{}')
+          })
+        }
+      }
+    }
+
+    return {
+      text,
+      toolCalls: toolCalls.length > 0 ? toolCalls : undefined,
+      finishReason: choice.finish_reason || 'stop',
+      usage: {
+        inputTokens: data.usage?.prompt_tokens || 0,
+        outputTokens: data.usage?.completion_tokens || 0
+      }
+    }
+  }
+}

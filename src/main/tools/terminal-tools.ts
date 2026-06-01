@@ -191,11 +191,13 @@ async function handleTerminalExec(
     const startedAt = new Date().toISOString()
 
     if (finalProjectId) {
-      db.prepare(`
+      db.prepare(
+        `
         INSERT INTO terminal_commands (
           id, session_id, project_id, agent_id, conversation_id, tool_call_id, command, cwd, started_at
         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-      `).run(
+      `
+      ).run(
         commandId,
         sessionId,
         finalProjectId,
@@ -243,11 +245,13 @@ async function handleTerminalExec(
         if (!finalProjectId) return
         try {
           const outputTail = cleanOutput.split('\n').slice(-100).join('\n')
-          db.prepare(`
+          db.prepare(
+            `
             UPDATE terminal_commands
             SET exit_code = ?, timed_out = ?, output_tail = ?, log_path = ?, ended_at = ?
             WHERE id = ?
-          `).run(
+          `
+          ).run(
             exitCode,
             timedOut ? 1 : 0,
             outputTail,

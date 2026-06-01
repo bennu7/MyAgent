@@ -3,6 +3,7 @@ import { GeminiProvider } from './gemini-provider'
 import { OpenAIProvider } from './openai-provider'
 import { OpenRouterProvider } from './openrouter-provider'
 import { OpenCodeProvider } from './opencode-provider'
+import { AgentRouterProvider } from './agentrouter-provider'
 import { customModelService } from '../services/custom-model-service'
 
 class ProviderGateway {
@@ -36,6 +37,13 @@ class ProviderGateway {
       console.log('✓ OpenCodeProvider registered')
     } catch (error) {
       console.error('Failed to register OpenCodeProvider:', error)
+    }
+
+    try {
+      this.registerProvider(new AgentRouterProvider())
+      console.log('✓ AgentRouterProvider registered')
+    } catch (error) {
+      console.error('Failed to register AgentRouterProvider:', error)
     }
   }
 

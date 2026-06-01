@@ -1933,12 +1933,12 @@ Recommended next implementation sequence:
 
 ## 30. Document History
 
-| Version | Date       | Changes                                                                                                                                                                                                           |
-| ------- | ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 1.0.0   | 2026-05-15 | Initial PRD: Gemini-first AI Workspace Desktop App                                                                                                                                                                |
-| 2.0.0   | 2026-05-15 | Added multi-agent hierarchy, RLM, terminal credential injection, plugin registry, cost tracking                                                                                                                   |
-| 2.1.0   | 2026-05-16 | Unified PRD.md and PRD-v2.md into one consistent source of truth; added ProviderGateway, phased roadmap, current implementation status, artifact-first priorities, terminal safety, and RLM optionality           |
-| 2.2.0   | 2026-05-20 | Updated Phase 4 status: ProviderGateway implemented with Gemini, OpenAI, OpenRouter (357+ models). Added custom models, context window metadata, cancel button, provider filtering. Phase 4 now partial complete. |
+| Version | Date       | Changes                                                                                                                                                                                                                                                                |
+| ------- | ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1.0.0   | 2026-05-15 | Initial PRD: Gemini-first AI Workspace Desktop App                                                                                                                                                                                                                     |
+| 2.0.0   | 2026-05-15 | Added multi-agent hierarchy, RLM, terminal credential injection, plugin registry, cost tracking                                                                                                                                                                        |
+| 2.1.0   | 2026-05-16 | Unified PRD.md and PRD-v2.md into one consistent source of truth; added ProviderGateway, phased roadmap, current implementation status, artifact-first priorities, terminal safety, and RLM optionality                                                                |
+| 2.2.0   | 2026-05-20 | Updated Phase 4 status: ProviderGateway implemented with Gemini, OpenAI, OpenRouter (357+ models). Added custom models, context window metadata, cancel button, provider filtering. Phase 4 now partial complete.                                                      |
 | 2.3.0   | 2026-06-01 | Updated Phase 3B & 3C status to Complete: xterm.js terminal integration, project PTY, double-click/pencil rename, chat terminal sidebar panel with `Ctrl + \`` shortcut, active session selector dialog, agent terminal tools, and safety command approval modal gate. |
 
 ---

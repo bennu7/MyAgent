@@ -10,6 +10,7 @@ interface Props {
 const PROVIDERS = [
   { id: 'opencode', name: 'OpenCode', icon: '💻' },
   { id: 'openrouter', name: 'OpenRouter', icon: '🌐' },
+  { id: 'agentrouter', name: 'AgentRouter', icon: '🚀' },
   { id: 'custom', name: 'Custom Models', icon: '🔧' },
   { id: 'gemini', name: 'Google Gemini', icon: '🔵' },
   { id: 'openai', name: 'OpenAI', icon: '⚫' }
@@ -236,6 +237,7 @@ export default function SettingsModal({ onClose }: Props): React.JSX.Element {
                           className="w-full px-3 py-2 rounded-lg bg-background border border-border text-foreground focus:outline-none focus:border-accent transition-colors text-xs"
                         >
                           <option value="openrouter">OpenRouter</option>
+                          <option value="agentrouter">AgentRouter</option>
                           <option value="openai">OpenAI</option>
                           <option value="gemini">Gemini</option>
                           <option value="opencode">OpenCode</option>
