@@ -1,10 +1,10 @@
 # MyAgent — Product Requirements Document (Unified PRD)
 
-**Version:** 2.2.0  
+**Version:** 2.3.0  
 **Status:** Active single source of truth  
-**Current Stage:** Phase 1 Complete + Phase 2 Complete (Gemini-first AI Runtime) + Phase 4 Partial (Provider Gateway & Multi-provider) + Phase 5 Partial (UI Polish)  
+**Current Stage:** Phase 1 Complete + Phase 2 Complete (Gemini-first AI Runtime) + Phase 3B Complete (Terminal MVP) + Phase 3C Complete (Tool Expansion & Safety Approval) + Phase 4 Partial (Provider Gateway & Multi-provider) + Phase 5 Partial (UI Polish)  
 **Next Stage:** Phase 3A — Artifact System & Rich Renderer  
-**Last Updated:** 2026-05-25  
+**Last Updated:** 2026-06-01  
 **Source:** Unified from `PRD.md`, `PRD-v2.md`, current implementation status, and architecture review recommendations
 
 ---
@@ -24,10 +24,10 @@ Arah produk bukan sekadar `chat -> response`, tetapi:
 
 ### Current Product Reality
 
-Saat ini implementasi sudah kuat untuk foundation, Gemini-first runtime, dan multi-provider gateway:
+Saat ini implementasi sudah kuat untuk foundation, Gemini-first runtime, terminal MVP, safety approval gate, dan multi-provider gateway:
 
 - Electron + React + TypeScript app sudah berjalan.
-- SQLite schema sudah tersedia untuk projects, agents, conversations, tool calls, artifacts, plugins, workspace memory, dan terminal_sessions; namun fitur artifact, plugin, dan terminal masih belum fully implemented.
+- SQLite schema sudah tersedia untuk projects, agents, conversations, tool calls, artifacts, plugins, workspace memory, dan terminal_sessions; namun fitur artifact dan plugin masih belum fully implemented. Fitur Terminal dan Keamanan sudah terimplementasi secara penuh.
 - Gemini API integration sudah berjalan dengan model selection dan function calling.
 - **OpenRouter integration** sudah berjalan dengan 357+ models dari berbagai provider (Google, Anthropic, OpenAI, Meta, Mistral, NVIDIA, dll).
 - **ProviderGateway** sudah implement dengan support untuk Gemini, OpenAI, OpenRouter.
@@ -37,16 +37,17 @@ Saat ini implementasi sudah kuat untuk foundation, Gemini-first runtime, dan mul
 - Agentic loop ReAct-style sudah tersedia untuk filesystem/git tools.
 - Workspace project persistence dan chat history persistence sudah tersedia.
 - UI chat, Markdown rendering, syntax highlighting, tool calls accordion, project creation, model dropdown, agent dropdown, dan clear history sudah tersedia.
+- **Terminal MVP & Integration**: Sesi terminal interaktif berbasis PTY (`node-pty`) terintegrasi langsung di tab utama dan panel samping kanan obrolan chat. Mendukung penggantian nama terminal via double-click / double-tap dan hover pencil icon, auto-spawn sesi baru jika kosong, dan pemilihan sesi dinamis jika aktif lebih dari satu.
+- **Agent Terminal Tools & Safety Approval**: Agent dibekali dengan terminal tools (`terminal_exec`, `terminal_list_sessions`, `terminal_read_output`, `terminal_send_input`). Eksekusi command shell interaktif diawasi oleh sistem persetujuan keamanan 3-tingkat (safety approval modal) yang mencegah eksekusi sepihak untuk perintah berisiko tinggi.
 
 Fitur yang belum selesai dan menjadi prioritas berikutnya:
 
 - Artifact detection/extraction dan artifact CRUD UI.
 - Mermaid rendering.
-- Terminal PTY/xterm.js.
-- Terminal safety approval.
 - Event bus untuk agent-to-agent communication.
 - MCP plugin registry.
 - RLM/refinement loop dan cost tracking.
+- Terminal session log persistence to file/DB (restorasi histori terminal setelah restart aplikasi).
 
 ---
 
@@ -1688,32 +1689,27 @@ Why next:
 - Directly supports artifact-first philosophy.
 - Builds on existing DB schema and Markdown UI.
 
-### Phase 3B — Terminal MVP
+### Phase 3B — Terminal MVP: Complete
 
-Goals:
+Completed:
 
-- Implement PTY manager with node-pty.
-- xterm.js terminal UI.
-- Spawn/write/data/resize/kill.
-- Terminal tabs per project or agent.
-- Store terminal metadata in SQLite.
+- ✅ PTY manager dengan node-pty di main process.
+- ✅ UI terminal berbasis xterm.js dengan dukungan resize, fit addon, dan copy-paste.
+- ✅ Spawn, write, data stream, resize, dan kill proses shell.
+- ✅ Sesi tab terminal terkelompok per proyek beserta penamaan kustom.
+- ✅ Fitur rename via double-tap / double-click dan hover edit pencil icon.
+- ✅ Integrasi panel terminal samping kanan di obrolan chat dengan pintasan keyboard `Ctrl + \`` dan seleksi sesi pintar (`SelectTerminalModal`).
+- ✅ Penyimpanan metadata sesi terminal (id, shell, cwd, title, status, started_at, ended_at) di SQLite database.
 
-Non-goal for 3B:
+### Phase 3C — Tool Expansion & Safety Approval: Complete
 
-- Full process restore after app restart.
-- Credential injection.
-- Autonomous terminal execution.
+Completed:
 
-### Phase 3C — Tool Expansion & Safety Approval
-
-Goals:
-
-- Add write tools with approval.
-- Add memory tools.
-- Add terminal execution tool.
-- Add safety classifier.
-- Add approval modal.
-- Log approval decisions.
+- ✅ Penambahan terminal tools untuk AI Agent (`terminal_exec`, `terminal_list_sessions`, `terminal_read_output`, `terminal_send_input`).
+- ✅ Sistem otorisasi keamanan 3-tingkat berdasarkan `safety_mode` agen (`safe`, `approval`, `autonomous`).
+- ✅ Dialog modal persetujuan perintah terminal (`ApprovalModal.tsx`) sebelum eksekusi dilakukan oleh agen.
+- ✅ Integrasi alur persetujuan berbasis promise di IPC untuk memblokir/melanjutkan eksekusi berdasarkan masukan pengguna.
+- ✅ Pencatatan status persetujuan agen.
 
 ### Phase 4 — Provider Gateway & Multi-provider: Partial Complete
 
@@ -1914,9 +1910,8 @@ Recommended next implementation sequence:
 2. Implement Mermaid rendering in Markdown response.
 3. Implement Artifact list/detail view.
 4. Refactor `agent:execute` into service modules before major runtime expansion.
-5. Implement terminal MVP: PTY manager + xterm.js UI.
-6. Implement safety approval modal for terminal/write tools.
-7. Implement ProviderGateway with Gemini adapter first.
+5. Implement terminal session log persistence to file/DB (history restoration after restart).
+6. Implement Anthropic and Ollama/local providers in ProviderGateway.
 
 ---
 
@@ -1944,10 +1939,9 @@ Recommended next implementation sequence:
 | 2.0.0   | 2026-05-15 | Added multi-agent hierarchy, RLM, terminal credential injection, plugin registry, cost tracking                                                                                                                   |
 | 2.1.0   | 2026-05-16 | Unified PRD.md and PRD-v2.md into one consistent source of truth; added ProviderGateway, phased roadmap, current implementation status, artifact-first priorities, terminal safety, and RLM optionality           |
 | 2.2.0   | 2026-05-20 | Updated Phase 4 status: ProviderGateway implemented with Gemini, OpenAI, OpenRouter (357+ models). Added custom models, context window metadata, cancel button, provider filtering. Phase 4 now partial complete. |
+| 2.3.0   | 2026-06-01 | Updated Phase 3B & 3C status to Complete: xterm.js terminal integration, project PTY, double-click/pencil rename, chat terminal sidebar panel with `Ctrl + \`` shortcut, active session selector dialog, agent terminal tools, and safety command approval modal gate. |
 
 ---
 
 **Document Status:** Active  
 **Next Update:** After Phase 3A Artifact & Rich Renderer is complete
-'''
-path.write_text(content, encoding='utf-8')

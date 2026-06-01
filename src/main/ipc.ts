@@ -649,7 +649,13 @@ export function registerIpcHandlers(): void {
 
             const toolStartTime = Date.now()
             if (!isBlockedOrDenied) {
-              result = toolRegistry.execute(tc.name, tc.args, { projectRoot: projectPath })
+              result = await toolRegistry.execute(tc.name, tc.args, {
+                projectRoot: projectPath,
+                projectId,
+                agentId,
+                conversationId: messageId,
+                toolCallId: tc.id
+              })
             }
             const resultForContext = tokenManager.trimToolResult(result)
             const toolDuration = isBlockedOrDenied ? 0 : Date.now() - toolStartTime

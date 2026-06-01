@@ -13,7 +13,7 @@ import type {
 
 const MAX_BUFFER_CHUNKS = 1000
 
-function maskSecrets(data: string): string {
+export function maskSecrets(data: string): string {
   let masked = data
   // Mask Gemini keys (starts with AIzaSy)
   masked = masked.replace(/AIzaSy[A-Za-z0-9_-]{35}/g, '[GEMINI_API_KEY_MASKED]')
@@ -24,6 +24,10 @@ function maskSecrets(data: string): string {
 
 class TerminalManager {
   private sessions: Map<string, TerminalRuntimeSession> = new Map()
+
+  getSession(sessionId: string): TerminalRuntimeSession | undefined {
+    return this.sessions.get(sessionId)
+  }
 
   /**
    * Spawns a new PTY session and returns its info.

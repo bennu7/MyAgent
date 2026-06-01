@@ -4,7 +4,7 @@ import type { ToolDefinition } from '../providers/types'
 type ToolHandler = (
   args: Record<string, unknown>,
   context: Record<string, unknown>
-) => Record<string, unknown>
+) => Record<string, unknown> | Promise<Record<string, unknown>>
 
 interface RegisteredTool {
   definition: ToolDefinition
@@ -22,17 +22,17 @@ class ToolRegistry {
     return Array.from(this.tools.values()).map((t) => t.definition)
   }
 
-  execute(
+  async execute(
     name: string,
     args: Record<string, unknown>,
     context: Record<string, unknown>
-  ): Record<string, unknown> {
+  ): Promise<Record<string, unknown>> {
     const tool = this.tools.get(name)
     if (!tool) {
       return { error: `Tool not found: ${name}` }
     }
     try {
-      return tool.handler(args, context)
+      return await tool.handler(args, context)
     } catch (err) {
       return { error: err instanceof Error ? err.message : String(err) }
     }

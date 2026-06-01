@@ -1,7 +1,10 @@
 import type { ToolDefinition } from '../providers/types'
 import { toolRegistry } from './tool-registry'
-import { terminalManager } from '../terminal/terminal-manager'
+import { terminalManager, maskSecrets } from '../terminal/terminal-manager'
 import db from '../db'
+import { randomUUID } from 'crypto'
+import { writeFileSync, readFileSync, existsSync, mkdirSync } from 'fs'
+import { join } from 'path'
 
 const TERMINAL_TOOLS: ToolDefinition[] = [
   {
@@ -74,6 +77,36 @@ const TERMINAL_TOOLS: ToolDefinition[] = [
       },
       required: ['input']
     }
+  },
+  {
+    name: 'terminal_read_session_history',
+    description:
+      'Membaca riwayat eksekusi perintah terminal untuk proyek saat ini dari database dan log lokal.',
+    parameters: {
+      type: 'object',
+      properties: {
+        sessionId: {
+          type: 'string',
+          description: 'Filter berdasarkan ID sesi terminal.'
+        },
+        commandId: {
+          type: 'string',
+          description: 'Filter berdasarkan ID perintah tertentu.'
+        },
+        query: {
+          type: 'string',
+          description: 'Cari teks di dalam perintah yang dijalankan.'
+        },
+        tailLines: {
+          type: 'number',
+          description: 'Ambil N baris terakhir dari output log perintah.'
+        },
+        limit: {
+          type: 'number',
+          description: 'Membatasi jumlah baris riwayat perintah yang dikembalikan. Default: 20.'
+        }
+      }
+    }
   }
 ]
 
@@ -126,53 +159,129 @@ async function handleTerminalExec(
   const projectRoot = String(context.projectRoot ?? '')
   if (!projectRoot) return { error: 'Project root tidak tersedia di context' }
 
+  const projectId = context.projectId ? String(context.projectId) : ''
+  const agentId = context.agentId ? String(context.agentId) : null
+  const conversationId = context.conversationId ? String(context.conversationId) : null
+  const toolCallId = context.toolCallId ? String(context.toolCallId) : null
+
   const timeoutMs = Number(args.timeout ?? 30000)
   const sessionIdArg = args.sessionId ? String(args.sessionId) : undefined
 
   try {
     const sessionId = resolveSession(sessionIdArg, projectRoot)
 
-    // Wait for output sentinel matching: __CMD_FINISHED_CODE_(\d+)__
+    // Resolve project ID if not provided in context
+    let finalProjectId = projectId
+    if (!finalProjectId) {
+      const project = db.prepare('SELECT id FROM projects WHERE path = ?').get(projectRoot) as
+        | { id: string }
+        | undefined
+      if (project) {
+        finalProjectId = project.id
+      }
+    }
+
+    const session = terminalManager.getSession(sessionId)
+    if (!session) {
+      return { error: 'Sesi terminal tidak ditemukan' }
+    }
+
+    // 1. Generate commandId and initial record in DB
+    const commandId = randomUUID()
+    const startedAt = new Date().toISOString()
+
+    if (finalProjectId) {
+      db.prepare(`
+        INSERT INTO terminal_commands (
+          id, session_id, project_id, agent_id, conversation_id, tool_call_id, command, cwd, started_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `).run(
+        commandId,
+        sessionId,
+        finalProjectId,
+        agentId,
+        conversationId,
+        toolCallId,
+        command,
+        session.cwd,
+        startedAt
+      )
+    }
+
+    // Wait for output sentinel matching
     return new Promise((resolvePromise) => {
       let outputBuffer = ''
       let resolved = false
 
       const cleanup = () => {
         resolved = true
-        // Unbind or stop tracking this specific callback if we had custom listeners.
-        // PTY data will continue flowing normally to other listeners.
+      }
+
+      // Save log file helper
+      const saveLogFile = (cleanOutput: string) => {
+        try {
+          const logDir = join(projectRoot, '.workspace', 'logs', 'terminal', sessionId)
+          if (!existsSync(logDir)) {
+            mkdirSync(logDir, { recursive: true })
+          }
+          const logPath = join(logDir, `${commandId}.log`)
+          writeFileSync(logPath, cleanOutput, 'utf-8')
+          return logPath
+        } catch (err) {
+          console.error('Failed to save terminal log file:', err)
+          return null
+        }
+      }
+
+      // Update SQLite command entry helper
+      const updateCommandDb = (
+        exitCode: number | null,
+        timedOut: boolean,
+        cleanOutput: string,
+        logPath: string | null
+      ) => {
+        if (!finalProjectId) return
+        try {
+          const outputTail = cleanOutput.split('\n').slice(-100).join('\n')
+          db.prepare(`
+            UPDATE terminal_commands
+            SET exit_code = ?, timed_out = ?, output_tail = ?, log_path = ?, ended_at = ?
+            WHERE id = ?
+          `).run(
+            exitCode,
+            timedOut ? 1 : 0,
+            outputTail,
+            logPath,
+            new Date().toISOString(),
+            commandId
+          )
+        } catch (err) {
+          console.error('Failed to update SQLite terminal command:', err)
+        }
       }
 
       // 1. Setup timeout
       const timeoutTimer = setTimeout(() => {
         if (resolved) return
         cleanup()
+
+        const cleanOutput = maskSecrets(outputBuffer)
+        const logPath = saveLogFile(cleanOutput)
+        updateCommandDb(null, true, cleanOutput, logPath)
+
         resolvePromise({
           success: false,
-          error: `Eksekusi perintah timeout setelah ${timeoutMs / 1000} detik.`,
-          output: outputBuffer.slice(-10000), // Return tail of output
+          sessionId,
+          commandId,
+          command,
+          exitCode: null,
           timedOut: true,
-          sessionId
+          output: cleanOutput,
+          outputTruncated: true,
+          startedAt,
+          endedAt: new Date().toISOString()
         })
       }, timeoutMs)
-
-      // 2. We hook into the data stream via a temporary observer.
-      // Since terminalManager broadcasts to webContents, we can read the manager's buffer
-      // or track it via a runtime listener if needed.
-      // However, to make this robust, we can poll the manager's buffer periodically or hook into the session.
-      // Let's implement a listener/callback mechanism in terminalManager or check session data.
-      // Even simpler: since javascript is single-threaded in Electron's main process,
-      // we can subscribe to data events or inspect the buffer.
-      // Let's inspect the buffer length, or poll the buffer every 100ms.
-      // Polling is very simple and doesn't require modifying node-pty events.
-      // Wait, polling is simple, but we should make sure we read only new data.
-      // Let's poll the runtime session's buffer.
-      const session = (terminalManager as any).sessions.get(sessionId)
-      if (!session) {
-        clearTimeout(timeoutTimer)
-        resolvePromise({ error: 'Sesi terminal tidak ditemukan' })
-        return
-      }
 
       const initialBufferLength = session.buffer.length
       let lastCheckedIndex = initialBufferLength
@@ -181,7 +290,6 @@ async function handleTerminalExec(
       const sentinel = `__CMD_FINISHED_CODE_${Math.random().toString(36).slice(2)}__`
 
       // Send the command and command status echo
-      // We wrap command with parentheses to isolate it and get exit code safely
       const fullCommand = `(${command}); echo ""; echo "${sentinel}_$?"\r`
 
       terminalManager.write(sessionId, fullCommand)
@@ -207,16 +315,23 @@ async function handleTerminalExec(
             cleanup()
 
             const exitCode = parseInt(match[1], 10)
-            // Strip the sentinel and command echoing if possible, or just return clean output
-            const cleanOutput = outputBuffer
-              .replace(new RegExp(`\\r?\\n?${sentinel}_\\d+\\r?\\n?`), '')
-              .trim()
+            const cleanOutput = maskSecrets(
+              outputBuffer.replace(new RegExp(`\\r?\\n?${sentinel}_\\d+\\r?\\n?`), '').trim()
+            )
+            const logPath = saveLogFile(cleanOutput)
+            updateCommandDb(exitCode, false, cleanOutput, logPath)
 
             resolvePromise({
               success: exitCode === 0,
+              sessionId,
+              commandId,
+              command,
               exitCode,
+              timedOut: false,
               output: cleanOutput,
-              sessionId
+              outputTruncated: false,
+              startedAt,
+              endedAt: new Date().toISOString()
             })
           }
         }
@@ -226,11 +341,23 @@ async function handleTerminalExec(
           clearTimeout(timeoutTimer)
           clearInterval(intervalTimer)
           cleanup()
+
+          const cleanOutput = maskSecrets(outputBuffer)
+          const logPath = saveLogFile(cleanOutput)
+          updateCommandDb(null, false, cleanOutput, logPath)
+
           resolvePromise({
             success: false,
-            error: 'Sesi terminal keluar/mati selama eksekusi.',
-            output: outputBuffer,
-            sessionId
+            sessionId,
+            commandId,
+            command,
+            exitCode: null,
+            timedOut: false,
+            output: cleanOutput,
+            outputTruncated: false,
+            startedAt,
+            endedAt: new Date().toISOString(),
+            error: 'Sesi terminal keluar/mati selama eksekusi.'
           })
         }
       }, 100)
@@ -332,6 +459,91 @@ function handleTerminalSendInput(
   }
 }
 
+/**
+ * Tool Handler: terminal_read_session_history
+ */
+async function handleTerminalReadSessionHistory(
+  args: Record<string, unknown>,
+  context: Record<string, unknown>
+): Promise<Record<string, unknown>> {
+  const projectRoot = String(context.projectRoot ?? '')
+  if (!projectRoot) return { error: 'Project root tidak tersedia' }
+
+  try {
+    const project = db.prepare('SELECT id FROM projects WHERE path = ?').get(projectRoot) as
+      | { id: string }
+      | undefined
+
+    if (!project) return { error: `Project di path ${projectRoot} tidak ditemukan` }
+
+    const sessionId = args.sessionId ? String(args.sessionId) : undefined
+    const commandId = args.commandId ? String(args.commandId) : undefined
+    const query = args.query ? String(args.query) : undefined
+    const tailLines = args.tailLines ? Number(args.tailLines) : undefined
+    const limit = Number(args.limit ?? 20)
+
+    let sql = 'SELECT * FROM terminal_commands WHERE project_id = ?'
+    const params: any[] = [project.id]
+
+    if (sessionId) {
+      sql += ' AND session_id = ?'
+      params.push(sessionId)
+    }
+    if (commandId) {
+      sql += ' AND id = ?'
+      params.push(commandId)
+    }
+    if (query) {
+      sql += ' AND command LIKE ?'
+      params.push(`%${query}%`)
+    }
+
+    sql += ' ORDER BY started_at DESC LIMIT ?'
+    params.push(limit)
+
+    const commands = db.prepare(sql).all(...params) as any[]
+
+    const results = commands.map((c) => {
+      let output = c.output_tail || ''
+
+      // If specific command requested and log_path exists, read full output (or tail of it)
+      if (commandId && c.log_path && existsSync(c.log_path)) {
+        try {
+          const fullLog = readFileSync(c.log_path, 'utf-8')
+          if (tailLines && tailLines > 0) {
+            output = fullLog.split('\n').slice(-tailLines).join('\n')
+          } else {
+            output = fullLog
+          }
+        } catch (e) {
+          console.warn('Failed to read terminal log file:', e)
+        }
+      } else if (tailLines && tailLines > 0 && output) {
+        output = output.split('\n').slice(-tailLines).join('\n')
+      }
+
+      return {
+        commandId: c.id,
+        sessionId: c.session_id,
+        command: c.command,
+        cwd: c.cwd,
+        exitCode: c.exit_code,
+        timedOut: c.timed_out === 1,
+        startedAt: c.started_at,
+        endedAt: c.ended_at,
+        output
+      }
+    })
+
+    return {
+      history: results,
+      count: results.length
+    }
+  } catch (err) {
+    return { error: err instanceof Error ? err.message : String(err) }
+  }
+}
+
 export function registerTerminalTools(): void {
   TERMINAL_TOOLS.forEach((tool) => {
     switch (tool.name) {
@@ -339,13 +551,16 @@ export function registerTerminalTools(): void {
         toolRegistry.register(tool, handleTerminalListSessions)
         break
       case 'terminal_exec':
-        toolRegistry.register(tool, handleTerminalExec as any)
+        toolRegistry.register(tool, handleTerminalExec)
         break
       case 'terminal_read_output':
         toolRegistry.register(tool, handleTerminalReadOutput)
         break
       case 'terminal_send_input':
         toolRegistry.register(tool, handleTerminalSendInput)
+        break
+      case 'terminal_read_session_history':
+        toolRegistry.register(tool, handleTerminalReadSessionHistory)
         break
     }
   })

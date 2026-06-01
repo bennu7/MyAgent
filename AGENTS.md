@@ -156,7 +156,7 @@ MyAgent/
 │   ├── event-bus/         ← Event system (future)
 │   └── plugin-sdk/        ← MCP plugin system (future)
 ├── PRD.md                 ← ✅ PUSH - Product spec
-├── ISSUES.md              ← ⚠️ LOCAL ONLY - Task tracking
+├── ISSUES.md              ← ✅ PUSH - Task tracking
 └── AGENTS.md              ← ✅ PUSH - Development guide
 ```
 
