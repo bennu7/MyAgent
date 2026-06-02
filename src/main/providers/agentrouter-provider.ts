@@ -51,6 +51,14 @@ function messageToAgentRouterMessage(msg: Message): Record<string, unknown> {
   }
 }
 
+const AGENTROUTER_MODEL_REGISTRY: Record<string, { contextWindow: number }> = {
+  'deepseek-v4-flash': { contextWindow: 1000000 },
+  'deepseek-v4-pro': { contextWindow: 1000000 },
+  'claude-opus-4-6': { contextWindow: 200000 },
+  'claude-haiku-4-5-20251001': { contextWindow: 200000 },
+  'glm-5.1': { contextWindow: 128000 }
+}
+
 export class AgentRouterProvider implements ModelProvider {
   id = 'agentrouter'
   name = 'AgentRouter'
@@ -88,15 +96,19 @@ export class AgentRouterProvider implements ModelProvider {
         }>
       }
 
-      return data.data.map((model) => ({
-        id: model.id,
-        name: model.id,
-        displayName: model.id,
-        description: `Context: 128,000 tokens (Owned by: ${model.owned_by || 'custom'})`,
-        supportedMethods: ['generateContent'],
-        type: 'text' as const,
-        contextWindow: 128000
-      }))
+      return data.data.map((model) => {
+        const registered = AGENTROUTER_MODEL_REGISTRY[model.id]
+        const contextWindow = registered ? registered.contextWindow : 128000
+        return {
+          id: model.id,
+          name: model.id,
+          displayName: model.id,
+          description: `Context: ${contextWindow.toLocaleString()} tokens (Owned by: ${model.owned_by || 'custom'})`,
+          supportedMethods: ['generateContent'],
+          type: 'text' as const,
+          contextWindow
+        }
+      })
     } catch (error) {
       console.error('Error fetching AgentRouter models:', error)
       return []

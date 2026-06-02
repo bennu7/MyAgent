@@ -172,8 +172,11 @@ export default function ModelDropdown({ onOpen }: Props): React.JSX.Element {
               </p>
               {models.map((model) => {
                 const isSelected = model.name === selectedModel
-                const contextWindowStr = (model as any).contextWindow
-                  ? `${((model as any).contextWindow / 1000).toFixed(0)}K`
+                const cw = (model as any).contextWindow
+                const contextWindowStr = cw
+                  ? cw >= 1000000
+                    ? `${(cw / 1000000).toFixed(0)}M`
+                    : `${(cw / 1000).toFixed(0)}K`
                   : ''
                 const congestion = congestedModels[model.name]
                 const isCongested = !!congestion
