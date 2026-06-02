@@ -74,7 +74,7 @@ export interface IpcApi {
       agentId: string,
       prompt: string,
       model?: string,
-      options?: { projectId?: string; messageId?: string; sessionId?: string }
+      options?: { projectId?: string; messageId?: string; sessionId?: string; maxSteps?: number }
     ) => Promise<unknown>
     onStream: (callback: (data: { chunk: string; messageId: string }) => void) => () => void
     onStreamEnd: (
@@ -83,6 +83,9 @@ export interface IpcApi {
         assistantId?: string
         usage?: { inputTokens: number; outputTokens: number }
         durationMs?: number
+        stoppedReason?: 'completed' | 'max_steps'
+        steps?: number
+        maxSteps?: number
       }) => void
     ) => () => void
     onCompressing: (

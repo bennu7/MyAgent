@@ -41,6 +41,42 @@ import { terminalManager } from './terminal/terminal-manager'
 import { randomUUID } from 'crypto'
 import { classifyCommand } from './terminal/terminal-safety'
 
+const DEFAULT_MAX_AGENT_STEPS = 50
+const MIN_MAX_AGENT_STEPS = 1
+const MAX_MAX_AGENT_STEPS = 100
+
+type AgentStoppedReason = 'completed' | 'max_steps'
+
+function resolveMaxAgentSteps(value: unknown): number {
+  const parsed = Number(value)
+  if (!Number.isFinite(parsed)) return DEFAULT_MAX_AGENT_STEPS
+  return Math.min(MAX_MAX_AGENT_STEPS, Math.max(MIN_MAX_AGENT_STEPS, Math.floor(parsed)))
+}
+
+function buildMaxStepsWrapUpMessage(useEnglish: boolean, maxSteps: number): string {
+  if (useEnglish) {
+    return (
+      `Maximum tool steps reached (${maxSteps}). ` +
+      'Summarize what you found so far and answer the user. Do not request or use any more tools.'
+    )
+  }
+  return (
+    `Batas maksimum tool steps tercapai (${maxSteps}). ` +
+    'Ringkas temuan sejauh ini dan jawab user. Jangan minta atau gunakan tool lagi.'
+  )
+}
+
+function buildEmptyResponseFallback(
+  stoppedReason: AgentStoppedReason,
+  steps: number,
+  maxSteps: number
+): string {
+  if (stoppedReason === 'max_steps') {
+    return `Reached maximum tool steps (${steps}/${maxSteps}). The agent was interrupted before finishing.`
+  }
+  return 'The agent finished without a text response.'
+}
+
 // Initialize tools
 registerFilesystemTools()
 registerGitTools()
@@ -118,9 +154,23 @@ function buildSystemPrompt(
       systemPrompt += `## Architecture\n${arch}\n\n`
     }
 
-    systemPrompt += useEnglish
-      ? 'Use available tools to read files and explore the project structure as needed.\nRespond in the same language the user uses.\nWhen asked which LLM you use, say only that you run the model configured for this session. Do not name vendors, routing hosts, or edition strings.\n'
-      : 'Gunakan tools yang tersedia untuk membaca file dan menjelajahi struktur project sesuai kebutuhan.\n'
+    const toolGuidance = useEnglish
+      ? [
+          'Use available tools to read files and explore the project structure as needed.',
+          'Prefer readFile and searchCode over shell commands such as cat or grep.',
+          'Use terminal tools only when a shell is truly required; avoid interactive back-and-forth.',
+          'After terminal_exec, read output once instead of repeatedly calling terminal_read_output or terminal_send_input.',
+          'Respond in the same language the user uses.',
+          'When asked which LLM you use, say only that you run the model configured for this session. Do not name vendors, routing hosts, or edition strings.'
+        ].join('\n')
+      : [
+          'Gunakan tools yang tersedia untuk membaca file dan menjelajahi struktur project sesuai kebutuhan.',
+          'Utamakan readFile dan searchCode daripada perintah shell seperti cat atau grep.',
+          'Gunakan terminal tools hanya jika shell benar-benar diperlukan; hindari interaksi bolak-balik.',
+          'Setelah terminal_exec, baca output sekali saja alih-alih berulang kali memanggil terminal_read_output atau terminal_send_input.'
+        ].join('\n')
+
+    systemPrompt += `${toolGuidance}\n`
   }
 
   return { systemPrompt, projectPath }
@@ -487,7 +537,10 @@ export function registerIpcHandlers(): void {
   // ── Agent Execution ──────────────────────────────────────────
   ipcMain.handle(
     'agent:execute',
-    async (event, { agentId, prompt, model, projectId, messageId, sessionId }) => {
+    async (
+      event,
+      { agentId, prompt, model, projectId, messageId, sessionId, maxSteps: maxStepsInput }
+    ) => {
       const executionStartTime = Date.now()
       console.log(
         `Executing agent ${agentId} with model: ${model || 'default'} for session: ${sessionId}`
@@ -541,8 +594,10 @@ export function registerIpcHandlers(): void {
         }
 
         // ── 5. Agentic loop ──────────────────────────────────────
-        const MAX_STEPS = 20
+        const maxSteps = resolveMaxAgentSteps(maxStepsInput)
+        const useEnglishPrompt = provider.id === 'agentrouter'
         let steps = 0
+        let stoppedReason: AgentStoppedReason = 'completed'
         let fullResponse = ''
         const toolCallsToSave: any[] = []
 
@@ -562,15 +617,16 @@ export function registerIpcHandlers(): void {
 
         logGeminiAPIResponse(selectedModel, 0, 1, response.finishReason)
 
-        while (steps < MAX_STEPS && response.toolCalls && response.toolCalls.length > 0) {
+        while (response.toolCalls && response.toolCalls.length > 0) {
           // Check if execution was cancelled
           if (activeExecutions.get(messageId)?.cancelled) {
             console.log(`Agent execution cancelled at step ${steps}`)
             throw new Error('Agent execution cancelled by user')
           }
 
-          if (steps >= MAX_STEPS - 1) {
-            console.warn(`Agent reached maximum steps (${MAX_STEPS})`)
+          if (steps >= maxSteps) {
+            stoppedReason = 'max_steps'
+            console.warn(`Agent reached maximum steps (${maxSteps})`)
             break
           }
 
@@ -790,7 +846,50 @@ export function registerIpcHandlers(): void {
           steps++
         }
 
-        fullResponse = response.text || 'Agent completed execution'
+        const needsFinalSynthesis =
+          stoppedReason === 'max_steps' ||
+          (Boolean(response.toolCalls?.length) && !response.text?.trim())
+
+        if (needsFinalSynthesis) {
+          if (response.toolCalls?.length) {
+            messages.push({
+              role: 'assistant',
+              content: response.text,
+              toolCalls: response.toolCalls
+            })
+          }
+
+          messages.push({
+            role: 'user',
+            content: buildMaxStepsWrapUpMessage(useEnglishPrompt, maxSteps)
+          })
+
+          const contextLimit = tokenManager.getModelContextLimit(selectedModel, availableModels)
+          messages = trimMessagesToBudget(
+            messages,
+            systemPrompt,
+            tools,
+            tokenManager.getTokenBudget(contextLimit)
+          )
+
+          logGeminiAPICall(selectedModel, JSON.stringify(messages).length, 0)
+          const finalResponse = await provider.generate({
+            model: selectedModel,
+            system: systemPrompt,
+            messages,
+            tools: undefined
+          })
+          totalUsage.inputTokens += finalResponse.usage?.inputTokens || 0
+          totalUsage.outputTokens += finalResponse.usage?.outputTokens || 0
+          logGeminiAPIResponse(selectedModel, 0, 1, finalResponse.finishReason)
+          response = finalResponse
+        }
+
+        fullResponse =
+          response.text?.trim() || buildEmptyResponseFallback(stoppedReason, steps, maxSteps)
+        if (stoppedReason === 'max_steps') {
+          fullResponse += `\n\n---\n*Reached maximum tool steps (${steps}/${maxSteps}).*`
+        }
         const executionDuration = Date.now() - executionStartTime
 
         // ── 6. Stream response ───────────────────────────────────
@@ -844,7 +943,10 @@ export function registerIpcHandlers(): void {
           messageId,
           assistantId,
           usage: totalUsage,
-          durationMs: executionDuration
+          durationMs: executionDuration,
+          stoppedReason,
+          steps,
+          maxSteps
         })
 
         logAgentCompletion(agentId, steps, fullResponse.length, executionDuration)

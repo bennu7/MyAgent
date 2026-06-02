@@ -229,21 +229,25 @@ toolRegistry.register(MY_TOOL, async (args) => {
 
 // 3. Register in ipc.ts initialization
 import { registerMyTools } from './tools/my-tools'
-registerMyTools()  // Add to tools initialization section
+registerMyTools() // Add to tools initialization section
 ```
 
 #### Available Tools
 
 **Filesystem Tools** (`readFile`, `listFiles`, `searchCode`)
+
 - Read files, explore project structure, search code patterns
 
 **Git Tools** (`gitStatus`, `gitLog`, `gitDiff`, `gitBranch`, `gitRemote`)
+
 - Query repository state, view commit history, check differences
 
 **Terminal Tools** (`terminalExec`, `terminalListSessions`, `terminalSendInput`, etc.)
+
 - Execute terminal commands, manage PTY sessions, capture output
 
 **Search & Web Tools** (via MCP — NO API KEY REQUIRED)
+
 - `web_search_exa`: Search the web for current information, news, facts, articles
   - Returns clean, ready-to-use content from top results
   - Natural language queries (e.g., "blog post comparing React and Vue performance")
@@ -406,7 +410,7 @@ import { Button } from "@/components/ui/button"
 
 <div className="flex flex-col gap-2">
   <label className="text-sm font-medium text-foreground">Project Name</label>
-  <Input 
+  <Input
     placeholder="My Project"
     className="bg-muted border-border text-foreground"
   />
@@ -428,17 +432,19 @@ import { Button } from "@/components/ui/button"
 ##### Popover & Dropdown
 
 ```tsx
-import { 
+import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
-  DropdownMenuTrigger 
-} from "@/components/ui/dropdown-menu"
-import { Button } from "@/components/ui/button"
+  DropdownMenuTrigger
+} from '@/components/ui/dropdown-menu'
+import { Button } from '@/components/ui/button'
 
-<DropdownMenu>
+;<DropdownMenu>
   <DropdownMenuTrigger asChild>
-    <Button variant="outline" size="icon">⋮</Button>
+    <Button variant="outline" size="icon">
+      ⋮
+    </Button>
   </DropdownMenuTrigger>
   <DropdownMenuContent align="end" className="w-40">
     <DropdownMenuItem>Edit</DropdownMenuItem>
@@ -450,14 +456,17 @@ import { Button } from "@/components/ui/button"
 ##### Accordion (Expandable content)
 
 ```tsx
-import { Accordion, AccordionItem, AccordionTrigger, AccordionContent } from "@/components/ui/accordion"
+import {
+  Accordion,
+  AccordionItem,
+  AccordionTrigger,
+  AccordionContent
+} from '@/components/ui/accordion'
 
-<Accordion type="single" collapsible>
+;<Accordion type="single" collapsible>
   <AccordionItem value="item-1">
     <AccordionTrigger>Is this collapsed by default?</AccordionTrigger>
-    <AccordionContent>
-      Yes, use `defaultValue={undefined}` to collapse all
-    </AccordionContent>
+    <AccordionContent>Yes, use `defaultValue={undefined}` to collapse all</AccordionContent>
   </AccordionItem>
 </Accordion>
 ```
@@ -544,7 +553,9 @@ import { Copy, Check, Edit, Trash2, ChevronDown, Plus } from "lucide-react"
   <div className="text-sm font-semibold">Label</div>
   <div className="flex gap-2">
     <Button size="sm">Action 1</Button>
-    <Button size="sm" variant="outline">Action 2</Button>
+    <Button size="sm" variant="outline">
+      Action 2
+    </Button>
   </div>
 </div>
 
@@ -555,7 +566,7 @@ import { Copy, Check, Edit, Trash2, ChevronDown, Plus } from "lucide-react"
 
 ```tsx
 // ✅ Always include aria labels
-<button 
+<button
   onClick={handleCopy}
   aria-label="Copy message"
   title="Copy message"
@@ -581,6 +592,7 @@ import { Copy, Check, Edit, Trash2, ChevronDown, Plus } from "lucide-react"
 - **Radix UI**: [https://www.radix-ui.com](https://www.radix-ui.com) (Unstyled, accessible primitives)
 
 **Workflow untuk UI improvement:**
+
 1. Lihat existing component di `src/renderer/src/components/ui/` — sudah ada Button, Input, Dropdown, Accordion, Sheet, Dialog
 2. Identifikasi bagian UI yang bisa direfactor: replace custom styled divs dengan shadcn components
 3. Update className ke semantic tokens: `bg-background`, `text-foreground`, `border-border`, dll.

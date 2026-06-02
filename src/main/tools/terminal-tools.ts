@@ -6,6 +6,25 @@ import { randomUUID } from 'crypto'
 import { writeFileSync, readFileSync, existsSync, mkdirSync } from 'fs'
 import { join } from 'path'
 
+const ANSI_ESCAPE_PATTERN = /\u001b\[[0-9;?]*[ -/]*[@-~]/g
+const ZSH_AUTOCOMPLETE_NOISE = /^(?:\(%?\)|%|>\s*$|\(\)\s*$|cmdand\s+cmdand\s+cmdand)/
+
+function cleanTerminalOutputLines(lines: string[]): string[] {
+  return lines
+    .map((line) => line.replace(ANSI_ESCAPE_PATTERN, '').replace(/\r$/, '').trimEnd())
+    .filter((line) => {
+      const trimmed = line.trim()
+      if (!trimmed) return false
+      if (ZSH_AUTOCOMPLETE_NOISE.test(trimmed)) return false
+      if (/^[\s%()]+\(\)\s*$/.test(trimmed)) return false
+      return true
+    })
+}
+
+function cleanTerminalOutputText(text: string): string {
+  return cleanTerminalOutputLines(text.split('\n')).join('\n')
+}
+
 const TERMINAL_TOOLS: ToolDefinition[] = [
   {
     name: 'terminal_list_sessions',
@@ -269,7 +288,7 @@ async function handleTerminalExec(
         if (resolved) return
         cleanup()
 
-        const cleanOutput = maskSecrets(outputBuffer)
+        const cleanOutput = cleanTerminalOutputText(maskSecrets(outputBuffer))
         const logPath = saveLogFile(cleanOutput)
         updateCommandDb(null, true, cleanOutput, logPath)
 
@@ -319,8 +338,10 @@ async function handleTerminalExec(
             cleanup()
 
             const exitCode = parseInt(match[1], 10)
-            const cleanOutput = maskSecrets(
-              outputBuffer.replace(new RegExp(`\\r?\\n?${sentinel}_\\d+\\r?\\n?`), '').trim()
+            const cleanOutput = cleanTerminalOutputText(
+              maskSecrets(
+                outputBuffer.replace(new RegExp(`\\r?\\n?${sentinel}_\\d+\\r?\\n?`), '').trim()
+              )
             )
             const logPath = saveLogFile(cleanOutput)
             updateCommandDb(exitCode, false, cleanOutput, logPath)
@@ -346,7 +367,7 @@ async function handleTerminalExec(
           clearInterval(intervalTimer)
           cleanup()
 
-          const cleanOutput = maskSecrets(outputBuffer)
+          const cleanOutput = cleanTerminalOutputText(maskSecrets(outputBuffer))
           const logPath = saveLogFile(cleanOutput)
           updateCommandDb(null, false, cleanOutput, logPath)
 
@@ -425,7 +446,8 @@ function handleTerminalReadOutput(
 
   try {
     const sessionId = resolveSession(sessionIdArg, projectRoot)
-    const outputLines = terminalManager.readOutput(sessionId, lines)
+    const rawLines = terminalManager.readOutput(sessionId, lines)
+    const outputLines = cleanTerminalOutputLines(rawLines)
     return {
       sessionId,
       lines: outputLines,

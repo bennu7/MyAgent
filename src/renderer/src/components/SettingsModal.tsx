@@ -2,6 +2,7 @@ import { useState, useEffect, useRef } from 'react'
 import { useSettings } from '../hooks/useStores'
 import { useTheme } from '../hooks/useTheme'
 import ThemeSettings from './settings/ThemeSettings'
+import { Tabs, TabsList, TabsTrigger } from './ui/tabs'
 
 interface Props {
   onClose: () => void
@@ -29,7 +30,7 @@ export default function SettingsModal({ onClose }: Props): React.JSX.Element {
   >([])
   const [newModelId, setNewModelId] = useState('')
   const [newModelName, setNewModelName] = useState('')
-  const [newModelProvider, setNewModelProvider] = useState('opencode')
+  const [newModelProvider, setNewModelProvider] = useState('agentrouter')
   const overlayRef = useRef<HTMLDivElement>(null)
 
   // Load custom models on mount
@@ -88,7 +89,7 @@ export default function SettingsModal({ onClose }: Props): React.JSX.Element {
       await window.api.customModel.add(newModelId.trim(), newModelName.trim(), newModelProvider)
       setNewModelId('')
       setNewModelName('')
-      setNewModelProvider('openrouter')
+      setNewModelProvider('agentrouter')
       setSaved(true)
       setTimeout(() => setSaved(false), 2000)
       await loadCustomModels()
@@ -152,298 +153,402 @@ export default function SettingsModal({ onClose }: Props): React.JSX.Element {
 
         {/* Right Content Panel */}
         <div className="flex-1 flex flex-col min-w-0">
-          {/* Header */}
-          <div className="flex items-center justify-between px-6 py-4 border-b border-border bg-background/25">
-            <h2 className="text-sm font-semibold text-foreground">
-              {activeMenu === 'appearance' ? 'Appearance Settings' : 'API Provider Settings'}
-            </h2>
-            <button
-              onClick={onClose}
-              className="w-7 h-7 rounded-lg flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted transition-colors text-xs cursor-pointer"
-            >
-              ✕
-            </button>
-          </div>
-
-          {/* Tab Navigation for Providers (Only shown when activeMenu === 'providers') */}
-          {activeMenu === 'providers' && (
-            <div className="flex border-b border-border bg-background/50 overflow-x-auto shrink-0 scrollbar-none">
-              {PROVIDERS.map((provider) => (
-                <button
-                  key={provider.id}
-                  onClick={() => {
-                    setActiveTab(provider.id)
-                    setNewKey('')
-                    setNewModelId('')
-                    setNewModelName('')
-                    setError('')
-                  }}
-                  className={`flex-1 min-w-[80px] px-3 py-3 text-[11px] font-medium transition-colors border-b-2 whitespace-nowrap cursor-pointer ${
-                    activeTab === provider.id
-                      ? 'border-accent text-accent'
-                      : 'border-transparent text-muted-foreground hover:text-foreground'
-                  }`}
-                >
-                  <span className="mr-1">{provider.icon}</span>
-                  {provider.name}
-                </button>
-              ))}
+          <Tabs
+            value={activeTab}
+            onValueChange={(value) => {
+              setActiveTab(value)
+              setNewKey('')
+              setNewModelId('')
+              setNewModelName('')
+              setError('')
+            }}
+            className="flex-1 flex flex-col min-w-0"
+          >
+            {/* Header */}
+            <div className="flex items-center justify-between px-6 py-4 border-b border-border bg-background/25 shrink-0">
+              <h2 className="text-sm font-semibold text-foreground">
+                {activeMenu === 'appearance' ? 'Appearance Settings' : 'API Provider Settings'}
+              </h2>
+              <button
+                onClick={onClose}
+                className="w-7 h-7 rounded-lg flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted transition-colors text-xs cursor-pointer"
+              >
+                ✕
+              </button>
             </div>
-          )}
 
-          {/* Main Content Area */}
-          <div className="p-6 overflow-y-auto flex-1 space-y-5">
-            {activeMenu === 'appearance' ? (
-              <ThemeSettings currentTheme={theme} onThemeChange={setTheme} />
-            ) : (
-              <>
-                {activeTab === 'custom' ? (
-                  <>
-                    {/* Custom Models Section */}
-                    <div className="space-y-4">
-                      <div>
-                        <label className="block text-[11px] font-medium text-muted-foreground mb-1">
-                          Model ID
-                        </label>
-                        <input
-                          type="text"
-                          value={newModelId}
-                          onChange={(e) => setNewModelId(e.target.value)}
-                          placeholder="e.g., deepseek/deepseek-v4-flash:free"
-                          className="w-full px-3 py-2 rounded-lg bg-background border border-border text-foreground placeholder-muted-foreground focus:outline-none focus:border-accent transition-colors text-xs"
-                        />
-                      </div>
-
-                      <div>
-                        <label className="block text-[11px] font-medium text-muted-foreground mb-1">
-                          Display Name
-                        </label>
-                        <input
-                          type="text"
-                          value={newModelName}
-                          onChange={(e) => setNewModelName(e.target.value)}
-                          placeholder="e.g., DeepSeek V4 Flash"
-                          className="w-full px-3 py-2 rounded-lg bg-background border border-border text-foreground placeholder-muted-foreground focus:outline-none focus:border-accent transition-colors text-xs"
-                        />
-                      </div>
-
-                      <div>
-                        <label className="block text-[11px] font-medium text-muted-foreground mb-1">
-                          Provider
-                        </label>
-                        <select
-                          value={newModelProvider}
-                          onChange={(e) => setNewModelProvider(e.target.value)}
-                          className="w-full px-3 py-2 rounded-lg bg-background border border-border text-foreground focus:outline-none focus:border-accent transition-colors text-xs"
-                        >
-                          <option value="openrouter">OpenRouter</option>
-                          <option value="agentrouter">AgentRouter</option>
-                          <option value="openai">OpenAI</option>
-                          <option value="gemini">Gemini</option>
-                          <option value="opencode">OpenCode</option>
-                        </select>
-                      </div>
-
-                      {error && <p className="text-xs text-destructive">{error}</p>}
-                      {saved && <p className="text-xs text-accent">✓ Model added</p>}
-
-                      <button
-                        onClick={handleAddCustomModel}
-                        className="w-full px-4 py-2 rounded-lg bg-accent hover:bg-accent/80 text-accent-foreground font-medium transition-colors text-sm cursor-pointer"
-                      >
-                        Add Model
-                      </button>
-
-                      {/* Custom Models List */}
-                      {customModels.length > 0 && (
-                        <div className="space-y-2 pt-2 border-t border-border">
-                          <p className="text-[11px] font-medium text-muted-foreground">
-                            Added Models:
-                          </p>
-                          <div className="grid grid-cols-1 gap-2 max-h-[200px] overflow-y-auto pr-1">
-                            {customModels.map((model) => (
-                              <div
-                                key={model.model_id}
-                                className="flex items-center justify-between p-2.5 rounded-lg bg-background border border-border"
-                              >
-                                <div className="flex-1 min-w-0">
-                                  <p className="text-xs font-medium text-foreground truncate">
-                                    {model.display_name}
-                                  </p>
-                                  <p className="text-[10px] text-muted-foreground truncate">
-                                    {model.model_id}
-                                  </p>
-                                  <p className="text-[9px] text-accent/80 uppercase font-semibold mt-0.5">
-                                    {model.provider}
-                                  </p>
-                                </div>
-                                <button
-                                  onClick={() => handleRemoveCustomModel(model.model_id)}
-                                  className="ml-2 px-2 py-1 rounded text-[10px] bg-destructive/10 text-destructive hover:bg-destructive/20 transition-colors cursor-pointer"
-                                >
-                                  Delete
-                                </button>
-                              </div>
-                            ))}
-                          </div>
-                        </div>
-                      )}
-                    </div>
-                  </>
-                ) : (
-                  <>
-                    <div className="space-y-4">
-                      {/* API Key Section */}
-                      <div className="p-3.5 rounded-xl bg-background border border-border flex items-center justify-between">
-                        <div className="space-y-0.5">
-                          <span className="text-[10px] text-muted-foreground uppercase font-semibold tracking-wider">
-                            Status
-                          </span>
-                          {isConfigured ? (
-                            <p className="font-mono text-xs text-muted-foreground mt-0.5">
-                              ••••••••••••{currentProvider?.apiKey?.slice(-4)}
-                            </p>
-                          ) : (
-                            <p className="text-xs text-muted-foreground mt-0.5">Not configured</p>
-                          )}
-                        </div>
-                        <span
-                          className={`text-[10px] font-semibold px-2 py-0.5 rounded-full ${
-                            isConfigured
-                              ? 'bg-accent/10 text-accent border border-accent/20'
-                              : 'bg-warning/10 text-warning border border-warning/20'
-                          }`}
-                        >
-                          {isConfigured ? 'ACTIVE' : 'INACTIVE'}
-                        </span>
-                      </div>
-
-                      <div className="space-y-2">
-                        <label className="block text-[11px] font-medium text-muted-foreground">
-                          {currentProvider?.name} API Key
-                        </label>
-                        <input
-                          type="password"
-                          value={newKey}
-                          onChange={(e) => setNewKey(e.target.value)}
-                          placeholder={`Enter ${currentProvider?.name} API key here...`}
-                          className="w-full px-3 py-2 rounded-lg bg-background border border-border text-foreground placeholder-muted-foreground focus:outline-none focus:border-accent transition-colors text-xs"
-                        />
-                      </div>
-
-                      {error && <p className="text-xs text-destructive">{error}</p>}
-                      {saved && <p className="text-xs text-accent">✓ API Key saved</p>}
-
-                      <button
-                        onClick={handleSave}
-                        className="w-full px-4 py-2 rounded-lg bg-accent hover:bg-accent/80 text-accent-foreground font-medium transition-colors text-sm cursor-pointer"
-                      >
-                        Save
-                      </button>
-
-                      {/* Special Input Manual List ID AI for OpenCode */}
-                      {activeTab === 'opencode' && isConfigured && (
-                        <div className="pt-4 border-t border-border space-y-3">
-                          <h3 className="text-xs font-semibold text-foreground">
-                            Manage Manual OpenCode Models
-                          </h3>
-                          <div className="space-y-3 p-3.5 rounded-xl bg-background border border-border">
-                            <div>
-                              <label className="block text-[10px] font-medium text-muted-foreground mb-1">
-                                Model ID
-                              </label>
-                              <input
-                                type="text"
-                                value={newModelId}
-                                onChange={(e) => setNewModelId(e.target.value)}
-                                placeholder="e.g., opencode/deepseek-r1-custom"
-                                className="w-full px-3 py-1.5 rounded-lg bg-muted border border-border text-foreground placeholder-muted-foreground focus:outline-none focus:border-accent transition-colors text-xs"
-                              />
-                            </div>
-                            <div>
-                              <label className="block text-[10px] font-medium text-muted-foreground mb-1">
-                                Display Name
-                              </label>
-                              <input
-                                type="text"
-                                value={newModelName}
-                                onChange={(e) => setNewModelName(e.target.value)}
-                                placeholder="e.g., DeepSeek R1 Custom"
-                                className="w-full px-3 py-1.5 rounded-lg bg-muted border border-border text-foreground placeholder-muted-foreground focus:outline-none focus:border-accent transition-colors text-xs"
-                              />
-                            </div>
-                            <button
-                              onClick={async () => {
-                                if (!newModelId.trim() || !newModelName.trim()) {
-                                  setError('Model ID and display name cannot be empty')
-                                  return
-                                }
-                                setError('')
-                                try {
-                                  await window.api.customModel.add(
-                                    newModelId.trim(),
-                                    newModelName.trim(),
-                                    'opencode'
-                                  )
-                                  setNewModelId('')
-                                  setNewModelName('')
-                                  setSaved(true)
-                                  setTimeout(() => setSaved(false), 2000)
-                                  await loadCustomModels()
-                                  window.dispatchEvent(new Event('custom-models-updated'))
-                                } catch (err) {
-                                  setError(
-                                    err instanceof Error ? err.message : 'Failed to add model'
-                                  )
-                                }
-                              }}
-                              className="w-full px-3 py-1.5 rounded-lg bg-accent hover:bg-accent/80 text-accent-foreground font-medium transition-colors text-xs cursor-pointer"
-                            >
-                              Add OpenCode Model
-                            </button>
-                          </div>
-
-                          {/* Custom OpenCode Models List */}
-                          {customModels.filter((m) => m.provider === 'opencode').length > 0 && (
-                            <div className="space-y-2 mt-3">
-                              <p className="text-[10px] font-semibold text-muted-foreground tracking-wider uppercase">
-                                Registered Custom Models:
-                              </p>
-                              <div className="grid grid-cols-1 gap-2 max-h-[150px] overflow-y-auto pr-1">
-                                {customModels
-                                  .filter((m) => m.provider === 'opencode')
-                                  .map((model) => (
-                                    <div
-                                      key={model.model_id}
-                                      className="flex items-center justify-between p-2.5 rounded-lg bg-background border border-border"
-                                    >
-                                      <div className="flex-1 min-w-0">
-                                        <p className="text-xs font-medium text-foreground truncate">
-                                          {model.display_name}
-                                        </p>
-                                        <p className="text-[10px] text-muted-foreground truncate">
-                                          {model.model_id}
-                                        </p>
-                                      </div>
-                                      <button
-                                        onClick={() => handleRemoveCustomModel(model.model_id)}
-                                        className="ml-2 px-2 py-1 rounded text-[10px] bg-destructive/10 text-destructive hover:bg-destructive/20 transition-colors cursor-pointer"
-                                      >
-                                        Delete
-                                      </button>
-                                    </div>
-                                  ))}
-                              </div>
-                            </div>
-                          )}
-                        </div>
-                      )}
-                    </div>
-                  </>
-                )}
-              </>
+            {/* Tab Navigation for Providers (Only shown when activeMenu === 'providers') */}
+            {activeMenu === 'providers' && (
+              <TabsList className="flex border-b border-border bg-background/50 overflow-x-auto shrink-0 scrollbar-none w-full justify-start rounded-none h-auto p-0 bg-transparent">
+                {PROVIDERS.map((provider) => (
+                  <TabsTrigger
+                    key={provider.id}
+                    value={provider.id}
+                    className="flex-1 min-w-[80px] px-3 py-3 text-[11px] font-medium transition-colors border-b-2 whitespace-nowrap rounded-none border-transparent data-[state=active]:border-accent data-[state=active]:text-accent data-[state=active]:bg-transparent hover:text-foreground text-muted-foreground bg-transparent shadow-none"
+                  >
+                    <span className="mr-1">{provider.icon}</span>
+                    {provider.name}
+                  </TabsTrigger>
+                ))}
+              </TabsList>
             )}
-          </div>
+
+            {/* Main Content Area */}
+            <div className="p-6 overflow-y-auto flex-1 space-y-5">
+              {activeMenu === 'appearance' ? (
+                <ThemeSettings currentTheme={theme} onThemeChange={setTheme} />
+              ) : (
+                <>
+                  {activeTab === 'custom' ? (
+                    <>
+                      {/* Custom Models Section */}
+                      <div className="space-y-4">
+                        <div>
+                          <label className="block text-[11px] font-medium text-muted-foreground mb-1">
+                            Model ID
+                          </label>
+                          <input
+                            type="text"
+                            value={newModelId}
+                            onChange={(e) => setNewModelId(e.target.value)}
+                            placeholder="e.g., deepseek/deepseek-v4-flash:free"
+                            className="w-full px-3 py-2 rounded-lg bg-background border border-border text-foreground placeholder-muted-foreground focus:outline-none focus:border-accent transition-colors text-xs"
+                          />
+                        </div>
+
+                        <div>
+                          <label className="block text-[11px] font-medium text-muted-foreground mb-1">
+                            Display Name
+                          </label>
+                          <input
+                            type="text"
+                            value={newModelName}
+                            onChange={(e) => setNewModelName(e.target.value)}
+                            placeholder="e.g., DeepSeek V4 Flash"
+                            className="w-full px-3 py-2 rounded-lg bg-background border border-border text-foreground placeholder-muted-foreground focus:outline-none focus:border-accent transition-colors text-xs"
+                          />
+                        </div>
+
+                        <div>
+                          <label className="block text-[11px] font-medium text-muted-foreground mb-1">
+                            Provider
+                          </label>
+                          <select
+                            value={newModelProvider}
+                            onChange={(e) => setNewModelProvider(e.target.value)}
+                            className="w-full px-3 py-2 rounded-lg bg-background border border-border text-foreground focus:outline-none focus:border-accent transition-colors text-xs"
+                          >
+                            <option value="agentrouter">AgentRouter</option>
+                            <option value="openai">OpenAI</option>
+                            <option value="gemini">Gemini</option>
+                          </select>
+                        </div>
+
+                        {error && <p className="text-xs text-destructive">{error}</p>}
+                        {saved && <p className="text-xs text-accent">✓ Model added</p>}
+
+                        <button
+                          onClick={handleAddCustomModel}
+                          className="w-full px-4 py-2 rounded-lg bg-accent hover:bg-accent/80 text-accent-foreground font-medium transition-colors text-sm cursor-pointer"
+                        >
+                          Add Model
+                        </button>
+
+                        {/* Custom Models List */}
+                        {customModels.filter(
+                          (m) => m.provider !== 'opencode' && m.provider !== 'openrouter'
+                        ).length > 0 && (
+                          <div className="space-y-2 pt-2 border-t border-border">
+                            <p className="text-[11px] font-medium text-muted-foreground">
+                              Added Models:
+                            </p>
+                            <div className="grid grid-cols-1 gap-2 max-h-[200px] overflow-y-auto pr-1">
+                              {customModels
+                                .filter(
+                                  (m) => m.provider !== 'opencode' && m.provider !== 'openrouter'
+                                )
+                                .map((model) => (
+                                  <div
+                                    key={model.model_id}
+                                    className="flex items-center justify-between p-2.5 rounded-lg bg-background border border-border"
+                                  >
+                                    <div className="flex-1 min-w-0">
+                                      <p className="text-xs font-medium text-foreground truncate">
+                                        {model.display_name}
+                                      </p>
+                                      <p className="text-[10px] text-muted-foreground truncate">
+                                        {model.model_id}
+                                      </p>
+                                      <p className="text-[9px] text-accent/80 uppercase font-semibold mt-0.5">
+                                        {model.provider}
+                                      </p>
+                                    </div>
+                                    <button
+                                      onClick={() => handleRemoveCustomModel(model.model_id)}
+                                      className="ml-2 px-2 py-1 rounded text-[10px] bg-destructive/10 text-destructive hover:bg-destructive/20 transition-colors cursor-pointer"
+                                    >
+                                      Delete
+                                    </button>
+                                  </div>
+                                ))}
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    </>
+                  ) : (
+                    <>
+                      <div className="space-y-4">
+                        {/* API Key Section */}
+                        <div className="p-3.5 rounded-xl bg-background border border-border flex items-center justify-between">
+                          <div className="space-y-0.5">
+                            <span className="text-[10px] text-muted-foreground uppercase font-semibold tracking-wider">
+                              Status
+                            </span>
+                            {isConfigured ? (
+                              <p className="font-mono text-xs text-muted-foreground mt-0.5">
+                                ••••••••••••{currentProvider?.apiKey?.slice(-4)}
+                              </p>
+                            ) : (
+                              <p className="text-xs text-muted-foreground mt-0.5">Not configured</p>
+                            )}
+                          </div>
+                          <span
+                            className={`text-[10px] font-semibold px-2 py-0.5 rounded-full ${
+                              isConfigured
+                                ? 'bg-accent/10 text-accent border border-accent/20'
+                                : 'bg-warning/10 text-warning border border-warning/20'
+                            }`}
+                          >
+                            {isConfigured ? 'ACTIVE' : 'INACTIVE'}
+                          </span>
+                        </div>
+
+                        <div className="space-y-2">
+                          <label className="block text-[11px] font-medium text-muted-foreground">
+                            {currentProvider?.name} API Key
+                          </label>
+                          <input
+                            type="password"
+                            value={newKey}
+                            onChange={(e) => setNewKey(e.target.value)}
+                            placeholder={`Enter ${currentProvider?.name} API key here...`}
+                            className="w-full px-3 py-2 rounded-lg bg-background border border-border text-foreground placeholder-muted-foreground focus:outline-none focus:border-accent transition-colors text-xs"
+                          />
+                        </div>
+
+                        {error && <p className="text-xs text-destructive">{error}</p>}
+                        {saved && <p className="text-xs text-accent">✓ API Key saved</p>}
+
+                        <button
+                          onClick={handleSave}
+                          className="w-full px-4 py-2 rounded-lg bg-accent hover:bg-accent/80 text-accent-foreground font-medium transition-colors text-sm cursor-pointer"
+                        >
+                          Save
+                        </button>
+
+                        {/* Special Input Manual List ID AI for OpenCode */}
+                        {activeTab === 'opencode' && isConfigured && (
+                          <div className="pt-4 border-t border-border space-y-3">
+                            <h3 className="text-xs font-semibold text-foreground">
+                              Manage Manual OpenCode Models
+                            </h3>
+                            <div className="space-y-3 p-3.5 rounded-xl bg-background border border-border">
+                              <div>
+                                <label className="block text-[10px] font-medium text-muted-foreground mb-1">
+                                  Model ID
+                                </label>
+                                <input
+                                  type="text"
+                                  value={newModelId}
+                                  onChange={(e) => setNewModelId(e.target.value)}
+                                  placeholder="e.g., opencode/deepseek-r1-custom"
+                                  className="w-full px-3 py-1.5 rounded-lg bg-muted border border-border text-foreground placeholder-muted-foreground focus:outline-none focus:border-accent transition-colors text-xs"
+                                />
+                              </div>
+                              <div>
+                                <label className="block text-[10px] font-medium text-muted-foreground mb-1">
+                                  Display Name
+                                </label>
+                                <input
+                                  type="text"
+                                  value={newModelName}
+                                  onChange={(e) => setNewModelName(e.target.value)}
+                                  placeholder="e.g., DeepSeek R1 Custom"
+                                  className="w-full px-3 py-1.5 rounded-lg bg-muted border border-border text-foreground placeholder-muted-foreground focus:outline-none focus:border-accent transition-colors text-xs"
+                                />
+                              </div>
+                              <button
+                                onClick={async () => {
+                                  if (!newModelId.trim() || !newModelName.trim()) {
+                                    setError('Model ID and display name cannot be empty')
+                                    return
+                                  }
+                                  setError('')
+                                  try {
+                                    await window.api.customModel.add(
+                                      newModelId.trim(),
+                                      newModelName.trim(),
+                                      'opencode'
+                                    )
+                                    setNewModelId('')
+                                    setNewModelName('')
+                                    setSaved(true)
+                                    setTimeout(() => setSaved(false), 2000)
+                                    await loadCustomModels()
+                                    window.dispatchEvent(new Event('custom-models-updated'))
+                                  } catch (err) {
+                                    setError(
+                                      err instanceof Error ? err.message : 'Failed to add model'
+                                    )
+                                  }
+                                }}
+                                className="w-full px-3 py-1.5 rounded-lg bg-accent hover:bg-accent/80 text-accent-foreground font-medium transition-colors text-xs cursor-pointer"
+                              >
+                                Add OpenCode Model
+                              </button>
+                            </div>
+
+                            {/* Custom OpenCode Models List */}
+                            {customModels.filter((m) => m.provider === 'opencode').length > 0 && (
+                              <div className="space-y-2 mt-3">
+                                <p className="text-[10px] font-semibold text-muted-foreground tracking-wider uppercase">
+                                  Registered Custom Models:
+                                </p>
+                                <div className="grid grid-cols-1 gap-2 max-h-[150px] overflow-y-auto pr-1">
+                                  {customModels
+                                    .filter((m) => m.provider === 'opencode')
+                                    .map((model) => (
+                                      <div
+                                        key={model.model_id}
+                                        className="flex items-center justify-between p-2.5 rounded-lg bg-background border border-border"
+                                      >
+                                        <div className="flex-1 min-w-0">
+                                          <p className="text-xs font-medium text-foreground truncate">
+                                            {model.display_name}
+                                          </p>
+                                          <p className="text-[10px] text-muted-foreground truncate">
+                                            {model.model_id}
+                                          </p>
+                                        </div>
+                                        <button
+                                          onClick={() => handleRemoveCustomModel(model.model_id)}
+                                          className="ml-2 px-2 py-1 rounded text-[10px] bg-destructive/10 text-destructive hover:bg-destructive/20 transition-colors cursor-pointer"
+                                        >
+                                          Delete
+                                        </button>
+                                      </div>
+                                    ))}
+                                </div>
+                              </div>
+                            )}
+                          </div>
+                        )}
+
+                        {/* Special Input Manual List ID AI for OpenRouter */}
+                        {activeTab === 'openrouter' && isConfigured && (
+                          <div className="pt-4 border-t border-border space-y-3">
+                            <h3 className="text-xs font-semibold text-foreground">
+                              Manage Manual OpenRouter Models
+                            </h3>
+                            <div className="space-y-3 p-3.5 rounded-xl bg-background border border-border">
+                              <div>
+                                <label className="block text-[10px] font-medium text-muted-foreground mb-1">
+                                  Model ID
+                                </label>
+                                <input
+                                  type="text"
+                                  value={newModelId}
+                                  onChange={(e) => setNewModelId(e.target.value)}
+                                  placeholder="e.g., deepseek/deepseek-v4-flash:free"
+                                  className="w-full px-3 py-1.5 rounded-lg bg-muted border border-border text-foreground placeholder-muted-foreground focus:outline-none focus:border-accent transition-colors text-xs"
+                                />
+                              </div>
+                              <div>
+                                <label className="block text-[10px] font-medium text-muted-foreground mb-1">
+                                  Display Name
+                                </label>
+                                <input
+                                  type="text"
+                                  value={newModelName}
+                                  onChange={(e) => setNewModelName(e.target.value)}
+                                  placeholder="e.g., DeepSeek V4 Flash"
+                                  className="w-full px-3 py-1.5 rounded-lg bg-muted border border-border text-foreground placeholder-muted-foreground focus:outline-none focus:border-accent transition-colors text-xs"
+                                />
+                              </div>
+                              <button
+                                onClick={async () => {
+                                  if (!newModelId.trim() || !newModelName.trim()) {
+                                    setError('Model ID and display name cannot be empty')
+                                    return
+                                  }
+                                  setError('')
+                                  try {
+                                    await window.api.customModel.add(
+                                      newModelId.trim(),
+                                      newModelName.trim(),
+                                      'openrouter'
+                                    )
+                                    setNewModelId('')
+                                    setNewModelName('')
+                                    setSaved(true)
+                                    setTimeout(() => setSaved(false), 2000)
+                                    await loadCustomModels()
+                                    window.dispatchEvent(new Event('custom-models-updated'))
+                                  } catch (err) {
+                                    setError(
+                                      err instanceof Error ? err.message : 'Failed to add model'
+                                    )
+                                  }
+                                }}
+                                className="w-full px-3 py-1.5 rounded-lg bg-accent hover:bg-accent/80 text-accent-foreground font-medium transition-colors text-xs cursor-pointer"
+                              >
+                                Add OpenRouter Model
+                              </button>
+                            </div>
+
+                            {/* Custom OpenRouter Models List */}
+                            {customModels.filter((m) => m.provider === 'openrouter').length > 0 && (
+                              <div className="space-y-2 mt-3">
+                                <p className="text-[10px] font-semibold text-muted-foreground tracking-wider uppercase">
+                                  Registered Custom Models:
+                                </p>
+                                <div className="grid grid-cols-1 gap-2 max-h-[150px] overflow-y-auto pr-1">
+                                  {customModels
+                                    .filter((m) => m.provider === 'openrouter')
+                                    .map((model) => (
+                                      <div
+                                        key={model.model_id}
+                                        className="flex items-center justify-between p-2.5 rounded-lg bg-background border border-border"
+                                      >
+                                        <div className="flex-1 min-w-0">
+                                          <p className="text-xs font-medium text-foreground truncate">
+                                            {model.display_name}
+                                          </p>
+                                          <p className="text-[10px] text-muted-foreground truncate">
+                                            {model.model_id}
+                                          </p>
+                                        </div>
+                                        <button
+                                          onClick={() => handleRemoveCustomModel(model.model_id)}
+                                          className="ml-2 px-2 py-1 rounded text-[10px] bg-destructive/10 text-destructive hover:bg-destructive/20 transition-colors cursor-pointer"
+                                        >
+                                          Delete
+                                        </button>
+                                      </div>
+                                    ))}
+                                </div>
+                              </div>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    </>
+                  )}
+                </>
+              )}
+            </div>
+          </Tabs>
         </div>
       </div>
     </div>

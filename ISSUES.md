@@ -6,10 +6,12 @@
 
 ## ISSUE-032: Penanganan Error 400 Content-Blocked pada AgentRouter API
 
-**Status:** 🔲 BELUM DIKERJAKAN (Lokal commit sudah dilakukan, rencana dilanjutkan besok di device berbeda)
+**Status:** ✅ SELESAI
 
 **Deskripsi:**
 Model DeepSeek yang digunakan via AgentRouter.org sering mengalami error `400 - {"error":{"code":"content-blocked", ...}}`. Hal ini disebabkan oleh filter moderasi konten (content moderation) dari upstream gateway (Tiongkok/DeepSeek) yang sangat sensitif dan agresif terhadap kata-kata atau frasa tertentu dalam Bahasa Indonesia.
+
+Kami telah mengimplementasikan translasi otomatis pada outbound payload di `agentrouter-sanitize.ts` untuk frasa pemicu blokir seperti "kamu sebagai" -> "you as" dan sejenisnya, dengan menambahkan instruksi kondisional `(please use Indonesian language for your response)` saat terdeteksi penggantian frasa. Kami juga menyelaraskan Tabs pada Settings modal dan form penambahan kustom model OpenRouter.
 
 ### Status Konektivitas & API Integrasi Saat Ini:
 

@@ -37,8 +37,12 @@ const api = {
     rename: (sessionId, title) => ipcRenderer.invoke('terminal:rename', { sessionId, title })
   },
   agent: {
-    execute: (agentId, prompt, model, options?: { projectId?: string; messageId?: string }) =>
-      ipcRenderer.invoke('agent:execute', { agentId, prompt, model, ...options }),
+    execute: (
+      agentId,
+      prompt,
+      model,
+      options?: { projectId?: string; messageId?: string; sessionId?: string; maxSteps?: number }
+    ) => ipcRenderer.invoke('agent:execute', { agentId, prompt, model, ...options }),
     onStream: (cb) => {
       const listener = (_: unknown, data: any) => cb(data)
       ipcRenderer.on('agent:stream', listener)

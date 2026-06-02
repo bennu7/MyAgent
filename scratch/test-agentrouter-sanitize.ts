@@ -48,6 +48,14 @@ const cases: Array<{ label: string; input: string }> = [
     label: 'spesifiknya inflection',
     input:
       'jadi versi spesifiknya tergantung dari setup yang digunakan. Ada yang bisa aku bantu untuk project ini?'
+  },
+  {
+    label: 'User roleplay prompt: kamu sebagai software ai engineer',
+    input: 'kamu sebagai software ai engineer senior, berikan masukan dan saran terkait project ini'
+  },
+  {
+    label: 'User prompt: berikan masukan terkait project ini',
+    input: 'Tolong berikan masukan dan saran terkait proyek ini'
   }
 ]
 

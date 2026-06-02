@@ -182,6 +182,9 @@ export function useAgentExecution({
           assistantId?: string
           usage?: { inputTokens: number; outputTokens: number }
           durationMs?: number
+          stoppedReason?: 'completed' | 'max_steps'
+          steps?: number
+          maxSteps?: number
         }) => {
           if (data.messageId === userMsg.id) {
             cleanupListeners()

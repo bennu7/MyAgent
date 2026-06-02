@@ -45,18 +45,24 @@ function messageToAgentRouterMessage(msg: Message): Record<string, unknown> {
     }
   }
 
+  const sanitized = sanitizeForAgentRouter(msg.content || '')
+  const hasIndonesianRequest =
+    msg.role === 'user' && /[a-z]/i.test(msg.content || '') && msg.content !== sanitized
+
   return {
     role: msg.role === 'assistant' ? 'assistant' : 'user',
-    content: sanitizeForAgentRouter(msg.content || '')
+    content: hasIndonesianRequest
+      ? `${sanitized} (please use Indonesian language for your response)`
+      : sanitized
   }
 }
 
 const AGENTROUTER_MODEL_REGISTRY: Record<string, { contextWindow: number }> = {
+  'glm-5.1': { contextWindow: 200000 },
   'deepseek-v4-flash': { contextWindow: 1000000 },
   'deepseek-v4-pro': { contextWindow: 1000000 },
   'claude-opus-4-6': { contextWindow: 200000 },
-  'claude-haiku-4-5-20251001': { contextWindow: 200000 },
-  'glm-5.1': { contextWindow: 128000 }
+  'claude-haiku-4-5-20251001': { contextWindow: 200000 }
 }
 
 export class AgentRouterProvider implements ModelProvider {

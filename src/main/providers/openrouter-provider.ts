@@ -8,6 +8,7 @@ import type {
   ToolCall
 } from './types'
 import { toolRegistry } from '../tools/tool-registry'
+import { customModelService } from '../services/custom-model-service'
 
 function messageToOpenRouterMessage(msg: Message): Record<string, unknown> {
   if (msg.role === 'tool') {
@@ -49,8 +50,26 @@ export class OpenRouterProvider implements ModelProvider {
   }
 
   async listModels(): Promise<ModelInfo[]> {
+    let manualModels: ModelInfo[] = []
+    try {
+      const customModels = customModelService
+        .listCustomModels()
+        .filter((m) => m.provider === 'openrouter')
+      manualModels = customModels.map((m) => ({
+        id: m.model_id,
+        name: m.model_id,
+        displayName: m.display_name,
+        description: 'Manual OpenRouter Model',
+        supportedMethods: ['generateContent'],
+        type: 'text' as const,
+        contextWindow: 128000
+      }))
+    } catch (error) {
+      console.error('Error loading custom OpenRouter models:', error)
+    }
+
     const apiKey = getApiKey('openrouter-api-key')
-    if (!apiKey) return []
+    if (!apiKey) return manualModels
 
     try {
       const response = await fetch('https://openrouter.ai/api/v1/models', {
@@ -62,7 +81,7 @@ export class OpenRouterProvider implements ModelProvider {
 
       if (!response.ok) {
         console.error(`Failed to fetch OpenRouter models: ${response.status}`)
-        return []
+        return manualModels
       }
 
       const data = (await response.json()) as {
@@ -80,7 +99,7 @@ export class OpenRouterProvider implements ModelProvider {
         }>
       }
 
-      return data.data.map((model) => ({
+      const fetchedModels = data.data.map((model) => ({
         id: model.id,
         name: model.id,
         displayName: model.name,
@@ -93,9 +112,14 @@ export class OpenRouterProvider implements ModelProvider {
         inputPrice: model.pricing?.prompt ? parseFloat(model.pricing.prompt) : undefined,
         outputPrice: model.pricing?.completion ? parseFloat(model.pricing.completion) : undefined
       }))
+
+      const fetchedIds = new Set(fetchedModels.map((m) => m.id))
+      const uniqueManual = manualModels.filter((m) => !fetchedIds.has(m.id))
+
+      return [...uniqueManual, ...fetchedModels]
     } catch (error) {
       console.error('Error fetching OpenRouter models:', error)
-      return []
+      return manualModels
     }
   }
 
