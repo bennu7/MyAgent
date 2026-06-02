@@ -347,6 +347,248 @@ Aturan ownership:
 
 ---
 
+### UI & Component Best Practices — shadcn/ui + Semantic Design Tokens
+
+#### Filosofi shadcn/ui
+
+shadcn/ui adalah **open-code component library** (bukan npm package). Setiap component adalah code yang Anda kerjakan, bukan black box. Principles:
+
+- **Open Code**: Full transparency, modifiable, AI-friendly
+- **Composition**: Consistent, composable interface
+- **Beautiful Defaults**: Carefully chosen defaults yang already look good
+- **Semantic Design**: Components align dengan design tokens, bukan hardcoded colors
+
+Referensi: [https://ui.shadcn.com/docs](https://ui.shadcn.com/docs)
+
+#### shadcn/ui Component Usage
+
+##### Button Component
+
+```tsx
+// ✅ Prefer shadcn Button
+import { Button } from "@/components/ui/button"
+
+// Variants
+<Button variant="default">Default</Button>
+<Button variant="outline">Outline</Button>
+<Button variant="secondary">Secondary</Button>
+<Button variant="ghost">Ghost</Button>
+<Button variant="destructive">Delete</Button>
+<Button variant="link">Link</Button>
+
+// Sizes
+<Button size="default">Default</Button>
+<Button size="sm">Small</Button>
+<Button size="lg">Large</Button>
+<Button size="icon">Icon Only</Button>
+<Button size="icon-sm"><IconName /></Button>
+
+// Loading state
+<Button disabled>
+  <Spinner data-icon="inline-start" />
+  Loading
+</Button>
+
+// Icon + text
+import { PlusIcon } from "lucide-react"
+<Button variant="outline" size="sm">
+  <PlusIcon data-icon="inline-start" />
+  New Project
+</Button>
+```
+
+##### Form Components (Input, Textarea, Select)
+
+```tsx
+// ✅ Gunakan shadcn form jika available
+import { Input } from "@/components/ui/input"
+import { Button } from "@/components/ui/button"
+
+<div className="flex flex-col gap-2">
+  <label className="text-sm font-medium text-foreground">Project Name</label>
+  <Input 
+    placeholder="My Project"
+    className="bg-muted border-border text-foreground"
+  />
+  <p className="text-xs text-muted-foreground">Give your project a name</p>
+</div>
+
+// Textarea dengan keyboard support
+<textarea
+  onKeyDown={(e) => {
+    if (e.key === 'Enter' && !e.shiftKey) {
+      e.preventDefault()
+      handleSubmit()
+    }
+  }}
+  className="w-full px-3 py-2 bg-background border border-border rounded-lg text-foreground"
+/>
+```
+
+##### Popover & Dropdown
+
+```tsx
+import { 
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger 
+} from "@/components/ui/dropdown-menu"
+import { Button } from "@/components/ui/button"
+
+<DropdownMenu>
+  <DropdownMenuTrigger asChild>
+    <Button variant="outline" size="icon">⋮</Button>
+  </DropdownMenuTrigger>
+  <DropdownMenuContent align="end" className="w-40">
+    <DropdownMenuItem>Edit</DropdownMenuItem>
+    <DropdownMenuItem variant="destructive">Delete</DropdownMenuItem>
+  </DropdownMenuContent>
+</DropdownMenu>
+```
+
+##### Accordion (Expandable content)
+
+```tsx
+import { Accordion, AccordionItem, AccordionTrigger, AccordionContent } from "@/components/ui/accordion"
+
+<Accordion type="single" collapsible>
+  <AccordionItem value="item-1">
+    <AccordionTrigger>Is this collapsed by default?</AccordionTrigger>
+    <AccordionContent>
+      Yes, use `defaultValue={undefined}` to collapse all
+    </AccordionContent>
+  </AccordionItem>
+</Accordion>
+```
+
+#### Component Composition Patterns
+
+##### Cards & Containers
+
+```tsx
+// ✅ BENAR — semantic tokens + consistent spacing
+<div className="bg-panel rounded-lg border border-border p-4">
+  <h3 className="text-sm font-semibold text-foreground mb-2">Title</h3>
+  <p className="text-xs text-muted-foreground">Description</p>
+</div>
+
+// ❌ SALAH — inline hardcoded colors
+<div className="bg-gray-800 text-gray-200 p-4">Content</div>
+```
+
+##### Message Bubbles (Chat)
+
+```tsx
+// User message (right-aligned)
+<div className="flex justify-end">
+  <div className="max-w-[80%] px-4 py-3 rounded-2xl rounded-br-md bg-accent/20 text-accent-foreground border border-accent/20">
+    <p className="whitespace-pre-wrap">{msg.content}</p>
+    <div className="flex items-center justify-between gap-2 mt-2 text-xs text-muted-foreground">
+      <span>{formatTime(msg.timestamp)}</span>
+    </div>
+  </div>
+</div>
+
+// Assistant message (left-aligned)
+<div className="flex justify-start">
+  <div className="max-w-[80%] px-4 py-3 rounded-2xl rounded-bl-md bg-muted/80 border border-border/50">
+    <div className="prose prose-sm text-muted-foreground">
+      <MarkdownResponse content={msg.content} />
+    </div>
+    <div className="flex items-center justify-between gap-2 mt-2 text-xs text-muted-foreground">
+      <span>{formatTime(msg.timestamp)}</span>
+    </div>
+  </div>
+</div>
+```
+
+##### Action Buttons (Hover state)
+
+```tsx
+// ✅ Group-based hover reveal (chat actions)
+<div className="group flex items-start gap-2">
+  <div className="flex-1">Bubble content</div>
+  <div className="flex items-center gap-1">
+    <button className="p-1.5 rounded-lg border border-border text-muted-foreground opacity-0 group-hover:opacity-100 hover:text-foreground hover:bg-muted transition-all">
+      <CopyIcon className="w-3.5 h-3.5" />
+    </button>
+    <button className="p-1.5 rounded-lg border border-border text-muted-foreground opacity-0 group-hover:opacity-100 hover:text-foreground hover:bg-muted transition-all">
+      <EditIcon className="w-3.5 h-3.5" />
+    </button>
+  </div>
+</div>
+```
+
+#### Icons & lucide-react
+
+```tsx
+import { Copy, Check, Edit, Trash2, ChevronDown, Plus } from "lucide-react"
+
+// ✅ Icons dari lucide-react dengan semantic colors
+<Copy className="w-3.5 h-3.5 text-muted-foreground" />
+<Check className="w-3.5 h-3.5 text-green-500" />
+<Trash2 className="w-3.5 h-3.5 text-destructive" />
+
+// Dengan hover effect
+<button className="hover:text-foreground">
+  <Edit className="w-4 h-4" />
+</button>
+```
+
+#### Spacing & Layout Consistency
+
+```tsx
+// ✅ Consistent spacing scale
+<div className="flex flex-col gap-2">
+  <div className="text-sm font-semibold">Label</div>
+  <div className="flex gap-2">
+    <Button size="sm">Action 1</Button>
+    <Button size="sm" variant="outline">Action 2</Button>
+  </div>
+</div>
+
+// Gap scale: gap-1 (0.25rem), gap-2 (0.5rem), gap-3 (0.75rem), gap-4 (1rem), gap-6 (1.5rem)
+```
+
+#### Accessibility
+
+```tsx
+// ✅ Always include aria labels
+<button 
+  onClick={handleCopy}
+  aria-label="Copy message"
+  title="Copy message"
+  className="..."
+>
+  <Copy className="w-3.5 h-3.5" />
+</button>
+
+// ✅ Semantic HTML
+<button type="button">Cancel</button>
+<button type="submit">Submit</button>
+
+// ✅ Disabled state feedback
+<Button disabled>Can't use this</Button>
+```
+
+#### Referensi & Resources
+
+- **Official shadcn/ui Docs**: [https://ui.shadcn.com/docs](https://ui.shadcn.com/docs)
+- **shadcn/ui Components**: Button, Input, Textarea, Select, Dropdown, Accordion, Dialog, Sheet, Popover, etc.
+- **lucide-react Icons**: [https://lucide.dev](https://lucide.dev) (1000+ open-source icons)
+- **Tailwind CSS v4**: [https://tailwindcss.com](https://tailwindcss.com) (Utility-first CSS)
+- **Radix UI**: [https://www.radix-ui.com](https://www.radix-ui.com) (Unstyled, accessible primitives)
+
+**Workflow untuk UI improvement:**
+1. Lihat existing component di `src/renderer/src/components/ui/` — sudah ada Button, Input, Dropdown, Accordion, Sheet, Dialog
+2. Identifikasi bagian UI yang bisa direfactor: replace custom styled divs dengan shadcn components
+3. Update className ke semantic tokens: `bg-background`, `text-foreground`, `border-border`, dll.
+4. Test di semua theme mode (light, dark, dim) dengan `bun run dev`
+5. Commit dengan `refactor: improve UI with shadcn components and semantic tokens`
+
+---
+
 ### AgentRouter — Error `400 content-blocked` (WAF)
 
 AgentRouter.org memfilter **seluruh body request** (system prompt, history, tool definitions, tool results, bukan hanya pesan user terakhir). Filter ini ada di **gateway**, jadi semua model (DeepSeek, GLM, Claude, dll.) bisa kena error yang sama.
