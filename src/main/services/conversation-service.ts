@@ -29,9 +29,10 @@ export class ConversationService {
     inputTokens?: number,
     outputTokens?: number,
     isSummary: boolean = false,
-    durationMs?: number
+    durationMs?: number,
+    messageId?: string
   ): string {
-    const id = randomUUID()
+    const id = messageId ?? randomUUID()
     db.prepare(
       'INSERT INTO conversations (id, session_id, project_id, agent_id, role, content, input_tokens, output_tokens, is_summary, is_archived, duration_ms, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, CURRENT_TIMESTAMP)'
     ).run(
@@ -57,7 +58,7 @@ export class ConversationService {
         `SELECT * FROM conversations 
          WHERE session_id = ? 
            AND COALESCE(is_archived, 0) = 0
-         ORDER BY created_at DESC
+         ORDER BY created_at DESC, id DESC
          LIMIT ?`
       )
       .all(sessionId, limit) as ConversationRow[]
@@ -88,7 +89,7 @@ export class ConversationService {
   listConversations(sessionId: string, limit: number = 100): any[] {
     const rows = db
       .prepare(
-        'SELECT * FROM conversations WHERE session_id = ? AND COALESCE(is_archived, 0) = 0 ORDER BY created_at DESC LIMIT ?'
+        'SELECT * FROM conversations WHERE session_id = ? AND COALESCE(is_archived, 0) = 0 ORDER BY created_at DESC, id DESC LIMIT ?'
       )
       .all(sessionId, limit) as ConversationRow[]
     return rows.reverse()
@@ -106,6 +107,36 @@ export class ConversationService {
         archiveToolCalls.run('archived', id)
       }
     })(ids)
+  }
+
+  /**
+   * Soft-archive the target user message and every active message after it in the session.
+   * Used for "edit & re-send" (undo-send) flows.
+   */
+  editAndTruncate(sessionId: string, messageId: string): { archivedIds: string[] } {
+    const history = db
+      .prepare(
+        `SELECT id, role FROM conversations
+         WHERE session_id = ?
+           AND COALESCE(is_archived, 0) = 0
+         ORDER BY created_at ASC, id ASC`
+      )
+      .all(sessionId) as Array<{ id: string; role: string }>
+
+    const targetIndex = history.findIndex((row) => row.id === messageId)
+    if (targetIndex === -1) {
+      throw new Error('Message not found in active session history')
+    }
+
+    if (history[targetIndex].role !== 'user') {
+      throw new Error('Only user messages can be edited')
+    }
+
+    const idsToArchive = history.slice(targetIndex).map((row) => row.id)
+    this.archiveMessages(idsToArchive)
+    chatSessionService.touchSession(sessionId)
+
+    return { archivedIds: idsToArchive }
   }
 }
 

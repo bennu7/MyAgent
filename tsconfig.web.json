@@ -5,7 +5,8 @@
     "src/renderer/src/**/*",
     "src/renderer/src/**/*.tsx",
     "src/preload/*.d.ts",
-    "packages/shared/src/types/ipc.d.ts"
+    "packages/shared/src/types/ipc.d.ts",
+    "packages/shared/src/**/*.ts"
   ],
   "compilerOptions": {
     "composite": true,

@@ -201,12 +201,25 @@ export interface IpcApi {
       content: string
     }) => Promise<{ success: boolean }>
     clear: (params: { sessionId: string }) => Promise<{ success: boolean }>
+    editAndTruncate: (params: {
+      sessionId: string
+      messageId: string
+    }) => Promise<{ success: boolean; archivedIds?: string[]; error?: string }>
     compact: (params: {
       sessionId: string
       projectId: string
       agentId: string
       selectedModel: string
-    }) => Promise<{ success: boolean; summary?: string; error?: string }>
+    }) => Promise<{
+      success: boolean
+      summary?: string
+      error?: string
+      preCompactTokens?: number
+      postCompactTokens?: number
+      reductionTokens?: number
+      reductionPercent?: number
+      archivedCount?: number
+    }>
   }
   chatSession: {
     list: (projectId: string) => Promise<

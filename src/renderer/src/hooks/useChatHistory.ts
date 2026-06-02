@@ -1,6 +1,7 @@
 import { useCallback } from 'react'
 import { Message } from '../types/chat'
 import { AGENT_MANIFEST } from '../stores/agent-store'
+import { parseCompactSummaryContent } from '../../../../packages/shared/src/compact-summary'
 
 function parseSqliteTimestamp(createdAt: string): Date {
   const hasTimezone = /(?:Z|[+-]\d{2}:?\d{2})$/.test(createdAt)
@@ -16,20 +17,24 @@ export function useChatHistory() {
       const agentNameMap = new Map(AGENT_MANIFEST.map((a) => [a.id, a.name]))
       return rows.map((row) => {
         const agentName = agentNameMap.get(row.agent_id) || row.agent_id
+        const isSummary = row.is_summary === 1
+        const parsed = isSummary ? parseCompactSummaryContent(row.content) : null
+        const displayContent = parsed?.summaryBody ?? row.content
         return {
           id: row.id,
           role: row.role as 'user' | 'assistant',
-          content: row.content,
+          content: displayContent,
           agentName:
             row.role === 'assistant'
-              ? row.content.startsWith('Error:')
+              ? displayContent.startsWith('Error:')
                 ? 'System'
                 : agentName
               : undefined,
           timestamp: parseSqliteTimestamp(row.created_at),
           inputTokens: row.input_tokens || undefined,
           outputTokens: row.output_tokens || undefined,
-          isSummary: row.is_summary === 1,
+          isSummary,
+          compactBoundary: parsed?.compactBoundary,
           responseDurationMs: row.duration_ms || undefined
         }
       })

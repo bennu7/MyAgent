@@ -147,7 +147,15 @@ export class AgentRouterProvider implements ModelProvider {
 
     if (!response.ok) {
       const error = await response.text()
-      throw new Error(`AgentRouter API error: ${response.status} - ${error}`)
+      const isWafBlock =
+        response.status === 405 ||
+        /<html|<meta|errors\.aliyun|your request has been blocked/i.test(error)
+      const detail = isWafBlock
+        ? 'request blocked by gateway WAF (try again or shorten chat before /compact)'
+        : error.length > 400
+          ? `${error.slice(0, 400)}...`
+          : error
+      throw new Error(`AgentRouter API error: ${response.status} - ${detail}`)
     }
 
     const data = (await response.json()) as {

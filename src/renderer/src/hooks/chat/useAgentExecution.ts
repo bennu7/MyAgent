@@ -17,6 +17,7 @@ interface AgentExecutionOptions {
   markModelAsCongested: (model: string, error: string) => void
   clearModelCongestion: (model: string) => void
   onOpenSettings: () => void
+  refreshTokenBase?: () => void
 }
 
 export function useAgentExecution({
@@ -31,7 +32,8 @@ export function useAgentExecution({
   replacePersistedToolCalls,
   markModelAsCongested,
   clearModelCongestion,
-  onOpenSettings
+  onOpenSettings,
+  refreshTokenBase
 }: AgentExecutionOptions) {
   const [isLoading, setIsLoading] = useState(false)
   const [isCompressingContext, setIsCompressingContext] = useState(false)
@@ -169,6 +171,7 @@ export function useAgentExecution({
         (data: { messageId: string; status: 'completed' }) => {
           if (data.messageId === userMsg.id) {
             setIsCompressingContext(false)
+            refreshTokenBase?.()
           }
         }
       )
@@ -243,6 +246,8 @@ export function useAgentExecution({
                 }
               }
             }
+
+            refreshTokenBase?.()
           }
         }
       )

@@ -179,11 +179,12 @@ export default function ChatPanel({ onOpenSettings }: Props): React.JSX.Element 
     projectId: activeProject?.id
   })
 
-  const { input, setInput, sessionTokenBase, inputTokenEstimate } = useSessionTokens({
-    sessionId: activeSessionId,
-    selectedModel,
-    messageCount: messages.length
-  })
+  const { input, setInput, sessionTokenBase, inputTokenEstimate, refreshTokenBase } =
+    useSessionTokens({
+      sessionId: activeSessionId,
+      selectedModel,
+      messageCount: messages.length
+    })
 
   const { isLoading, isCompressingContext, handleSend, handleCancel } = useAgentExecution({
     activeAgent,
@@ -197,7 +198,8 @@ export default function ChatPanel({ onOpenSettings }: Props): React.JSX.Element 
     replacePersistedToolCalls,
     markModelAsCongested,
     clearModelCongestion,
-    onOpenSettings
+    onOpenSettings,
+    refreshTokenBase
   })
 
   useEffect(() => {
@@ -225,6 +227,7 @@ export default function ChatPanel({ onOpenSettings }: Props): React.JSX.Element 
       await clearHistory(activeSessionId)
       setMessages([])
       setLastTokenUsage(null)
+      refreshTokenBase()
     }
   }
 
@@ -246,6 +249,7 @@ export default function ChatPanel({ onOpenSettings }: Props): React.JSX.Element 
         // Load history baru yang telah diringkas
         const history = await loadHistory(activeSessionId)
         setMessages(history)
+        refreshTokenBase()
       } else {
         // Tampilkan pesan error system lokal ke riwayat chat
         const errorMsg: Message = {
@@ -269,6 +273,66 @@ export default function ChatPanel({ onOpenSettings }: Props): React.JSX.Element 
       setMessages((prev) => [...prev, errorMsg])
     } finally {
       setIsManualCompacting(false)
+    }
+  }
+
+  const handleEditMessage = async (messageId: string, newContent: string) => {
+    if (isLoading || isManualCompacting || !activeSessionId) return
+
+    const trimmed = newContent.trim()
+    if (!trimmed) return
+
+    try {
+      const res = await window.api.conversation.editAndTruncate({
+        sessionId: activeSessionId,
+        messageId
+      })
+
+      if (!res.success) {
+        const errorMsg: Message = {
+          id: crypto.randomUUID(),
+          role: 'assistant',
+          content: `Error: ${res.error || 'Failed to edit message.'}`,
+          agentName: 'System',
+          timestamp: new Date()
+        }
+        setMessages((prev) => [...prev, errorMsg])
+        return
+      }
+
+      const history = await loadHistory(activeSessionId)
+      setMessages(history)
+
+      const lastAssistantMsg = [...history]
+        .reverse()
+        .find(
+          (msg) =>
+            msg.role === 'assistant' &&
+            msg.inputTokens !== undefined &&
+            msg.outputTokens !== undefined
+        )
+      if (lastAssistantMsg) {
+        setLastTokenUsage({
+          inputTokens: lastAssistantMsg.inputTokens!,
+          outputTokens: lastAssistantMsg.outputTokens!
+        })
+      } else {
+        setLastTokenUsage(null)
+      }
+
+      refreshTokenBase()
+      await handleSend(trimmed, () => {})
+    } catch (err: unknown) {
+      const errMsg = err instanceof Error ? err.message : 'Unknown error'
+      console.error('Failed to edit message:', err)
+      const errorMsg: Message = {
+        id: crypto.randomUUID(),
+        role: 'assistant',
+        content: `Error: ${errMsg}`,
+        agentName: 'System',
+        timestamp: new Date()
+      }
+      setMessages((prev) => [...prev, errorMsg])
     }
   }
 
@@ -323,6 +387,7 @@ export default function ChatPanel({ onOpenSettings }: Props): React.JSX.Element 
             hasApiKey={hasApiKey}
             messagesEndRef={messagesEndRef}
             onOpenSettings={onOpenSettings}
+            onEditMessage={handleEditMessage}
           />
 
           <ChatInputBar

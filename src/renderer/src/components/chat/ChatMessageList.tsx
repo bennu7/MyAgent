@@ -9,6 +9,7 @@ interface Props {
   hasApiKey: boolean
   messagesEndRef: React.RefObject<HTMLDivElement | null>
   onOpenSettings: () => void
+  onEditMessage: (messageId: string, newContent: string) => void
 }
 
 export default function ChatMessageList({
@@ -18,7 +19,8 @@ export default function ChatMessageList({
   isCompressingContext,
   hasApiKey,
   messagesEndRef,
-  onOpenSettings
+  onOpenSettings,
+  onEditMessage
 }: Props): React.JSX.Element {
   return (
     <div className="flex-1 overflow-y-auto p-4 space-y-4">
@@ -43,7 +45,13 @@ export default function ChatMessageList({
       )}
 
       {messages.map((msg) => (
-        <MessageItem key={msg.id} msg={msg} toolCalls={toolCallsMap[msg.id]} />
+        <MessageItem
+          key={msg.id}
+          msg={msg}
+          toolCalls={toolCallsMap[msg.id]}
+          isLoading={isLoading}
+          onEditMessage={onEditMessage}
+        />
       ))}
 
       {isLoading && (

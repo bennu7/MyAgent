@@ -7,6 +7,13 @@ export const AGENTROUTER_MAX_TOOL_MESSAGE_CHARS = 6000
 /** Hard cap for all messages JSON (excludes tools array and model id). */
 export const AGENTROUTER_MAX_MESSAGES_JSON_CHARS = 10000
 
+/** Max chars of chat text sent for manual/auto compact summarize via AgentRouter. */
+export const AGENTROUTER_MAX_SUMMARIZE_SOURCE_CHARS = 8000
+
+/** WAF-safe instruction for compact summarize (no separate system role). */
+export const AGENTROUTER_SUMMARIZE_INSTRUCTION =
+  'Condense the prior chat turns for a dev workspace assistant. Keep decisions, file paths, action outputs, issues, and next steps. Reply with only a short summary.'
+
 /** Patterns known to trigger AgentRouter content-blocked (400) WAF filter. */
 export const BLOCKED_PATTERNS: Array<{ id: string; regex: RegExp }> = [
   { id: 'bantu-phrase', regex: /\bbantu\s+\S/i },
@@ -156,6 +163,26 @@ export function capAgentRouterMessages(
     if (JSON.stringify(capped).length >= before) break
   }
   return capped
+}
+
+/** Prepare chat transcript for AgentRouter summarize calls (strip WAF triggers, cap size). */
+export function prepareSourceForAgentRouterSummarize(raw: string): string {
+  let text = raw
+
+  if (/<html|<meta|errors\.aliyun|X-UA-Compatible/i.test(text)) {
+    text = text.replace(
+      /Error:[\s\S]*?(?=\n\n---|\n\nUSER:|\n\nASSISTANT:|$)/gi,
+      'Error: [gateway response omitted]\n'
+    )
+  }
+
+  text = sanitizeForAgentRouter(text)
+
+  if (text.length > AGENTROUTER_MAX_SUMMARIZE_SOURCE_CHARS) {
+    return text.slice(0, AGENTROUTER_MAX_SUMMARIZE_SOURCE_CHARS) + '\n...[truncated for summarize]'
+  }
+
+  return text
 }
 
 /** Deep-sanitize OpenAI-format tool definitions before AgentRouter API calls. */

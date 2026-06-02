@@ -4,6 +4,8 @@ export const DEFAULT_CONTEXT_LIMIT = 128000
 export const OUTPUT_TOKEN_RESERVE = 8000
 export const TOOL_LOOP_TOKEN_RESERVE = 12000
 export const MAX_TOOL_RESULT_CHARS = 12000
+/** Minimum session context fill (vs model window) before manual `/compact` is allowed */
+export const MANUAL_COMPACT_MIN_USAGE_RATIO = 0.1
 
 const INDONESIAN_HINTS = [
   'yang',

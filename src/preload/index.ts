@@ -133,12 +133,23 @@ const api = {
       content: string
     }) => ipcRenderer.invoke('conversation:save', data),
     clear: (params: { sessionId: string }) => ipcRenderer.invoke('conversation:clear', params),
+    editAndTruncate: (params: { sessionId: string; messageId: string }) =>
+      ipcRenderer.invoke('conversation:edit-and-truncate', params),
     compact: (params: {
       sessionId: string
       projectId: string
       agentId: string
       selectedModel: string
-    }) => ipcRenderer.invoke('conversation:compact', params)
+    }): Promise<{
+      success: boolean
+      summary?: string
+      error?: string
+      preCompactTokens?: number
+      postCompactTokens?: number
+      reductionTokens?: number
+      reductionPercent?: number
+      archivedCount?: number
+    }> => ipcRenderer.invoke('conversation:compact', params)
   },
   chatSession: {
     list: (projectId: string) => ipcRenderer.invoke('chat-session:list', { projectId }),

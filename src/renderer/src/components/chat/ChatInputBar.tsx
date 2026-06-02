@@ -32,7 +32,8 @@ import { useState, useEffect } from 'react'
 const SLASH_COMMANDS = [
   {
     name: '/compact',
-    description: 'Compress conversation history & trim context window to save tokens',
+    description:
+      'Summarize older messages when session context is at least 10% of the model window',
     icon: '✨'
   }
 ]

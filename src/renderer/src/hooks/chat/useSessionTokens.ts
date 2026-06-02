@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from 'react'
+import { useState, useEffect, useMemo, useCallback } from 'react'
 
 interface SessionTokensOptions {
   sessionId?: string | null
@@ -29,40 +29,46 @@ function estimateDraftTokens(text: string): number {
 export function useSessionTokens({ sessionId, selectedModel, messageCount }: SessionTokensOptions) {
   const [input, setInput] = useState('')
   const [sessionTokenBase, setSessionTokenBase] = useState<SessionTokenBase | null>(null)
+  const [refreshKey, setRefreshKey] = useState(0)
 
   const inputTokenEstimate = useMemo(() => estimateDraftTokens(input), [input])
 
-  useEffect(() => {
-    const loadSessionTokenBase = async () => {
-      if (!sessionId || !selectedModel) {
-        setSessionTokenBase(null)
-        return
-      }
-
-      try {
-        const result = await window.api.token.getSessionBaseSize({
-          sessionId,
-          model: selectedModel
-        })
-        if (result.success) {
-          setSessionTokenBase({
-            baseTokens: result.baseTokens,
-            contextLimit: result.contextLimit,
-            budget: result.budget
-          })
-        }
-      } catch (error) {
-        console.error('Failed to load session token size:', error)
-      }
+  const loadSessionTokenBase = useCallback(async () => {
+    if (!sessionId || !selectedModel) {
+      setSessionTokenBase(null)
+      return
     }
 
+    try {
+      const result = await window.api.token.getSessionBaseSize({
+        sessionId,
+        model: selectedModel
+      })
+      if (result.success) {
+        setSessionTokenBase({
+          baseTokens: result.baseTokens,
+          contextLimit: result.contextLimit,
+          budget: result.budget
+        })
+      }
+    } catch (error) {
+      console.error('Failed to load session token size:', error)
+    }
+  }, [sessionId, selectedModel])
+
+  useEffect(() => {
     loadSessionTokenBase()
-  }, [sessionId, selectedModel, messageCount])
+  }, [loadSessionTokenBase, messageCount, refreshKey])
+
+  const refreshTokenBase = useCallback(() => {
+    setRefreshKey((prev) => prev + 1)
+  }, [])
 
   return {
     input,
     setInput,
     sessionTokenBase,
-    inputTokenEstimate
+    inputTokenEstimate,
+    refreshTokenBase
   }
 }

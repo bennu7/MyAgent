@@ -7,13 +7,23 @@ import { chatSessionService } from './services/chat-session-service'
 import { projectService } from './services/project-service'
 import { modelService } from './services/model-service'
 import { customModelService } from './services/custom-model-service'
-import { OUTPUT_TOKEN_RESERVE, tokenManager } from './services/token-manager'
+import {
+  MANUAL_COMPACT_MIN_USAGE_RATIO,
+  OUTPUT_TOKEN_RESERVE,
+  tokenManager
+} from './services/token-manager'
 import { registerFilesystemTools } from './tools/filesystem-tools'
 import { registerGitTools } from './tools/git-tools'
 import { registerTerminalTools } from './tools/terminal-tools'
 import { toolRegistry } from './tools/tool-registry'
 import { providerGateway } from './providers/provider-gateway'
-import { trimToolResultForAgentRouter } from './providers/agentrouter-sanitize'
+import {
+  AGENTROUTER_SUMMARIZE_INSTRUCTION,
+  prepareSourceForAgentRouterSummarize,
+  sanitizeForAgentRouter,
+  trimToolResultForAgentRouter
+} from './providers/agentrouter-sanitize'
+import { buildCompactSummaryContent } from '../../packages/shared/src/compact-summary'
 import type { Message } from './providers/types'
 import { readFileSync, existsSync } from 'fs'
 import { join } from 'path'
@@ -211,62 +221,62 @@ function trimMessagesToBudget(
   return trimmed
 }
 
-function getSummarizerCandidates(modelId: string): Array<{ providerId: string; model: string }> {
-  const providerId = providerGateway.getProviderIdForModel(modelId)
-  if (providerId === 'gemini') {
-    return [{ providerId: 'gemini', model: 'gemini-2.5-flash' }]
-  }
-  if (providerId === 'openai') {
-    return [{ providerId: 'openai', model: 'gpt-4o-mini' }]
-  }
-  if (providerId === 'openrouter') {
-    return [
-      { providerId: 'openrouter', model: 'google/gemini-2.5-flash' },
-      { providerId: 'openrouter', model: 'meta-llama/llama-3.1-8b-instruct' }
-    ]
-  }
-  if (providerId === 'opencode') {
-    return [
-      { providerId: 'opencode', model: 'opencode/gpt-4o' },
-      { providerId: 'opencode', model: 'opencode/deepseek-r1' }
-    ]
-  }
-
-  return [
-    { providerId: 'gemini', model: 'gemini-2.5-flash' },
-    { providerId: 'openai', model: 'gpt-4o-mini' },
-    { providerId: 'openrouter', model: 'google/gemini-2.5-flash' },
-    { providerId: 'opencode', model: 'opencode/gpt-4o' }
-  ]
-}
-
 async function summarizeRows(
   rows: ConversationRow[],
   selectedModel: string
-): Promise<string | null> {
-  const source = rows
+): Promise<{ summary: string | null; lastError?: string }> {
+  const provider = providerGateway.getProviderForModel(selectedModel)
+  if (!provider) {
+    return {
+      summary: null,
+      lastError: `No provider mapped for model "${selectedModel}". Select a model from the model dropdown.`
+    }
+  }
+  if (!provider.isConfigured()) {
+    return {
+      summary: null,
+      lastError: `API key for ${provider.name} is not configured. Open Settings and add the key for your active model.`
+    }
+  }
+
+  const rawSource = rows
     .map((row) => `${row.role.toUpperCase()}:\n${row.content}`)
     .join('\n\n---\n\n')
     .slice(0, 60000)
 
-  for (const candidate of getSummarizerCandidates(selectedModel)) {
-    const provider = providerGateway.getProvider(candidate.providerId)
-    if (!provider?.isConfigured()) continue
+  const isAgentRouter = provider.id === 'agentrouter'
 
-    try {
-      const response = await provider.generate({
-        model: candidate.model,
-        system:
-          'Summarize the following conversation history for an engineering assistant context. Retain technical decisions, important files, tool results, bugs, and next steps. Return only a concise summary.',
-        messages: [{ role: 'user', content: source }]
-      })
-      if (response.text.trim()) return response.text.trim()
-    } catch (error) {
-      console.warn(`Summarizer failed for ${candidate.model}:`, error)
+  const summarizerSystem = isAgentRouter
+    ? undefined
+    : 'Summarize the following conversation history for an engineering assistant context. Retain technical decisions, important files, tool results, bugs, and next steps. Return only a concise summary.'
+
+  const messages: Message[] = isAgentRouter
+    ? [
+        {
+          role: 'user',
+          content: `${sanitizeForAgentRouter(AGENTROUTER_SUMMARIZE_INSTRUCTION)}\n\n---\n\n${prepareSourceForAgentRouterSummarize(rawSource)}`
+        }
+      ]
+    : [{ role: 'user', content: rawSource }]
+
+  try {
+    const response = await provider.generate({
+      model: selectedModel,
+      system: summarizerSystem,
+      messages
+    })
+    if (response.text.trim()) {
+      return { summary: response.text.trim() }
     }
+    return {
+      summary: null,
+      lastError: `Empty summary from ${provider.name} (${selectedModel}).`
+    }
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error)
+    console.warn(`Summarizer failed for ${provider.id}/${selectedModel}:`, error)
+    return { summary: null, lastError: message }
   }
-
-  return null
 }
 
 async function prepareMessagesWithinBudget({
@@ -315,7 +325,7 @@ async function prepareMessagesWithinBudget({
       .slice(0, Math.max(0, history.length - 8))
 
     if (candidates.length > 0) {
-      const summary = await summarizeRows(candidates, selectedModel)
+      const { summary } = await summarizeRows(candidates, selectedModel)
       if (summary) {
         const oldestCreatedAt = candidates[0].created_at
         const summaryId = conversationService.saveMessage(
@@ -323,7 +333,7 @@ async function prepareMessagesWithinBudget({
           projectId,
           agentId,
           'assistant',
-          `[Summary of previous conversation history]\n${summary}`,
+          buildCompactSummaryContent(summary, candidates.length),
           undefined,
           undefined,
           true
@@ -516,7 +526,18 @@ export function registerIpcHandlers(): void {
 
         // ── 3. Save user message after payload is built ──────────
         if (projectId && messageId && sessionId) {
-          conversationService.saveMessage(sessionId, projectId, agentId, 'user', prompt)
+          conversationService.saveMessage(
+            sessionId,
+            projectId,
+            agentId,
+            'user',
+            prompt,
+            undefined,
+            undefined,
+            false,
+            undefined,
+            messageId
+          )
         }
 
         // ── 5. Agentic loop ──────────────────────────────────────
@@ -939,8 +960,19 @@ export function registerIpcHandlers(): void {
 
   ipcMain.handle(
     'conversation:save',
-    async (_, { sessionId, projectId, agentId, role, content }) => {
-      conversationService.saveMessage(sessionId, projectId, agentId, role, content)
+    async (_, { id, sessionId, projectId, agentId, role, content }) => {
+      conversationService.saveMessage(
+        sessionId,
+        projectId,
+        agentId,
+        role,
+        content,
+        undefined,
+        undefined,
+        false,
+        undefined,
+        id
+      )
       return { success: true }
     }
   )
@@ -949,6 +981,20 @@ export function registerIpcHandlers(): void {
     if (!sessionId) return { success: false }
     conversationService.clearHistory(sessionId)
     return { success: true }
+  })
+
+  ipcMain.handle('conversation:edit-and-truncate', async (_, { sessionId, messageId }) => {
+    try {
+      if (!sessionId || !messageId) {
+        return { success: false, error: 'sessionId and messageId are required' }
+      }
+      const { archivedIds } = conversationService.editAndTruncate(sessionId, messageId)
+      return { success: true, archivedIds }
+    } catch (error: unknown) {
+      const message = error instanceof Error ? error.message : 'Failed to edit and truncate'
+      console.error('conversation:edit-and-truncate error:', error)
+      return { success: false, error: message }
+    }
   })
 
   ipcMain.handle(
@@ -962,45 +1008,115 @@ export function registerIpcHandlers(): void {
         // 1. Muat seluruh riwayat aktif sesi (limit 1000 baris agar mencakup semuanya)
         const history = conversationService.loadHistory(sessionId, 1000)
 
-        // 2. Saring kandidat pesan yang belum diringkas dan bukan tool call
-        // Kita sisakan 6 pesan terakhir agar alur obrolan aktif saat ini tidak langsung hilang
-        const candidates = history
-          .filter((row) => row.is_summary !== 1 && row.role !== 'tool')
-          .slice(0, Math.max(0, history.length - 6))
+        const providerId = providerGateway.getProviderIdForModel(selectedModel)
+        const { systemPrompt } = buildSystemPrompt(projectId, providerId ?? undefined)
+        const tools = toolRegistry.list()
+        const availableModels = await loadAvailableModels()
+        const contextLimit = tokenManager.getModelContextLimit(selectedModel, availableModels)
+        const baseTokens = tokenManager.estimateRequestTokens({
+          system: systemPrompt,
+          messages: rehydrateHistory(history),
+          tools
+        })
+        const usageRatio = contextLimit > 0 ? baseTokens / contextLimit : 0
+        const minPct = Math.round(MANUAL_COMPACT_MIN_USAGE_RATIO * 100)
+
+        if (usageRatio < MANUAL_COMPACT_MIN_USAGE_RATIO) {
+          return {
+            success: false,
+            error: `Context usage is ${(usageRatio * 100).toFixed(1)}%. Manual compact requires at least ${minPct}% of the context window (~${Math.ceil(contextLimit * MANUAL_COMPACT_MIN_USAGE_RATIO).toLocaleString('en-US')} tokens for this model).`
+          }
+        }
+
+        // 2. Pilih kandidat compact berdasarkan efektivitas penurunan token.
+        const compressible = history.filter((row) => row.is_summary !== 1 && row.role !== 'tool')
+        const keepRecentOptions = [6, 4, 2, 1]
+        const MIN_EFFECTIVE_REDUCTION_RATIO = 0.1
+        let candidates: ConversationRow[] = []
+        let projectedTokens = baseTokens
+
+        for (const keepRecent of keepRecentOptions) {
+          const currentCandidates = compressible.slice(
+            0,
+            Math.max(0, compressible.length - keepRecent)
+          )
+          if (currentCandidates.length === 0) continue
+
+          const archivedSet = new Set(currentCandidates.map((row) => row.id))
+          const simulatedHistory = history.filter((row) => !archivedSet.has(row.id))
+          const simulatedTokens = tokenManager.estimateRequestTokens({
+            system: systemPrompt,
+            messages: rehydrateHistory(simulatedHistory),
+            tools
+          })
+
+          if (!candidates.length || simulatedTokens < projectedTokens) {
+            candidates = currentCandidates
+            projectedTokens = simulatedTokens
+          }
+        }
 
         if (candidates.length === 0) {
-          return { success: false, error: 'Conversation is too short to be compressed.' }
+          return {
+            success: false,
+            error: `Not enough older messages to compress. Add more conversation history or wait until context usage exceeds ${minPct}%.`
+          }
+        }
+
+        const projectedReduction = Math.max(0, baseTokens - projectedTokens)
+        const projectedReductionRatio = baseTokens > 0 ? projectedReduction / baseTokens : 0
+        if (projectedReduction <= 0 || projectedReductionRatio < MIN_EFFECTIVE_REDUCTION_RATIO) {
+          return {
+            success: false,
+            error: `Compact is not effective yet. Estimated reduction is ${(projectedReductionRatio * 100).toFixed(1)}% of current context; minimum effective reduction is ${(MIN_EFFECTIVE_REDUCTION_RATIO * 100).toFixed(0)}%.`
+          }
         }
 
         // 3. Panggil summarizeRows untuk membuat ringkasan
-        const summary = await summarizeRows(candidates, selectedModel)
+        const { summary, lastError } = await summarizeRows(candidates, selectedModel)
         if (!summary) {
-          return { success: false, error: 'Failed to generate conversation summary.' }
+          return {
+            success: false,
+            error: lastError
+              ? `Failed to generate conversation summary: ${lastError}`
+              : 'Failed to generate conversation summary.'
+          }
         }
 
         // 4. Simpan summary baru ke DB sebagai assistant summary
-        const oldestCreatedAt = candidates[0].created_at
-        const summaryId = conversationService.saveMessage(
+        conversationService.saveMessage(
           sessionId,
           projectId,
           agentId,
           'assistant',
-          `[Summary of previous conversation history]\n${summary}`,
+          buildCompactSummaryContent(summary, candidates.length),
           undefined,
           undefined,
           true // isSummary = true
         )
-
-        // Set created_at ringkasan ke waktu pesan kandidat tertua agar urutan tetap logis
-        db.prepare('UPDATE conversations SET created_at = ? WHERE id = ?').run(
-          oldestCreatedAt,
-          summaryId
-        )
+        // Keep summary timestamp at compact execution time so it appears
+        // exactly where user runs /compact in chat chronology.
 
         // 5. Arsipkan semua kandidat yang telah dirangkum
         conversationService.archiveMessages(candidates.map((row) => row.id))
+        const refreshedHistory = conversationService.loadHistory(sessionId, 1000)
+        const postCompactTokens = tokenManager.estimateRequestTokens({
+          system: systemPrompt,
+          messages: rehydrateHistory(refreshedHistory),
+          tools
+        })
+        const reductionTokens = Math.max(0, baseTokens - postCompactTokens)
+        const reductionPercent = baseTokens > 0 ? (reductionTokens / baseTokens) * 100 : 0
 
-        return { success: true, summary }
+        return {
+          success: true,
+          summary,
+          preCompactTokens: baseTokens,
+          postCompactTokens,
+          reductionTokens,
+          reductionPercent,
+          archivedCount: candidates.length
+        }
       } catch (error: any) {
         console.error('Compact error:', error)
         return { success: false, error: error.message || 'Terjadi kesalahan saat kompresi.' }

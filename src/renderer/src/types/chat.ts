@@ -21,5 +21,9 @@ export interface Message {
   inputTokens?: number
   outputTokens?: number
   isSummary?: boolean
+  compactBoundary?: {
+    archivedCount: number
+    compactedAt: Date
+  }
   responseDurationMs?: number
 }
