@@ -12,52 +12,53 @@
 Model DeepSeek yang digunakan via AgentRouter.org sering mengalami error `400 - {"error":{"code":"content-blocked", ...}}`. Hal ini disebabkan oleh filter moderasi konten (content moderation) dari upstream gateway (Tiongkok/DeepSeek) yang sangat sensitif dan agresif terhadap kata-kata atau frasa tertentu dalam Bahasa Indonesia.
 
 ### Status Konektivitas & API Integrasi Saat Ini:
-* **Hit API List Models Berhasil (Sukses 🟢):** Endpoint `/v1/models` pada AgentRouter berhasil di-hit secara sempurna, mengembalikan seluruh daftar model yang tersedia (termasuk model `deepseek-v4-flash`). Integrasi UI dropdown model juga telah memetakan model-model ini dengan benar.
-* **Autentikasi & Headers Berhasil (Sukses 🟢):** Konfigurasi API Key (`agentrouter-api-key`) dan custom headers (seperti `Originator`, `User-Agent`, dan `Version`) telah divalidasi dan diterima dengan sukses oleh gateway AgentRouter tanpa mengalami kendala autentikasi.
-* **Koneksi HTTP Chat Completions Berhasil (Sukses 🟢):** Endpoint `/v1/chat/completions` berhasil merespons koneksi dengan HTTP status `200 (Success)` selama pesan input tidak mengandung kata-kata atau frasa yang dinilai sensitif oleh sistem moderasi konten hulu.
+
+- **Hit API List Models Berhasil (Sukses 🟢):** Endpoint `/v1/models` pada AgentRouter berhasil di-hit secara sempurna, mengembalikan seluruh daftar model yang tersedia (termasuk model `deepseek-v4-flash`). Integrasi UI dropdown model juga telah memetakan model-model ini dengan benar.
+- **Autentikasi & Headers Berhasil (Sukses 🟢):** Konfigurasi API Key (`agentrouter-api-key`) dan custom headers (seperti `Originator`, `User-Agent`, dan `Version`) telah divalidasi dan diterima dengan sukses oleh gateway AgentRouter tanpa mengalami kendala autentikasi.
+- **Koneksi HTTP Chat Completions Berhasil (Sukses 🟢):** Endpoint `/v1/chat/completions` berhasil merespons koneksi dengan HTTP status `200 (Success)` selama pesan input tidak mengandung kata-kata atau frasa yang dinilai sensitif oleh sistem moderasi konten hulu.
 
 ### Analisis Root Cause (Why):
-1. **Pemicu Blokir System Prompt Default (Mengapa Chat Baru Tetap Gagal?):**
-   - Meskipun Anda telah menghapus sesi atau membuat chat baru, MyAgent **secara otomatis mengirimkan System Prompt Default** pada setiap request awal.
-   - System prompt default MyAgent ditulis dalam Bahasa Indonesia dan mengandung kata-kata pemicu blokir seperti:
-     - `membantu` (mengandung kata dasar `bantu` yang diikuti spasi/kata lain)
-     - `mengerjakan`
-     - `menjelajahi`
-     - `(belum ada)`
-   - Karena system prompt ini selalu dikirim di setiap chat baru, gateway AgentRouter langsung memblokir request tersebut sejak pesan pertama dikirim.
-2. **Pemicu Blokir Chat Input/History:**
-   - Gateway secara eksplisit memblokir kata atau frasa instruksi Bahasa Indonesia:
-     - `indonesian`
-     - `bahasa [kata apa pun]` (misalnya: `bahasa indonesia`, `bahasa inggris`, `bahasa kucing` - kata `bahasa` diikuti kata/spasi langsung diblokir, sedangkan `bahasa` tunggal sukses)
-     - `bantu [kata apa pun]` (misalnya: `bantu saya`, `bantu membuat`, `tolong bantu` - kata `bantu` diikuti kata/spasi langsung diblokir, sedangkan `bantu` tunggal sukses)
-     - `deepseek`, `seek`, `joke`
-     - `whatsup bro`, `bantu hari`, `gua dengan`
-   - **Catatan Penting:** Kata `tolong` dan `buatkan` sebagai kata instruksi tunggal **diizinkan** oleh gateway.
 
+1. **Pemicu Blokir System Prompt Default (Mengapa Chat Baru Tetap Gagal?):**
+  - Meskipun Anda telah menghapus sesi atau membuat chat baru, MyAgent **secara otomatis mengirimkan System Prompt Default** pada setiap request awal.
+  - System prompt default MyAgent ditulis dalam Bahasa Indonesia dan mengandung kata-kata pemicu blokir seperti:
+    - `membantu` (mengandung kata dasar `bantu` yang diikuti spasi/kata lain)
+    - `mengerjakan`
+    - `menjelajahi`
+    - `(belum ada)`
+  - Karena system prompt ini selalu dikirim di setiap chat baru, gateway AgentRouter langsung memblokir request tersebut sejak pesan pertama dikirim.
+2. **Pemicu Blokir Chat Input/History:**
+  - Gateway secara eksplisit memblokir kata atau frasa instruksi Bahasa Indonesia:
+    - `indonesian`
+    - `bahasa [kata apa pun]` (misalnya: `bahasa indonesia`, `bahasa inggris`, `bahasa kucing` - kata `bahasa` diikuti kata/spasi langsung diblokir, sedangkan `bahasa` tunggal sukses)
+    - `bantu [kata apa pun]` (misalnya: `bantu saya`, `bantu membuat`, `tolong bantu` - kata `bantu` diikuti kata/spasi langsung diblokir, sedangkan `bantu` tunggal sukses)
+    - `deepseek`, `seek`, `joke`
+    - `whatsup bro`, `bantu hari`, `gua dengan`
+  - **Catatan Penting:** Kata `tolong` dan `buatkan` sebagai kata instruksi tunggal **diizinkan** oleh gateway.
 3. **Mengapa Semua Model (GLM-5.1, Claude Haiku, dll.) Juga Mengalami Error yang Sama?**
-   - **Filter Berada di Tingkat Gateway (API Router):** Pemblokiran `content-blocked` dilakukan oleh middleware/WAF (Web Application Firewall) AgentRouter.org sendiri sebelum request diteruskan ke model upstream. Jadi, apa pun model yang Anda pilih (DeepSeek, GLM, Claude), request akan diblokir oleh gateway jika payload terdeteksi melanggar aturan.
-   - **Persistensi Riwayat Percakapan (Conversation History) di SQLite:** 
-     - Di MyAgent, riwayat percakapan diikat ke `projectId` dan `agentId` (`executor-agent`), bukan ke model.
-     - Ketika user mengirim pesan gagal (seperti `"can u use indonesian language?"`), pesan tersebut **tetap disimpan ke database SQLite** sebelum request dikirim ke API.
-     - Saat user berpindah model ke `glm-5.1` atau `claude-haiku-4-5-20251001` dalam chat yang sama, MyAgent **tetap memuat riwayat pesan lama** dari database.
-     - Setiap kali user mengirim pesan baru (bahkan sebersih `"haloo"` atau `"hai"`), seluruh riwayat percakapan lama yang mengandung kata sensitif/terblokir (seperti `"indonesian"`) **ikut dikirim kembali** di dalam payload `messages`. Hal ini menyebabkan request baru tersebut terus-menerus diblokir di model mana pun.
-   - **Solusi Sementara saat Testing:** Riwayat percakapan pada project tersebut harus dibersihkan (*Clear Chat* atau buat project pengujian baru yang bersih) agar pesan-pesan terlarang di database tidak ikut terkirim kembali.
+  - **Filter Berada di Tingkat Gateway (API Router):** Pemblokiran `content-blocked` dilakukan oleh middleware/WAF (Web Application Firewall) AgentRouter.org sendiri sebelum request diteruskan ke model upstream. Jadi, apa pun model yang Anda pilih (DeepSeek, GLM, Claude), request akan diblokir oleh gateway jika payload terdeteksi melanggar aturan.
+  - **Persistensi Riwayat Percakapan (Conversation History) di SQLite:**
+    - Di MyAgent, riwayat percakapan diikat ke `projectId` dan `agentId` (`executor-agent`), bukan ke model.
+    - Ketika user mengirim pesan gagal (seperti `"can u use indonesian language?"`), pesan tersebut **tetap disimpan ke database SQLite** sebelum request dikirim ke API.
+    - Saat user berpindah model ke `glm-5.1` atau `claude-haiku-4-5-20251001` dalam chat yang sama, MyAgent **tetap memuat riwayat pesan lama** dari database.
+    - Setiap kali user mengirim pesan baru (bahkan sebersih `"haloo"` atau `"hai"`), seluruh riwayat percakapan lama yang mengandung kata sensitif/terblokir (seperti `"indonesian"`) **ikut dikirim kembali** di dalam payload `messages`. Hal ini menyebabkan request baru tersebut terus-menerus diblokir di model mana pun.
+  - **Solusi Sementara saat Testing:** Riwayat percakapan pada project tersebut harus dibersihkan (*Clear Chat* atau buat project pengujian baru yang bersih) agar pesan-pesan terlarang di database tidak ikut terkirim kembali.
 
 ### Rencana Solusi:
+
 Untuk memastikan kestabilan koneksi AgentRouter dengan Bahasa Indonesia, berikut adalah langkah penyelesaian:
 
 1. **Gunakan System Prompt Bahasa Inggris khusus untuk AgentRouter:**
-   - Jika provider aktif adalah `agentrouter`, MyAgent akan mengubah system prompt ke bahasa Inggris sepenuhnya (menghindari kata `mengerjakan`, `menjelajahi`, `(belum ada)`).
-   - Di dalam system prompt bahasa Inggris tersebut, instruksikan AI untuk membalas dalam bahasa yang digunakan oleh user (termasuk Bahasa Indonesia), namun instruksikan juga agar AI menghindari kata-kata sensitif yang diblokir dalam responnya (seperti `indonesian` -> ganti dengan `Indonesian language` atau menggunakan ejaan lain).
-
+  - Jika provider aktif adalah `agentrouter`, MyAgent akan mengubah system prompt ke bahasa Inggris sepenuhnya (menghindari kata `mengerjakan`, `menjelajahi`, `(belum ada)`).
+  - Di dalam system prompt bahasa Inggris tersebut, instruksikan AI untuk membalas dalam bahasa yang digunakan oleh user (termasuk Bahasa Indonesia), namun instruksikan juga agar AI menghindari kata-kata sensitif yang diblokir dalam responnya (seperti `indonesian` -> ganti dengan `Indonesian language` atau menggunakan ejaan lain).
 2. **Sanitasi Chat Input (Filter User Prompt & History):**
-   - Tingkatkan fungsi `sanitizeForAgentRouter` di [agentrouter-provider.ts](file:///Users/laluibnu/Ngoding/personal/MyAgent/src/main/providers/agentrouter-provider.ts) untuk mendeteksi dan memotong/mengganti frasa yang diblokir sebelum dikirim ke API:
-     - Ganti kata `bahasa indonesia` -> `bhs. Indonesia` atau `Bahasa Indonesia` (tanpa kata 'bahasa' jika memungkinkan, langsung saja `Indonesia`).
-     - Ganti kata `indonesian` -> `Indonesian` (dengan bypass homoglyph atau ejaan alternatif).
-     - Lakukan pengaburan kata `mengerjakan` -> `melakukan` / `mengerja-kan` jika muncul di chat history/input.
-     - Lakukan pengaburan kata `menjelajahi` -> `mengeksplorasi`.
-     - Ubah `(belum ada)` -> `(none)` atau `(belum tersedia)`.
-
+  - Tingkatkan fungsi `sanitizeForAgentRouter` di [agentrouter-provider.ts](file:///Users/laluibnu/Ngoding/personal/MyAgent/src/main/providers/agentrouter-provider.ts) untuk mendeteksi dan memotong/mengganti frasa yang diblokir sebelum dikirim ke API:
+    - Ganti kata `bahasa indonesia` -> `bhs. Indonesia` atau `Bahasa Indonesia` (tanpa kata 'bahasa' jika memungkinkan, langsung saja `Indonesia`).
+    - Ganti kata `indonesian` -> `Indonesian` (dengan bypass homoglyph atau ejaan alternatif).
+    - Lakukan pengaburan kata `mengerjakan` -> `melakukan` / `mengerja-kan` jika muncul di chat history/input.
+    - Lakukan pengaburan kata `menjelajahi` -> `mengeksplorasi`.
+    - Ubah `(belum ada)` -> `(none)` atau `(belum tersedia)`.
 3. **Verifikasi:**
-   - Jalankan script pengujian di folder `scratch/` untuk memastikan bypass sukses sebelum di-build.
-   - Lakukan compile typecheck (`bun run typecheck`) dan build (`bun run build`) untuk memvalidasi performa aplikasi Electron.
+  - Jalankan script pengujian di folder `scratch/` untuk memastikan bypass sukses sebelum di-build.
+  - Lakukan compile typecheck (`bun run typecheck`) dan build (`bun run build`) untuk memvalidasi performa aplikasi Electron.
+

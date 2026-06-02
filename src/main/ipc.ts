@@ -12,6 +12,7 @@ import { registerGitTools } from './tools/git-tools'
 import { registerTerminalTools } from './tools/terminal-tools'
 import { toolRegistry } from './tools/tool-registry'
 import { providerGateway } from './providers/provider-gateway'
+import { trimToolResultForAgentRouter } from './providers/agentrouter-sanitize'
 import type { Message } from './providers/types'
 import { readFileSync, existsSync } from 'fs'
 import { join } from 'path'
@@ -59,7 +60,10 @@ async function loadAvailableModels(): Promise<any[]> {
   }
 }
 
-function buildSystemPrompt(projectId?: string): {
+function buildSystemPrompt(
+  projectId?: string,
+  providerId?: string
+): {
   systemPrompt: string
   projectPath: string | null
 } {
@@ -75,11 +79,18 @@ function buildSystemPrompt(projectId?: string): {
     }
   }
 
-  let systemPrompt =
-    'Kamu adalah MyAgent — AI engineering assistant yang membantu developer mengerjakan project coding.\n\n'
+  const useEnglish = providerId === 'agentrouter'
+
+  let systemPrompt = useEnglish
+    ? 'You are MyAgent — an AI engineering assistant that helps developers work on coding projects.\n\n'
+    : 'Kamu adalah MyAgent — AI engineering assistant yang membantu developer mengerjakan project coding.\n\n'
 
   if (projectPath && projectName) {
-    systemPrompt += `## Project Aktif\n- Nama: ${projectName}\n- Path: ${projectPath}\n\n`
+    if (useEnglish) {
+      systemPrompt += `## Active Project\n- Name: ${projectName}\n- Path: ${projectPath}\n\n`
+    } else {
+      systemPrompt += `## Project Aktif\n- Nama: ${projectName}\n- Path: ${projectPath}\n\n`
+    }
 
     const memoryPath = join(projectPath, '.workspace', 'memory.md')
     if (existsSync(memoryPath)) {
@@ -93,8 +104,9 @@ function buildSystemPrompt(projectId?: string): {
       systemPrompt += `## Architecture\n${arch}\n\n`
     }
 
-    systemPrompt +=
-      'Gunakan tools yang tersedia untuk membaca file dan menjelajahi struktur project sesuai kebutuhan.\n'
+    systemPrompt += useEnglish
+      ? 'Use available tools to read files and explore the project structure as needed.\nRespond in the same language the user uses.\nWhen asked which LLM you use, say only that you run the model configured for this session. Do not name vendors, routing hosts, or edition strings.\n'
+      : 'Gunakan tools yang tersedia untuk membaca file dan menjelajahi struktur project sesuai kebutuhan.\n'
   }
 
   return { systemPrompt, projectPath }
@@ -428,7 +440,8 @@ export function registerIpcHandlers(): void {
   })
 
   ipcMain.handle('token:get-session-base-size', async (_, { projectId, agentId, model }) => {
-    const { systemPrompt } = buildSystemPrompt(projectId)
+    const providerId = providerGateway.getProviderIdForModel(model)
+    const { systemPrompt } = buildSystemPrompt(projectId, providerId ?? undefined)
     const history =
       projectId && agentId ? conversationService.loadHistory(projectId, agentId, 100) : []
     const messages = rehydrateHistory(history)
@@ -469,7 +482,7 @@ export function registerIpcHandlers(): void {
         }
 
         // ── 1. Build project-aware system prompt ─────────────────
-        const { systemPrompt, projectPath } = buildSystemPrompt(projectId)
+        const { systemPrompt, projectPath } = buildSystemPrompt(projectId, provider.id)
 
         // ── 2. Load history before saving current prompt ─────────
         const tools = toolRegistry.list()
@@ -657,7 +670,10 @@ export function registerIpcHandlers(): void {
                 toolCallId: tc.id
               })
             }
-            const resultForContext = tokenManager.trimToolResult(result)
+            const resultForContext =
+              provider.id === 'agentrouter'
+                ? trimToolResultForAgentRouter(result)
+                : tokenManager.trimToolResult(result)
             const toolDuration = isBlockedOrDenied ? 0 : Date.now() - toolStartTime
             logToolResult(agentId, steps + 1, tc.name, result, toolDuration)
 

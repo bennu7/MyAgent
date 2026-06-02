@@ -8,17 +8,24 @@ import type {
   ToolCall
 } from './types'
 import { toolRegistry } from '../tools/tool-registry'
-
-function sanitizeForAgentRouter(text: string): string {
-  if (!text) return text
-  return text.replace(/deepseek/gi, 'deep-seek')
-}
+import {
+  AGENTROUTER_MAX_TOOL_MESSAGE_CHARS,
+  capAgentRouterMessages,
+  sanitizeForAgentRouter,
+  sanitizeToolsForAgentRouter
+} from './agentrouter-sanitize'
 
 function messageToAgentRouterMessage(msg: Message): Record<string, unknown> {
   if (msg.role === 'tool') {
+    let content = sanitizeForAgentRouter(msg.content)
+    if (content.length > AGENTROUTER_MAX_TOOL_MESSAGE_CHARS) {
+      content =
+        content.slice(0, AGENTROUTER_MAX_TOOL_MESSAGE_CHARS) +
+        '\n...[tool output truncated for API gateway]'
+    }
     return {
       role: 'tool',
-      content: sanitizeForAgentRouter(msg.content),
+      content,
       tool_call_id: msg.toolResults?.[0]?.callId || ''
     }
   }
@@ -32,7 +39,7 @@ function messageToAgentRouterMessage(msg: Message): Record<string, unknown> {
         type: 'function',
         function: {
           name: tc.name,
-          arguments: JSON.stringify(tc.args)
+          arguments: sanitizeForAgentRouter(JSON.stringify(tc.args))
         }
       }))
     }
@@ -107,8 +114,12 @@ export class AgentRouterProvider implements ModelProvider {
     }
 
     messages.push(...req.messages.map((msg) => messageToAgentRouterMessage(msg)))
+    const cappedMessages = capAgentRouterMessages(messages)
 
-    const tools = req.tools && req.tools.length > 0 ? toolRegistry.toOpenAIFormat() : undefined
+    const rawTools = req.tools && req.tools.length > 0 ? toolRegistry.toOpenAIFormat() : undefined
+    const tools = rawTools ? sanitizeToolsForAgentRouter(rawTools) : undefined
+
+    const requestBody = { model: req.model, messages: cappedMessages, tools }
 
     const response = await fetch('https://agentrouter.org/v1/chat/completions', {
       method: 'POST',
@@ -119,11 +130,7 @@ export class AgentRouterProvider implements ModelProvider {
         'User-Agent': 'codex_cli_rs/0.101.0 (Mac OS 26.0.1; arm64) Apple_Terminal/464',
         Version: '0.101.0'
       },
-      body: JSON.stringify({
-        model: req.model,
-        messages,
-        tools
-      })
+      body: JSON.stringify(requestBody)
     })
 
     if (!response.ok) {

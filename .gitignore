@@ -45,4 +45,6 @@ ISSUE-R02.md
 .workspace/
 .antigravitycli/
 .devin/
-scratch/
+# Scratch experiments — track sanitize regression test only
+scratch/*
+!scratch/test-agentrouter-sanitize.ts

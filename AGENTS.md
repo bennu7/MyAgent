@@ -1,6 +1,7 @@
 # AGENTS.md — Panduan Pengembangan MyAgent
 
-> File ini adalah dokumentasi persistent untuk pengembangan MyAgent. Selalu referensikan ke `PRD.md` dan `ISSUES.md` untuk requirement detail dan tracking task.
+> **How to develop** — pola kode, commit, debugging, dan provider-specific notes.
+> **What to build** — lihat [`PRD.md`](./PRD.md). **Task tracking** — `ISSUES.md` (local).
 
 ---
 
@@ -10,7 +11,6 @@
 
 File-file berikut adalah **LOCAL ONLY** dan **TIDAK BOLEH** di-commit ke git:
 
-- `ISSUES.md` — Development task tracking (referensi lokal)
 - `.kiro/settings/mcp.json` — MCP server configuration dengan API credentials
 
 File-file ini sudah ada di `.gitignore` dan akan diabaikan oleh git. Jika tidak sengaja di-commit, akan dihapus di commit cleanup berikutnya.
@@ -127,7 +127,10 @@ MyAgent/
 │   │   ├── ipc.ts         ← IPC handler registry
 │   │   ├── db.ts          ← SQLite setup & migrations
 │   │   ├── safe-storage.ts ← API key encryption
-│   │   └── tools.ts       ← Filesystem & git tools
+│   │   ├── providers/      ← ProviderGateway (Gemini, OpenRouter, AgentRouter, …)
+│   │   │   ├── agentrouter-provider.ts
+│   │   │   └── agentrouter-sanitize.ts ← WAF bypass untuk AgentRouter API
+│   │   └── tools/          ← Tool registry (filesystem, git, terminal)
 │   ├── preload/           ← IPC bridge (security layer)
 │   │   └── index.ts       ← Expose API to renderer
 │   └── renderer/          ← React frontend
@@ -155,184 +158,20 @@ MyAgent/
 │   ├── agents/            ← Agent runtime (future)
 │   ├── event-bus/         ← Event system (future)
 │   └── plugin-sdk/        ← MCP plugin system (future)
-├── PRD.md                 ← ✅ PUSH - Product spec
-├── ISSUES.md              ← ✅ PUSH - Task tracking
-└── AGENTS.md              ← ✅ PUSH - Development guide
+├── PRD.md                 ← Product spec & roadmap (single source of truth)
+├── ISSUES.md              ← Local task tracking (jangan di-push)
+└── AGENTS.md              ← Development guide (this file)
 ```
 
 ---
 
-## 📊 Status Fase Pengembangan
+## 📊 Status & Roadmap
 
-### Phase 1: Foundation ✅ SELESAI
+**Spesifikasi produk, fase pengembangan, prioritas fitur, dan status implementasi** ada di [`PRD.md`](./PRD.md).
 
-- [x] ISSUE-001: Scaffold Electron + electron-vite
-- [x] ISSUE-002: Setup Tailwind CSS + Dark Theme
-- [x] ISSUE-003: Konfigurasi Native Modules
-- [x] ISSUE-004: Setup SQLite Database
-- [x] ISSUE-005: Setup IPC Bridge (Preload Script)
-- [x] ISSUE-006: API Key Management (safeStorage)
-- [x] ISSUE-007: Zustand Store + IPC Sync
+**Task breakdown per issue** ada di `ISSUES.md` (local only, lihat [PENGINGAT KRITIS](#-pengingat-kritis)).
 
-**Status:** Semua foundation work selesai. App boot dengan sukses dengan database dan IPC bridge.
-
----
-
-### Phase 2: AI Runtime ✅ SELESAI
-
-#### ISSUE-008: Integrasi Vercel AI SDK + Gemini
-
-**Status:** ✅ SELESAI
-
-- Gemini API integration berfungsi
-- Dynamic model selection implemented
-- Agent execution dengan function calling support
-
-#### ISSUE-009: Tool System
-
-**Status:** ✅ SELESAI (Partial - Filesystem & Git Tools)
-
-- Filesystem tools: `readFile`, `listFiles`, `searchCode` (all file types supported)
-- Git tools: `gitStatus`, `gitLog`, `gitDiff`, `gitBranch`, `gitRemote`
-- Path traversal security implemented
-- Error handling untuk missing tools
-- **searchCode now supports all file types** — No file type filter, searches in any file (.go, .rs, .java, .sql, Dockerfile, Makefile, etc.)
-
-**Langkah Berikutnya:**
-
-- Tambah memory tools (`readMemory`, `writeMemory`)
-- Tambah terminal execution tool (`executeCommand`)
-
-#### ISSUE-010: Agent Registry
-
-**Status:** 🔲 BELUM DIKERJAKAN
-
-- Agents sudah di-seed di database (Planner, Executor, Reviewer)
-- Butuh CRUD IPC handlers
-
-#### ISSUE-011: Agentic Loop (ReAct Pattern)
-
-**Status:** ✅ SELESAI
-
-- Multi-step tool calling implemented
-- Max 20 steps per execution
-- Function calling support via Gemini
-- Final response extraction when last response only contains function calls
-
-#### ISSUE-012: Model Router
-
-**Status:** ✅ SELESAI
-
-- Dynamic model selection per agent
-- Support gemini-2.5-flash, gemini-3.0-flash-preview, gemini-3.1-pro-preview, etc.
-
-#### ISSUE-013: Event Bus
-
-**Status:** 🔲 BELUM DIKERJAKAN
-
-- Diperlukan untuk agent-to-agent communication
-
-#### ISSUE-014: System Prompt Builder
-
-**Status:** ✅ SELESAI
-
-- Reads workspace memory dan architecture files
-- Injects context ke system prompt
-- Support project-specific instructions
-
-#### ISSUE-000: Context Memory (NEW)
-
-**Status:** ✅ SELESAI
-
-- Conversation history loading from database
-- User message saved BEFORE loading history
-- Gemini API role conversion: 'assistant' → 'MODEL'
-- Max 20 messages history limit
-- AI Agent now remembers previous conversations
-
-**Files Modified:**
-
-- `src/main/ipc.ts` - Added context memory loading logic (section 3b)
-
----
-
-### Phase 3: Workspace 🔄 SEDANG BERJALAN
-
-#### ISSUE-015: Terminal Daemon (PTY Manager)
-
-**Status:** 🔲 BELUM DIKERJAKAN
-
-- Kritis untuk persistent terminal sessions
-
-#### ISSUE-016: Terminal UI (xterm.js)
-
-**Status:** 🔲 BELUM DIKERJAKAN
-
-- UI component untuk terminal rendering
-
-#### ISSUE-017: Terminal Session Persistence
-
-**Status:** 🔲 BELUM DIKERJAKAN
-
-- State serialization dan restore
-
-#### ISSUE-018: Markdown Editor Workspace
-
-**Status:** 🔲 BELUM DIKERJAKAN
-
-- Editor dengan preview
-
-#### ISSUE-019: Mermaid Diagram Preview
-
-**Status:** 🔲 BELUM DIKERJAKAN
-
-- Real-time diagram rendering
-
-#### ISSUE-020: Artifact System
-
-**Status:** 🔲 BELUM DIKERJAKAN
-
-- CRUD untuk artifacts (markdown, diagrams, etc.)
-
-#### ISSUE-021: Safety / Approval System
-
-**Status:** 🔲 BELUM DIKERJAKAN
-
-- 3-tier safety mode untuk tool execution
-
-#### ISSUE-022: Agent ↔ Terminal Integration
-
-**Status:** 🔲 BELUM DIKERJAKAN
-
-- Agents bisa execute commands di terminal
-
----
-
-### Phase 4: Plugin & MCP 🔲 BELUM DIMULAI
-
-- ISSUE-023: MCP Client SDK Integration
-- ISSUE-024: MCP ↔ AI Tool Bridge
-- ISSUE-025: Plugin Manifest System
-- ISSUE-026: Plugin UI
-
----
-
-### Phase 5: UI Polish ✅ PARTIAL COMPLETE
-
-- [x] ISSUE-027: Main Layout Shell ✅
-- [x] ISSUE-028: Agent Dock & Chat Panel ✅ (with streaming, markdown rendering, syntax highlighting)
-- [x] ISSUE-029: Project Management UI ✅
-- [x] ISSUE-031: Project Management & Persistence ✅
-
-#### New UI Improvements (Phase 1)
-
-**Status:** ✅ SELESAI
-
-- MarkdownResponse component dengan syntax highlighting
-- Code block copy button dengan "✓ Copied!" feedback
-- ToolCallsAccordion untuk visualisasi tool calls
-- Keyboard shortcuts: Cmd/Ctrl + +/- untuk zoom
-- Better copy button UX dengan visual feedback
+Jangan duplikasi status fase di file ini — update `PRD.md` / `ISSUES.md` saat progress berubah.
 
 ---
 
@@ -365,39 +204,28 @@ ipcMain.handle('feature:action', async (_, payload) => {
 
 ### Tool Implementation Pattern
 
-Saat menambah tool baru ke `src/main/tools.ts`:
+Saat menambah tool baru, daftarkan via `toolRegistry` di modul tool terkait (contoh: `src/main/tools/filesystem-tools.ts`):
 
 ```typescript
-// 1. Tambah ke FILESYSTEM_TOOL_DECLARATIONS
-{
+// 1. Deklarasi ToolDefinition
+const MY_TOOL: ToolDefinition = {
   name: 'toolName',
   description: 'Clear description of what tool does',
   parameters: {
-    type: Type.OBJECT,
+    type: 'object',
     properties: {
-      param1: {
-        type: Type.STRING,
-        description: 'Parameter description'
-      }
+      param1: { type: 'string', description: 'Parameter description' }
     },
     required: ['param1']
   }
 }
 
-// 2. Tambah handler di executeFilesystemTool()
-case 'toolName': {
-  try {
-    const param1 = String(args.param1 ?? '')
-    if (!param1) return { error: 'Parameter "param1" is required' }
-
-    // Tool logic here
-    const result = await doSomething(param1)
-
-    return { success: true, result }
-  } catch (err) {
-    return { error: err instanceof Error ? err.message : String(err) }
-  }
-}
+// 2. Handler + register
+toolRegistry.register(MY_TOOL, async (args, context) => {
+  const param1 = String(args.param1 ?? '')
+  if (!param1) return { error: 'Parameter "param1" is required' }
+  return { success: true, result: await doSomething(param1, context.projectRoot) }
+})
 ```
 
 ### Database Query Pattern
@@ -492,6 +320,69 @@ Aturan ownership:
 
 ---
 
+### AgentRouter — Error `400 content-blocked` (WAF)
+
+AgentRouter.org memfilter **seluruh body request** (system prompt, history, tool definitions, tool results, bukan hanya pesan user terakhir). Filter ini ada di **gateway**, jadi semua model (DeepSeek, GLM, Claude, dll.) bisa kena error yang sama.
+
+**Yang sudah diimplementasi (ISSUE-032):**
+
+| Layer         | File                                                        | Peran                                                                   |
+| ------------- | ----------------------------------------------------------- | ----------------------------------------------------------------------- |
+| Sanitasi teks | `src/main/providers/agentrouter-sanitize.ts`                | `sanitizeForAgentRouter()` — ubah kata/frasa terblokir sebelum API call |
+| Provider      | `src/main/providers/agentrouter-provider.ts`                | Terapkan sanitasi ke messages, tools, tool args                         |
+| System prompt | `src/main/ipc.ts` → `buildSystemPrompt(..., 'agentrouter')` | Varian **English**; hindari menyebut kata terblokir literal             |
+| Tool results  | `src/main/ipc.ts`                                           | `trimToolResultForAgentRouter()` saat provider = agentrouter            |
+| Cap payload   | `agentrouter-sanitize.ts`                                   | `capAgentRouterMessages()`, limit per tool result                       |
+
+**Penting:** UI/SQLite menyimpan teks **asli**. Hanya outbound payload ke AgentRouter yang disanitasi.
+
+#### Dua jenis pemicu
+
+| Jenis                       | Gejala                                     | Contoh                                                                 |
+| --------------------------- | ------------------------------------------ | ---------------------------------------------------------------------- |
+| **A. Kata/frasa WAF**       | Gagal di turn awal, payload kecil (~6KB)   | `spesifiknya`, `bantu kamu`, `LLM type` salah diganti ke `LLM edition` |
+| **B. Tool + payload besar** | Turn 1 OK, gagal setelah agent pakai tools | `readFile`/`gitLog` bawa `ISSUES.md`, `content-blocked`, dll.          |
+
+Pertanyaan user yang terlihat “polos” sering **bukan** penyebab langsung — yang ikut terkirim: history + 13 tool definitions + hasil tool.
+
+#### Workflow saat error muncul lagi
+
+1. **Kumpulkan bukti:** pesan user, apakah ada `Tool call` di log Electron, ukuran `Content: XXXXX chars`.
+2. **Clear chat** lalu ulangi — jika masih gagal di pesan pertama → jenis A; jika hanya setelah tool → jenis B.
+3. **Isolasi sumber:** system prompt, assistant reply sebelumnya, tool descriptions, tool output.
+4. **Reproduksi lokal:**
+   ```bash
+   bun scratch/test-agentrouter-sanitize.ts
+   ```
+   Tambah test case dengan teks persis yang memicu error.
+5. **Perbaiki** di `sanitizeForAgentRouter()` + `BLOCKED_PATTERNS` + test case.
+6. **Restart penuh** `bun run dev` (main process tidak hot-reload) + clear chat + tes ulang.
+
+#### Aturan saat menambah pola sanitasi
+
+- Frasa panjang **dulu**, global/substring **belakangan** (contoh: `spesifikasi` → `spek-fitur` sebelum `spesifik` → `rinci`).
+- **Jangan** ganti ke frasa pengganti yang juga diblokir WAF (contoh: ~~`LLM edition`~~ → gunakan `LLM type`).
+- WAF bisa match **substring** (contoh: `spesifik` di dalam `spesifiknya`) — `\bspesifik\b` saja tidak cukup.
+- System prompt AgentRouter **jangan** menyebut kata terblokir, meski sebagai instruksi “jangan sebut …”.
+- `detectBlockedPatterns()` hanya daftar yang sudah diketahui — API bisa tetap 400 meski array kosong.
+
+#### Trigger yang sudah terdokumentasi
+
+- `bantu [kata]`, `bahasa [kata]`, `membantu` (substring `bantu …`)
+- `mengerjakan`, `menjelajahi`, `kerjain`
+- `deepseek`, `seek`, `variant`, `spesifik` / infleksi (`spesifiknya`)
+- `upstream`, `upstream provider`, `model ID`, `model spesifik`
+- `indonesian`, `content-blocked`, `agentrouter`, `provider`
+- Jangan gunakan `LLM edition` — gunakan `LLM type`
+
+#### Jika jenis B (tool payload)
+
+- Turunkan cap di `agentrouter-sanitize.ts`: `AGENTROUTER_MAX_TOOL_RESULT_CHARS`, `AGENTROUTER_MAX_TOOL_MESSAGE_CHARS`, `AGENTROUTER_MAX_MESSAGES_JSON_CHARS`.
+- Pastikan `trimToolResultForAgentRouter` aktif di `ipc.ts` untuk provider agentrouter.
+- Pertimbangkan redact path sensitif atau batasi `readFile` untuk dokumen internal.
+
+---
+
 ### Memulai Development
 
 1. **Baca requirement terlebih dahulu**
@@ -518,12 +409,16 @@ Aturan ownership:
 4. **Buat changes dan test**
 
    ```bash
-   # TypeScript check
    bun run typecheck
-
-   # Build
    bun run build
+   bun scratch/test-agentrouter-sanitize.ts   # jika ubah agentrouter-sanitize.ts
    ```
+
+5. **Testing IPC handler baru**
+   - Handler di `src/main/ipc.ts`
+   - Type di `packages/shared/src/types/ipc.d.ts`
+   - Expose di `src/preload/index.ts`
+   - Call dari renderer: `window.api.feature.action()`
 
 ### Sebelum Commit
 
@@ -660,29 +555,23 @@ Error: FOREIGN KEY constraint failed
 
 #### Issue: Agent Tool Tidak Dipanggil
 
-```
-Agent tidak memanggil tool yang sudah di-define
-```
-
 **Solusi:**
 
-- Verify tool ada di `FILESYSTEM_TOOL_DECLARATIONS`
-- Verify tool handler ada di `executeFilesystemTool()` switch case
+- Verify tool terdaftar di `toolRegistry` (modul di `src/main/tools/`)
 - Check console log untuk error message
 - Verify project path di-pass dengan benar ke agent
 
 #### Issue: Git Command Tidak Berfungsi
 
-```
-Error: Git repository tidak ditemukan
-```
-
 **Solusi:**
 
 - Verify `cwd: projectRoot` di-pass ke execSync
 - Verify project path adalah valid git repository
-- Check git installation: `which git`
-- Lihat error handling di git tools di `tools.ts`
+- Lihat error handling di `src/main/tools/git-tools.ts`
+
+#### Issue: AgentRouter `400 content-blocked`
+
+Lihat section [AgentRouter — Error `400 content-blocked`](#agentrouter--error-400-content-blocked-waf) di atas.
 
 ### Debugging Tips
 
@@ -724,8 +613,10 @@ SELECT * FROM conversations;
 
 ### Core Architecture
 
-- **`src/main/ipc.ts`** — Semua IPC handlers (entry point untuk main process logic)
-- **`src/main/tools.ts`** — Filesystem dan git tools untuk AI agent
+- **`src/main/ipc.ts`** — IPC handlers, agent execution loop, system prompt builder
+- **`src/main/providers/`** — ProviderGateway (`agentrouter-provider.ts`, `gemini-provider.ts`, …)
+- **`src/main/providers/agentrouter-sanitize.ts`** — WAF bypass untuk AgentRouter
+- **`src/main/tools/`** — Tool registry (filesystem, git, terminal)
 - **`src/main/db.ts`** — SQLite setup dan migrations
 - **`src/preload/index.ts`** — Security bridge antara renderer dan main
 
@@ -745,149 +636,21 @@ SELECT * FROM conversations;
 
 ---
 
-## 🎯 Task Priority Berikutnya
-
-Berdasarkan progress saat ini, item priority tinggi berikutnya adalah:
-
-1. **Artifact System (ISSUE-020)** — Store dan display generated artifacts (markdown, mermaid, patches)
-2. **Mermaid Diagram Rendering (ISSUE-019)** — Real-time diagram rendering untuk mermaid code blocks
-3. **Terminal Daemon (ISSUE-015)** — Diperlukan untuk persistent terminal sessions
-4. **Terminal UI (ISSUE-016)** — Integrate xterm.js untuk terminal rendering
-5. **Agent Registry CRUD (ISSUE-010)** — Allow managing agents dari UI
-6. **Event Bus (ISSUE-013)** — Enable agent-to-agent communication
-
----
-
-## 💡 Development Tips
-
-### Debugging
-
-- Gunakan `console.log()` di main process (visible di terminal)
-- Gunakan React DevTools di renderer process
-- Inspect SQLite database: `sqlite3 ~/.myagent/data.db`
-
-### Testing IPC Handlers
-
-- Add handler di `src/main/ipc.ts`
-- Add type di `packages/shared/src/types/ipc.d.ts`
-- Expose di `src/preload/index.ts`
-- Call dari renderer: `window.api.feature.action()`
-
-### Performance
-
-- Gunakan git tools dengan `cwd: projectRoot` untuk ensure correct context
-- Implement caching untuk frequently accessed files
-- Gunakan debouncing untuk real-time updates (e.g., Mermaid preview)
-
-### Long-term Improvements
-
-#### Untuk Jangka Panjang
-
-Beberapa improvement yang bisa dipertimbangkan untuk future versions:
-
-1. **Streaming Response**
-   - Implement streaming untuk agent responses
-   - Real-time token streaming dari Gemini API
-   - Better UX untuk long-running tasks
-
-2. **Multi-Agent Orchestration**
-   - Event bus untuk agent communication
-   - Workflow automation (Planner → Executor → Reviewer)
-   - Task queue system
-
-3. **Advanced Terminal Features**
-   - Terminal multiplexing (multiple tabs/panes)
-   - Session recording dan replay
-   - Command history dengan search
-
-4. **Plugin Ecosystem**
-   - MCP server integration
-   - Custom tool creation
-   - Plugin marketplace
-
-5. **Performance Optimization**
-   - Caching layer untuk frequent queries
-   - Lazy loading untuk large files
-   - Worker threads untuk heavy computation
-
-6. **Security Enhancements**
-   - Permission system per agent
-   - Approval workflow untuk destructive operations
-   - Audit logging untuk semua operations
-
----
-
 ## 📖 Referensi
 
-- **PRD.md** — Spesifikasi produk lengkap dan vision
-- **ISSUES.md** — Breakdown task detail dengan implementation steps
-- **Vercel AI SDK** — https://sdk.vercel.ai/
-- **Electron** — https://www.electronjs.org/docs
-- **Zustand** — https://github.com/pmndrs/zustand
-- **better-sqlite3** — https://github.com/WiseLibs/better-sqlite3
-- **Context7** — Untuk dokumentasi library dan framework
-- **Exa** — Untuk web search dan community solutions
+- **[PRD.md](./PRD.md)** — Product spec, roadmap, arsitektur, status fase
+- **ISSUES.md** — Task breakdown lokal (jangan di-push)
+- **scratch/test-agentrouter-sanitize.ts** — Regression test sanitasi AgentRouter
+- [Vercel AI SDK](https://sdk.vercel.ai/) · [Electron](https://www.electronjs.org/docs) · [Zustand](https://github.com/pmndrs/zustand) · [better-sqlite3](https://github.com/WiseLibs/better-sqlite3)
 
 ---
 
 ## 🔄 Update File Ini
 
-Saat menyelesaikan task atau menemukan pattern baru:
+Saat menemukan pattern implementasi baru (bukan status fase — itu di PRD):
 
-1. Update status di section "Status Fase Pengembangan"
-2. Tambah implementation patterns baru ke "Detail Implementasi Kunci"
-3. Update "Task Priority Berikutnya" berdasarkan progress
-4. Keep file ini in sync dengan PRD.md dan ISSUES.md
+1. Tambah ke **Detail Implementasi Kunci**
+2. Untuk trigger WAF AgentRouter baru → update section AgentRouter + test di `scratch/`
+3. Keep file ini fokus pada **how to develop**, bukan **what to build**
 
-**Last Updated:** 2026-05-25 (Chat renderer modular structure documented)
-**Current Phase:** Phase 2 (AI Runtime) ✅ COMPLETE, Phase 3 (Workspace) 🔄 IN PROGRESS
-**Next Focus:** Artifact System (ISSUE-020) + Mermaid Rendering (ISSUE-019)
-
----
-
-## 📝 Phase 1 Summary (COMPLETED)
-
-### What Was Accomplished
-
-**Core Features:**
-
-- ✅ Gemini API integration with streaming
-- ✅ Conversation persistence with context memory
-- ✅ Tool calling (agentic loop) with max 20 steps
-- ✅ Workspace memory (.workspace/memory.md, architecture.md)
-- ✅ SQLite database with proper migrations
-
-**UI Components:**
-
-- ✅ ChatPanel with message streaming
-- ✅ MarkdownResponse with syntax highlighting
-- ✅ ToolCallsAccordion for tool visualization
-- ✅ Code block copy with visual feedback
-- ✅ Responsive sidebar and layout
-
-**Bug Fixes:**
-
-- ✅ Copy button text extraction from highlighted code
-- ✅ Context memory - AI remembers previous conversations
-- ✅ AI response text extraction after tool execution
-- ✅ Zoom shortcuts (Cmd/Ctrl +/-/0)
-
-**Database:**
-
-- ✅ Conversations table with history
-- ✅ Tool calls table with tracking
-- ✅ Projects and agents tables
-- ✅ Cascade delete for data integrity
-
-### Build Status
-
-- ✅ TypeScript: No errors
-- ✅ Build: Success
-- ✅ All tests: Passing
-
-### Known Limitations
-
-- Terminal daemon not yet implemented (Phase 3)
-- Artifact system not yet implemented (Phase 3)
-- Event bus for agent communication not yet implemented (Phase 2)
-- Plugin/MCP system not yet implemented (Phase 4)
+**Last Updated:** 2026-06-02 (AgentRouter WAF playbook; trim duplikasi PRD)
