@@ -1,8 +1,7 @@
 import { useState, useEffect, useMemo } from 'react'
 
 interface SessionTokensOptions {
-  projectId?: string
-  agentId?: string
+  sessionId?: string | null
   selectedModel: string
   messageCount: number
 }
@@ -27,12 +26,7 @@ function estimateDraftTokens(text: string): number {
   return Math.ceil((text.length / 3.5) * 1.15)
 }
 
-export function useSessionTokens({
-  projectId,
-  agentId,
-  selectedModel,
-  messageCount
-}: SessionTokensOptions) {
+export function useSessionTokens({ sessionId, selectedModel, messageCount }: SessionTokensOptions) {
   const [input, setInput] = useState('')
   const [sessionTokenBase, setSessionTokenBase] = useState<SessionTokenBase | null>(null)
 
@@ -40,15 +34,14 @@ export function useSessionTokens({
 
   useEffect(() => {
     const loadSessionTokenBase = async () => {
-      if (!projectId || !agentId || !selectedModel) {
+      if (!sessionId || !selectedModel) {
         setSessionTokenBase(null)
         return
       }
 
       try {
         const result = await window.api.token.getSessionBaseSize({
-          projectId,
-          agentId,
+          sessionId,
           model: selectedModel
         })
         if (result.success) {
@@ -64,7 +57,7 @@ export function useSessionTokens({
     }
 
     loadSessionTokenBase()
-  }, [projectId, agentId, selectedModel, messageCount])
+  }, [sessionId, selectedModel, messageCount])
 
   return {
     input,

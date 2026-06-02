@@ -3,6 +3,7 @@ import type { IpcMainInvokeEvent } from 'electron'
 import db from './db'
 import { getApiKey, saveApiKey } from './safe-storage'
 import { conversationService, type ConversationRow } from './services/conversation-service'
+import { chatSessionService } from './services/chat-session-service'
 import { projectService } from './services/project-service'
 import { modelService } from './services/model-service'
 import { customModelService } from './services/custom-model-service'
@@ -270,6 +271,7 @@ async function prepareMessagesWithinBudget({
   messageId,
   projectId,
   agentId,
+  sessionId,
   selectedModel,
   systemPrompt,
   history,
@@ -281,6 +283,7 @@ async function prepareMessagesWithinBudget({
   messageId: string
   projectId?: string
   agentId: string
+  sessionId?: string
   selectedModel: string
   systemPrompt: string
   history: ConversationRow[]
@@ -303,7 +306,7 @@ async function prepareMessagesWithinBudget({
     reserve: OUTPUT_TOKEN_RESERVE
   })
 
-  if (projectId) {
+  if (projectId && sessionId) {
     const candidates = history
       .filter((row) => row.is_summary !== 1 && row.role !== 'tool')
       .slice(0, Math.max(0, history.length - 8))
@@ -313,6 +316,7 @@ async function prepareMessagesWithinBudget({
       if (summary) {
         const oldestCreatedAt = candidates[0].created_at
         const summaryId = conversationService.saveMessage(
+          sessionId,
           projectId,
           agentId,
           'assistant',
@@ -327,7 +331,7 @@ async function prepareMessagesWithinBudget({
         )
         conversationService.archiveMessages(candidates.map((row) => row.id))
 
-        const refreshedHistory = conversationService.loadHistory(projectId, agentId, 100)
+        const refreshedHistory = conversationService.loadHistory(sessionId, 100)
         messages = [
           ...rehydrateHistory(refreshedHistory),
           { role: 'user' as const, content: prompt }
@@ -439,11 +443,14 @@ export function registerIpcHandlers(): void {
     }
   })
 
-  ipcMain.handle('token:get-session-base-size', async (_, { projectId, agentId, model }) => {
+  ipcMain.handle('token:get-session-base-size', async (_, { sessionId, model }) => {
+    const sessionRow = db
+      .prepare('SELECT project_id FROM chat_sessions WHERE id = ?')
+      .get(sessionId) as { project_id: string } | undefined
+    const projectId = sessionRow?.project_id
     const providerId = providerGateway.getProviderIdForModel(model)
     const { systemPrompt } = buildSystemPrompt(projectId, providerId ?? undefined)
-    const history =
-      projectId && agentId ? conversationService.loadHistory(projectId, agentId, 100) : []
+    const history = sessionId ? conversationService.loadHistory(sessionId, 100) : []
     const messages = rehydrateHistory(history)
     const tools = toolRegistry.list()
     const availableModels = await loadAvailableModels()
@@ -467,9 +474,11 @@ export function registerIpcHandlers(): void {
   // ── Agent Execution ──────────────────────────────────────────
   ipcMain.handle(
     'agent:execute',
-    async (event, { agentId, prompt, model, projectId, messageId }) => {
+    async (event, { agentId, prompt, model, projectId, messageId, sessionId }) => {
       const executionStartTime = Date.now()
-      console.log(`Executing agent ${agentId} with model: ${model || 'default'}`)
+      console.log(
+        `Executing agent ${agentId} with model: ${model || 'default'} for session: ${sessionId}`
+      )
 
       // Track this execution
       activeExecutions.set(messageId, { cancelled: false })
@@ -486,14 +495,14 @@ export function registerIpcHandlers(): void {
 
         // ── 2. Load history before saving current prompt ─────────
         const tools = toolRegistry.list()
-        const history =
-          projectId && agentId ? conversationService.loadHistory(projectId, agentId, 100) : []
+        const history = sessionId ? conversationService.loadHistory(sessionId, 100) : []
         const availableModels = await loadAvailableModels()
         let messages: Message[] = await prepareMessagesWithinBudget({
           event,
           messageId,
           projectId,
           agentId,
+          sessionId,
           selectedModel,
           systemPrompt,
           history,
@@ -503,8 +512,8 @@ export function registerIpcHandlers(): void {
         })
 
         // ── 3. Save user message after payload is built ──────────
-        if (projectId && messageId) {
-          conversationService.saveMessage(projectId, agentId, 'user', prompt)
+        if (projectId && messageId && sessionId) {
+          conversationService.saveMessage(sessionId, projectId, agentId, 'user', prompt)
         }
 
         // ── 5. Agentic loop ──────────────────────────────────────
@@ -755,8 +764,9 @@ export function registerIpcHandlers(): void {
 
         // ── 7. Save assistant response ───────────────────────────
         let assistantId = ''
-        if (projectId) {
+        if (projectId && sessionId) {
           assistantId = conversationService.saveMessage(
+            sessionId,
             projectId,
             agentId,
             'assistant',
@@ -903,19 +913,45 @@ export function registerIpcHandlers(): void {
   })
 
   // ── Conversations ────────────────────────────────────────────
-  ipcMain.handle('conversation:list', async (_, { projectId, agentId, limit = 100 }) => {
-    if (!projectId) return []
-    return conversationService.listConversations(projectId, agentId, limit)
+  ipcMain.handle('conversation:list', async (_, { sessionId, limit = 100 }) => {
+    if (!sessionId) return []
+    return conversationService.listConversations(sessionId, limit)
   })
 
-  ipcMain.handle('conversation:save', async (_, { projectId, agentId, role, content }) => {
-    conversationService.saveMessage(projectId, agentId, role, content)
+  ipcMain.handle(
+    'conversation:save',
+    async (_, { sessionId, projectId, agentId, role, content }) => {
+      conversationService.saveMessage(sessionId, projectId, agentId, role, content)
+      return { success: true }
+    }
+  )
+
+  ipcMain.handle('conversation:clear', async (_, { sessionId }) => {
+    if (!sessionId) return { success: false }
+    conversationService.clearHistory(sessionId)
     return { success: true }
   })
 
-  ipcMain.handle('conversation:clear', async (_, { projectId, agentId }) => {
-    if (!projectId) return { success: false }
-    conversationService.clearHistory(projectId, agentId)
+  // ── Chat Sessions ────────────────────────────────────────────
+  ipcMain.handle('chat-session:list', async (_, { projectId }) => {
+    if (!projectId) return []
+    return chatSessionService.listSessions(projectId)
+  })
+
+  ipcMain.handle('chat-session:create', async (_, { projectId, title }) => {
+    if (!projectId) throw new Error('projectId is required')
+    return chatSessionService.createSession(projectId, title)
+  })
+
+  ipcMain.handle('chat-session:delete', async (_, { id }) => {
+    if (!id) throw new Error('sessionId is required')
+    chatSessionService.archiveSession(id)
+    return { success: true }
+  })
+
+  ipcMain.handle('chat-session:rename', async (_, { id, title }) => {
+    if (!id) throw new Error('sessionId is required')
+    chatSessionService.renameSession(id, title)
     return { success: true }
   })
 

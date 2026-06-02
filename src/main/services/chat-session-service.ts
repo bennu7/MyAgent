@@ -1,0 +1,69 @@
+import db from '../db'
+import { randomUUID } from 'crypto'
+
+export interface ChatSessionRow {
+  id: string
+  project_id: string
+  title: string
+  is_archived: number
+  created_at: string
+  updated_at: string
+  archived_at?: string | null
+}
+
+export class ChatSessionService {
+  listSessions(projectId: string): ChatSessionRow[] {
+    return db
+      .prepare(
+        'SELECT * FROM chat_sessions WHERE project_id = ? AND is_archived = 0 ORDER BY updated_at DESC'
+      )
+      .all(projectId) as ChatSessionRow[]
+  }
+
+  createSession(projectId: string, title: string = 'New Chat'): ChatSessionRow {
+    const id = randomUUID()
+    db.prepare(
+      'INSERT INTO chat_sessions (id, project_id, title, is_archived, created_at, updated_at) VALUES (?, ?, ?, 0, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)'
+    ).run(id, projectId, title)
+
+    return db.prepare('SELECT * FROM chat_sessions WHERE id = ?').get(id) as ChatSessionRow
+  }
+
+  renameSession(sessionId: string, title: string): void {
+    db.prepare(
+      'UPDATE chat_sessions SET title = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?'
+    ).run(title, sessionId)
+  }
+
+  archiveSession(sessionId: string): void {
+    db.transaction(() => {
+      // Archive the session itself
+      db.prepare(
+        'UPDATE chat_sessions SET is_archived = 1, archived_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP WHERE id = ?'
+      ).run(sessionId)
+
+      // Soft-archive messages inside the session
+      db.prepare('UPDATE conversations SET is_archived = 1 WHERE session_id = ?').run(sessionId)
+
+      // Update related tool calls inside this session's conversations
+      const msgIds = db
+        .prepare('SELECT id FROM conversations WHERE session_id = ?')
+        .all(sessionId) as Array<{ id: string }>
+
+      const archiveToolCall = db.prepare(
+        'UPDATE tool_calls SET status = ? WHERE conversation_id = ?'
+      )
+      for (const msg of msgIds) {
+        archiveToolCall.run('archived', msg.id)
+      }
+    })()
+  }
+
+  touchSession(sessionId: string): void {
+    db.prepare('UPDATE chat_sessions SET updated_at = CURRENT_TIMESTAMP WHERE id = ?').run(
+      sessionId
+    )
+  }
+}
+
+export const chatSessionService = new ChatSessionService()

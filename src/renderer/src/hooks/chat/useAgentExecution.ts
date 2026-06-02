@@ -1,9 +1,11 @@
 import { useState, useRef, useEffect } from 'react'
 import { Message, ToolCall } from '../../types/chat'
+import { useChatSessionStore } from '../../stores/chat-session-store'
 
 interface AgentExecutionOptions {
   activeAgent: any
   activeProject: any
+  activeSessionId: string | null
   selectedModel: string
   providers: any
   setMessages: React.Dispatch<React.SetStateAction<Message[]>>
@@ -20,6 +22,7 @@ interface AgentExecutionOptions {
 export function useAgentExecution({
   activeAgent,
   activeProject,
+  activeSessionId,
   selectedModel,
   providers,
   setMessages,
@@ -47,12 +50,25 @@ export function useAgentExecution({
   }, [])
 
   const handleSend = async (inputVal: string, clearInput: () => void): Promise<void> => {
-    if (!inputVal.trim() || isLoading) return
+    if (!inputVal.trim() || isLoading || !activeSessionId) return
 
     const hasApiKey = Object.values(providers).some((p: any) => p.apiKey)
     if (!hasApiKey) {
       onOpenSettings()
       return
+    }
+
+    // Auto-rename session title if it is "New Chat"
+    const currentSession = useChatSessionStore
+      .getState()
+      .sessions.find((s) => s.id === activeSessionId)
+    if (currentSession && currentSession.title === 'New Chat') {
+      const firstMessage = inputVal.trim()
+      const rawTitle =
+        firstMessage.length > 50 ? firstMessage.substring(0, 50) + '...' : firstMessage
+      // Bersihkan karakter baris baru agar judul tetap rapi satu baris
+      const cleanTitle = rawTitle.replace(/\r?\n|\r/g, ' ')
+      useChatSessionStore.getState().renameSession(activeSessionId, cleanTitle)
     }
 
     const userMsg: Message = {
@@ -243,7 +259,8 @@ export function useAgentExecution({
       // Execute agent
       await window.api.agent.execute(agentId, userMsg.content, selectedModel, {
         projectId: activeProject?.id,
-        messageId: userMsg.id
+        messageId: userMsg.id,
+        sessionId: activeSessionId
       })
     } catch (err) {
       cleanupListeners()
@@ -270,10 +287,11 @@ export function useAgentExecution({
       setMessages((prev) => [...prev, errorMsg])
 
       // Simpan error message ke SQLite agar persisten saat restart
-      if (activeProject?.id && activeAgent?.id) {
+      if (activeProject?.id && activeAgent?.id && activeSessionId) {
         window.api.conversation
           .save({
             id: errorMsg.id,
+            sessionId: activeSessionId,
             projectId: activeProject.id,
             agentId: activeAgent.id,
             role: 'assistant',

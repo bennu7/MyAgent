@@ -1,5 +1,6 @@
 import { useCallback } from 'react'
 import { Message } from '../types/chat'
+import { AGENT_MANIFEST } from '../stores/agent-store'
 
 function parseSqliteTimestamp(createdAt: string): Date {
   const hasTimezone = /(?:Z|[+-]\d{2}:?\d{2})$/.test(createdAt)
@@ -8,12 +9,14 @@ function parseSqliteTimestamp(createdAt: string): Date {
 }
 
 export function useChatHistory() {
-  const loadHistory = useCallback(
-    async (projectId: string, agentId: string, agentName: string): Promise<Message[]> => {
-      if (!projectId || !agentId) return []
-      try {
-        const rows = await window.api.conversation.list({ projectId, agentId, limit: 200 })
-        return rows.map((row) => ({
+  const loadHistory = useCallback(async (sessionId: string): Promise<Message[]> => {
+    if (!sessionId) return []
+    try {
+      const rows = await window.api.conversation.list({ sessionId, limit: 200 })
+      const agentNameMap = new Map(AGENT_MANIFEST.map((a) => [a.id, a.name]))
+      return rows.map((row) => {
+        const agentName = agentNameMap.get(row.agent_id) || row.agent_id
+        return {
           id: row.id,
           role: row.role as 'user' | 'assistant',
           content: row.content,
@@ -28,17 +31,16 @@ export function useChatHistory() {
           outputTokens: row.output_tokens || undefined,
           isSummary: row.is_summary === 1,
           responseDurationMs: row.duration_ms || undefined
-        }))
-      } catch {
-        return []
-      }
-    },
-    []
-  )
+        }
+      })
+    } catch {
+      return []
+    }
+  }, [])
 
-  const clearHistory = useCallback(async (projectId: string, agentId?: string): Promise<void> => {
-    if (!projectId) return
-    await window.api.conversation.clear({ projectId, agentId })
+  const clearHistory = useCallback(async (sessionId: string): Promise<void> => {
+    if (!sessionId) return
+    await window.api.conversation.clear({ sessionId })
   }, [])
 
   return { loadHistory, clearHistory }

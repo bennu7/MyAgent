@@ -2,6 +2,7 @@ import Database from 'better-sqlite3'
 import { join } from 'path'
 import { mkdirSync, existsSync } from 'fs'
 import * as os from 'os'
+import { randomUUID } from 'crypto'
 
 const DB_DIR = join(os.homedir(), '.myagent')
 const DB_PATH = join(DB_DIR, 'data.db')
@@ -217,6 +218,26 @@ export function initDb(): void {
         CREATE INDEX IF NOT EXISTS idx_terminal_commands_project_started
         ON terminal_commands(project_id, started_at);
       `
+    },
+    {
+      name: '011_create_chat_sessions_table',
+      sql: `
+        CREATE TABLE IF NOT EXISTS chat_sessions (
+          id TEXT PRIMARY KEY,
+          project_id TEXT NOT NULL,
+          title TEXT NOT NULL,
+          is_archived INTEGER DEFAULT 0,
+          created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+          updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+          archived_at DATETIME,
+          FOREIGN KEY(project_id) REFERENCES projects(id) ON DELETE CASCADE
+        );
+
+        ALTER TABLE conversations ADD COLUMN session_id TEXT REFERENCES chat_sessions(id) ON DELETE CASCADE;
+
+        CREATE INDEX IF NOT EXISTS idx_chat_sessions_project ON chat_sessions(project_id, is_archived, updated_at);
+        CREATE INDEX IF NOT EXISTS idx_conversations_session ON conversations(session_id, created_at);
+      `
     }
   ]
 
@@ -228,6 +249,68 @@ export function initDb(): void {
         db.exec(m.sql)
         db.prepare('INSERT INTO _migrations (name) VALUES (?)').run(m.name)
       })()
+    }
+  }
+
+  // Programmatic migration for legacy messages to default chat sessions
+  const executedLegacy = db
+    .prepare('SELECT id FROM _migrations WHERE name = ?')
+    .get('011_legacy_chat_migration')
+  if (!executedLegacy) {
+    console.log('Running programmatic migration: 011_legacy_chat_migration')
+    try {
+      db.transaction(() => {
+        const orphanMessages = db
+          .prepare('SELECT id, project_id, agent_id FROM conversations WHERE session_id IS NULL')
+          .all() as Array<{
+          id: string
+          project_id: string
+          agent_id: string
+        }>
+
+        if (orphanMessages.length > 0) {
+          const groups = new Map<string, Array<{ id: string }>>()
+          for (const msg of orphanMessages) {
+            const key = `${msg.project_id}::${msg.agent_id}`
+            if (!groups.has(key)) {
+              groups.set(key, [])
+            }
+            groups.get(key)!.push(msg)
+          }
+
+          const agents = db.prepare('SELECT id, name FROM agents').all() as Array<{
+            id: string
+            name: string
+          }>
+          const agentNameMap = new Map(agents.map((a) => [a.id, a.name]))
+
+          const insertSession = db.prepare(`
+            INSERT OR IGNORE INTO chat_sessions (id, project_id, title, is_archived)
+            VALUES (?, ?, ?, 0)
+          `)
+          const updateMessage = db.prepare(`
+            UPDATE conversations SET session_id = ? WHERE id = ?
+          `)
+
+          for (const [key, msgs] of groups.entries()) {
+            const [projectId, agentId] = key.split('::')
+            const agentName = agentNameMap.get(agentId) || agentId
+            const sessionId = randomUUID()
+            const sessionTitle = `Obrolan Default (${agentName})`
+
+            insertSession.run(sessionId, projectId, sessionTitle)
+
+            for (const msg of msgs) {
+              updateMessage.run(sessionId, msg.id)
+            }
+          }
+        }
+
+        db.prepare('INSERT INTO _migrations (name) VALUES (?)').run('011_legacy_chat_migration')
+      })()
+      console.log('✓ Programmatic migration 011_legacy_chat_migration completed successfully')
+    } catch (err) {
+      console.error('Failed to run programmatic migration 011_legacy_chat_migration:', err)
     }
   }
 }

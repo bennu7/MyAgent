@@ -74,7 +74,7 @@ export interface IpcApi {
       agentId: string,
       prompt: string,
       model?: string,
-      options?: { projectId?: string; messageId?: string }
+      options?: { projectId?: string; messageId?: string; sessionId?: string }
     ) => Promise<unknown>
     onStream: (callback: (data: { chunk: string; messageId: string }) => void) => () => void
     onStreamEnd: (
@@ -148,11 +148,7 @@ export interface IpcApi {
     list: () => Promise<{ success: boolean; models: GeminiModel[] }>
   }
   token: {
-    getSessionBaseSize: (params: {
-      projectId?: string
-      agentId?: string
-      model: string
-    }) => Promise<{
+    getSessionBaseSize: (params: { sessionId: string; model: string }) => Promise<{
       success: boolean
       baseTokens: number
       contextLimit: number
@@ -178,9 +174,10 @@ export interface IpcApi {
     openDirectory: () => Promise<string | null>
   }
   conversation: {
-    list: (params: { projectId: string; agentId?: string; limit?: number }) => Promise<
+    list: (params: { sessionId: string; limit?: number }) => Promise<
       Array<{
         id: string
+        session_id: string | null
         project_id: string
         agent_id: string
         role: 'user' | 'assistant'
@@ -196,12 +193,36 @@ export interface IpcApi {
     >
     save: (data: {
       id: string
+      sessionId: string
       projectId: string
       agentId: string
       role: string
       content: string
     }) => Promise<{ success: boolean }>
-    clear: (params: { projectId: string; agentId?: string }) => Promise<{ success: boolean }>
+    clear: (params: { sessionId: string }) => Promise<{ success: boolean }>
+  }
+  chatSession: {
+    list: (projectId: string) => Promise<
+      Array<{
+        id: string
+        project_id: string
+        title: string
+        is_archived: number
+        created_at: string
+        updated_at: string
+        archived_at?: string | null
+      }>
+    >
+    create: (params: { projectId: string; title?: string }) => Promise<{
+      id: string
+      project_id: string
+      title: string
+      is_archived: number
+      created_at: string
+      updated_at: string
+    }>
+    delete: (id: string) => Promise<{ success: boolean }>
+    rename: (id: string, title: string) => Promise<{ success: boolean }>
   }
   toolCall: {
     save: (data: {

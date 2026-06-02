@@ -1,9 +1,11 @@
 import db from '../db'
 import { randomUUID } from 'crypto'
 import { logConversationSave, logConversationHistory } from '../logger'
+import { chatSessionService } from './chat-session-service'
 
 export interface ConversationRow {
   id: string
+  session_id: string | null
   project_id: string
   agent_id: string
   role: string
@@ -19,6 +21,7 @@ export interface ConversationRow {
 
 export class ConversationService {
   saveMessage(
+    sessionId: string,
     projectId: string,
     agentId: string,
     role: string,
@@ -30,9 +33,10 @@ export class ConversationService {
   ): string {
     const id = randomUUID()
     db.prepare(
-      'INSERT INTO conversations (id, project_id, agent_id, role, content, input_tokens, output_tokens, is_summary, is_archived, duration_ms, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?, CURRENT_TIMESTAMP)'
+      'INSERT INTO conversations (id, session_id, project_id, agent_id, role, content, input_tokens, output_tokens, is_summary, is_archived, duration_ms, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, CURRENT_TIMESTAMP)'
     ).run(
       id,
+      sessionId,
       projectId,
       agentId,
       role,
@@ -43,55 +47,50 @@ export class ConversationService {
       durationMs ?? null
     )
     logConversationSave(projectId, agentId, id, role, content.length)
+    chatSessionService.touchSession(sessionId)
     return id
   }
 
-  loadHistory(projectId: string, agentId: string, limit: number = 20): ConversationRow[] {
+  loadHistory(sessionId: string, limit: number = 50): ConversationRow[] {
     const history = db
       .prepare(
         `SELECT * FROM conversations 
-         WHERE project_id = ? AND agent_id = ? 
+         WHERE session_id = ? 
            AND COALESCE(is_archived, 0) = 0
          ORDER BY created_at DESC
          LIMIT ?`
       )
-      .all(projectId, agentId, limit) as ConversationRow[]
+      .all(sessionId, limit) as ConversationRow[]
 
-    logConversationHistory(agentId, history.length, history.length)
+    logConversationHistory(sessionId, history.length, history.length)
     return history.reverse()
   }
 
-  clearHistory(projectId: string, agentId?: string): void {
-    if (agentId) {
-      db.prepare('DELETE FROM tool_calls WHERE project_id = ? AND agent_id = ?').run(
-        projectId,
-        agentId
+  clearHistory(sessionId: string): void {
+    db.transaction(() => {
+      // Soft-archive messages
+      db.prepare('UPDATE conversations SET is_archived = 1 WHERE session_id = ?').run(sessionId)
+
+      // Soft-archive related tool calls
+      const msgIds = db
+        .prepare('SELECT id FROM conversations WHERE session_id = ?')
+        .all(sessionId) as Array<{ id: string }>
+
+      const archiveToolCall = db.prepare(
+        'UPDATE tool_calls SET status = ? WHERE conversation_id = ?'
       )
-      db.prepare('DELETE FROM conversations WHERE project_id = ? AND agent_id = ?').run(
-        projectId,
-        agentId
-      )
-    } else {
-      db.prepare('DELETE FROM tool_calls WHERE project_id = ?').run(projectId)
-      db.prepare('DELETE FROM conversations WHERE project_id = ?').run(projectId)
-    }
+      for (const msg of msgIds) {
+        archiveToolCall.run('archived', msg.id)
+      }
+    })()
   }
 
-  listConversations(projectId: string, agentId?: string, limit: number = 100): any[] {
-    let rows: ConversationRow[]
-    if (agentId) {
-      rows = db
-        .prepare(
-          'SELECT * FROM conversations WHERE project_id = ? AND agent_id = ? AND COALESCE(is_archived, 0) = 0 ORDER BY created_at DESC LIMIT ?'
-        )
-        .all(projectId, agentId, limit) as ConversationRow[]
-    } else {
-      rows = db
-        .prepare(
-          'SELECT * FROM conversations WHERE project_id = ? AND COALESCE(is_archived, 0) = 0 ORDER BY created_at DESC LIMIT ?'
-        )
-        .all(projectId, limit) as ConversationRow[]
-    }
+  listConversations(sessionId: string, limit: number = 100): any[] {
+    const rows = db
+      .prepare(
+        'SELECT * FROM conversations WHERE session_id = ? AND COALESCE(is_archived, 0) = 0 ORDER BY created_at DESC LIMIT ?'
+      )
+      .all(sessionId, limit) as ConversationRow[]
     return rows.reverse()
   }
 

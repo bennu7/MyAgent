@@ -108,7 +108,7 @@ const api = {
     list: () => ipcRenderer.invoke('models:list')
   },
   token: {
-    getSessionBaseSize: (params: { projectId?: string; agentId?: string; model: string }) =>
+    getSessionBaseSize: (params: { sessionId: string; model: string }) =>
       ipcRenderer.invoke('token:get-session-base-size', params),
     estimate: (text: string) => ipcRenderer.invoke('token:estimate', text)
   },
@@ -122,17 +122,24 @@ const api = {
     openDirectory: () => ipcRenderer.invoke('dialog:open-directory')
   },
   conversation: {
-    list: (params: { projectId: string; agentId?: string; limit?: number }) =>
+    list: (params: { sessionId: string; limit?: number }) =>
       ipcRenderer.invoke('conversation:list', params),
     save: (data: {
       id: string
+      sessionId: string
       projectId: string
       agentId: string
       role: string
       content: string
     }) => ipcRenderer.invoke('conversation:save', data),
-    clear: (params: { projectId: string; agentId?: string }) =>
-      ipcRenderer.invoke('conversation:clear', params)
+    clear: (params: { sessionId: string }) => ipcRenderer.invoke('conversation:clear', params)
+  },
+  chatSession: {
+    list: (projectId: string) => ipcRenderer.invoke('chat-session:list', { projectId }),
+    create: (params: { projectId: string; title?: string }) =>
+      ipcRenderer.invoke('chat-session:create', params),
+    delete: (id: string) => ipcRenderer.invoke('chat-session:delete', { id }),
+    rename: (id: string, title: string) => ipcRenderer.invoke('chat-session:rename', { id, title })
   },
   toolCall: {
     save: (data: {

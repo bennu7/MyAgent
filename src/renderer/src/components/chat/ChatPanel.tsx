@@ -8,6 +8,7 @@ import ChatInputBar from './ChatInputBar'
 import { useSessionTokens } from '../../hooks/chat/useSessionTokens'
 import { useChatToolCalls } from '../../hooks/chat/useChatToolCalls'
 import { useAgentExecution } from '../../hooks/chat/useAgentExecution'
+import { useChatSessionStore } from '../../stores/chat-session-store'
 import TerminalPane from '../terminal/TerminalPane'
 import SelectTerminalModal from './SelectTerminalModal'
 
@@ -22,6 +23,8 @@ export default function ChatPanel({ onOpenSettings }: Props): React.JSX.Element 
   const { activeProject } = useProjects()
   const { loadHistory, clearHistory } = useChatHistory()
 
+  const { sessions, activeSessionId } = useChatSessionStore()
+
   const [messages, setMessages] = useState<Message[]>([])
   const [openDropdown, setOpenDropdown] = useState<'agent' | 'model' | null>(null)
   const [lastTokenUsage, setLastTokenUsage] = useState<{
@@ -30,8 +33,6 @@ export default function ChatPanel({ onOpenSettings }: Props): React.JSX.Element 
   } | null>(null)
 
   const messagesEndRef = useRef<HTMLDivElement>(null)
-
-  const sessionName = 'MyAgent Workspace'
 
   const [showRightTerminal, setShowRightTerminal] = useState(false)
   const [embeddedSessionId, setEmbeddedSessionId] = useState<string | null>(null)
@@ -137,11 +138,11 @@ export default function ChatPanel({ onOpenSettings }: Props): React.JSX.Element 
     setEmbeddedSessionId(null)
   }
 
-  // Load chat history when project or agent changes
+  // Load chat history when activeSessionId changes
   useEffect(() => {
     const loadChatHistory = async () => {
-      if (activeProject?.id && activeAgent?.id) {
-        const history = await loadHistory(activeProject.id, activeAgent.id, activeAgent.name)
+      if (activeSessionId) {
+        const history = await loadHistory(activeSessionId)
         setMessages(history)
 
         // Find last assistant message that has token info
@@ -168,7 +169,7 @@ export default function ChatPanel({ onOpenSettings }: Props): React.JSX.Element 
       }
     }
     loadChatHistory()
-  }, [activeProject?.id, activeAgent?.id, loadHistory])
+  }, [activeSessionId, loadHistory])
 
   // Hooks
   const { toolCallsMap, setLiveToolCalls, replacePersistedToolCalls } = useChatToolCalls({
@@ -177,8 +178,7 @@ export default function ChatPanel({ onOpenSettings }: Props): React.JSX.Element 
   })
 
   const { input, setInput, sessionTokenBase, inputTokenEstimate } = useSessionTokens({
-    projectId: activeProject?.id,
-    agentId: activeAgent?.id,
+    sessionId: activeSessionId,
     selectedModel,
     messageCount: messages.length
   })
@@ -186,6 +186,7 @@ export default function ChatPanel({ onOpenSettings }: Props): React.JSX.Element 
   const { isLoading, isCompressingContext, handleSend, handleCancel } = useAgentExecution({
     activeAgent,
     activeProject,
+    activeSessionId,
     selectedModel,
     providers,
     setMessages,
@@ -202,14 +203,17 @@ export default function ChatPanel({ onOpenSettings }: Props): React.JSX.Element 
   }, [messages, isLoading])
 
   const handleClearHistory = async () => {
-    if (activeProject?.id && activeAgent?.id) {
-      await clearHistory(activeProject.id, activeAgent.id)
+    if (activeSessionId) {
+      await clearHistory(activeSessionId)
       setMessages([])
       setLastTokenUsage(null)
     }
   }
 
-  const hasApiKey = Object.values(providers).some((p) => p.apiKey)
+  const hasApiKey = Object.values(providers).some((p: any) => p.apiKey)
+
+  const activeSessionObj = sessions.find((s) => s.id === activeSessionId)
+  const sessionName = activeSessionObj ? activeSessionObj.title : 'MyAgent Workspace'
 
   return (
     <div className="flex flex-col h-full bg-background overflow-hidden">
@@ -223,7 +227,7 @@ export default function ChatPanel({ onOpenSettings }: Props): React.JSX.Element 
       />
 
       <div className="flex-1 flex min-h-0 w-full overflow-hidden">
-        {/* Left Side: Chat Messages & Input */}
+        {/* Center: Chat Messages & Input */}
         <div className="flex-1 flex flex-col h-full min-w-0">
           <ChatMessageList
             messages={messages}

@@ -1,7 +1,9 @@
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import { useProjects, useAgents } from '../hooks/useStores'
 import ProjectCreateModal from './ProjectCreateModal'
 import DeleteProjectModal from './DeleteProjectModal'
+import { useChatSessionStore } from '../stores/chat-session-store'
+import SessionItem from './chat/SessionItem'
 
 interface Props {
   activeTab: string
@@ -19,15 +21,28 @@ export default function Sidebar({
   const { projects, activeProject, setActiveProject, deleteProject } = useProjects()
   const { agents } = useAgents()
   console.log('agents ==>> ', agents)
+
+  const {
+    sessions,
+    activeSessionId,
+    loadSessions,
+    setActiveSessionId,
+    createSession,
+    deleteSession,
+    renameSession
+  } = useChatSessionStore()
+
   const [showCreateModal, setShowCreateModal] = useState(false)
   const [showDeleteModal, setShowDeleteModal] = useState(false)
   const [projectToDelete, setProjectToDelete] = useState<typeof activeProject>(null)
+  const [chatExpanded, setChatExpanded] = useState(true)
 
-  const navItems = [
-    { id: 'chat', label: 'Chat', icon: '💬' },
-    { id: 'terminal', label: 'Terminal', icon: '⌨️' },
-    { id: 'artifacts', label: 'Artifacts', icon: '📄' }
-  ]
+  // Load chat sessions when activeProject changes
+  useEffect(() => {
+    if (activeProject?.id) {
+      loadSessions(activeProject.id)
+    }
+  }, [activeProject?.id, loadSessions])
 
   return (
     <aside className="w-60 h-full bg-panel/60 border-r border-border flex flex-col">
@@ -107,21 +122,99 @@ export default function Sidebar({
       </div>
 
       {/* Navigation */}
-      <nav className="flex-1 p-2 space-y-0.5 overflow-y-auto">
-        {navItems.map((item) => (
-          <button
-            key={item.id}
-            onClick={() => onTabChange(item.id)}
-            className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-sm transition-all ${
-              activeTab === item.id
-                ? 'bg-accent/10 text-accent font-medium'
-                : 'text-muted-foreground hover:bg-muted/60 hover:text-foreground'
-            }`}
-          >
-            <span className="text-base">{item.icon}</span>
-            {item.label}
-          </button>
-        ))}
+      <nav className="flex-1 p-2 space-y-1.5 overflow-y-auto">
+        {/* Accordion Chat */}
+        <div className="space-y-1">
+          <div className="flex items-center justify-between rounded-lg relative group">
+            <button
+              onClick={() => {
+                onTabChange('chat')
+                setChatExpanded(!chatExpanded)
+              }}
+              className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-sm transition-all text-left cursor-pointer ${
+                activeTab === 'chat'
+                  ? 'bg-accent/10 text-accent font-medium'
+                  : 'text-muted-foreground hover:bg-muted/60 hover:text-foreground'
+              }`}
+            >
+              <span className="text-base">💬</span>
+              <span className="flex-1">Chat</span>
+              <svg
+                width="8"
+                height="8"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="3"
+                className={`transition-transform duration-200 mr-6 text-muted-foreground shrink-0 ${
+                  chatExpanded ? 'rotate-90' : ''
+                }`}
+              >
+                <polyline points="9 18 15 12 9 6" />
+              </svg>
+            </button>
+
+            {activeProject && (
+              <button
+                onClick={(e) => {
+                  e.stopPropagation()
+                  createSession(activeProject.id)
+                  onTabChange('chat')
+                  setChatExpanded(true)
+                }}
+                title="Sesi chat baru"
+                className="absolute right-2 top-1.5 p-1 rounded hover:bg-muted text-muted-foreground hover:text-foreground transition-opacity opacity-0 group-hover:opacity-100 flex items-center justify-center w-5 h-5 text-xs font-semibold cursor-pointer z-10"
+              >
+                +
+              </button>
+            )}
+          </div>
+
+          {/* Sesi List (Accordion Content) */}
+          {chatExpanded && activeProject && (
+            <div className="pl-6 pr-1 py-0.5 space-y-0.5 max-h-[280px] overflow-y-auto">
+              {sessions.map((session) => (
+                <SessionItem
+                  key={session.id}
+                  session={session}
+                  isActive={activeTab === 'chat' && session.id === activeSessionId}
+                  onSelect={() => {
+                    setActiveSessionId(session.id)
+                    onTabChange('chat')
+                  }}
+                  onDelete={() => deleteSession(session.id, activeProject.id)}
+                  onRename={(title) => renameSession(session.id, title)}
+                />
+              ))}
+            </div>
+          )}
+        </div>
+
+        {/* Terminal */}
+        <button
+          onClick={() => onTabChange('terminal')}
+          className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-sm transition-all text-left cursor-pointer ${
+            activeTab === 'terminal'
+              ? 'bg-accent/10 text-accent font-medium'
+              : 'text-muted-foreground hover:bg-muted/60 hover:text-foreground'
+          }`}
+        >
+          <span className="text-base">⌨️</span>
+          <span>Terminal</span>
+        </button>
+
+        {/* Artifacts */}
+        <button
+          onClick={() => onTabChange('artifacts')}
+          className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-sm transition-all text-left cursor-pointer ${
+            activeTab === 'artifacts'
+              ? 'bg-accent/10 text-accent font-medium'
+              : 'text-muted-foreground hover:bg-muted/60 hover:text-foreground'
+          }`}
+        >
+          <span className="text-base">📄</span>
+          <span>Artifacts</span>
+        </button>
       </nav>
 
       {/* Agents status */}
