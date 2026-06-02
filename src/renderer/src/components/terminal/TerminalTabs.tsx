@@ -108,7 +108,7 @@ export default function TerminalTabs({
                 <button
                   onClick={(e) => handleStartEdit(e, tab)}
                   className="opacity-0 group-hover:opacity-100 hover:text-accent transition-opacity text-[10px] p-0.5 shrink-0"
-                  title="Ubah nama"
+                  title="Rename"
                 >
                   ✏️
                 </button>
@@ -120,7 +120,7 @@ export default function TerminalTabs({
                 onCloseSession(tab.id)
               }}
               className="w-4 h-4 rounded flex items-center justify-center text-muted-foreground/60 hover:text-destructive hover:bg-destructive/10 transition-colors text-[9px] ml-1"
-              title="Tutup sesi"
+              title="Close session"
             >
               ✕
             </button>

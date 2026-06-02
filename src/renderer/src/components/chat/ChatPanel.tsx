@@ -251,7 +251,7 @@ export default function ChatPanel({ onOpenSettings }: Props): React.JSX.Element 
         const errorMsg: Message = {
           id: crypto.randomUUID(),
           role: 'assistant',
-          content: `Error: ${res.error || 'Gagal melakukan kompresi.'}`,
+          content: `Error: ${res.error || 'Compression failed.'}`,
           agentName: 'System',
           timestamp: new Date()
         }
@@ -262,7 +262,7 @@ export default function ChatPanel({ onOpenSettings }: Props): React.JSX.Element 
       const errorMsg: Message = {
         id: crypto.randomUUID(),
         role: 'assistant',
-        content: `Error: ${err.message || 'Terjadi kesalahan internal saat kompresi.'}`,
+        content: `Error: ${err.message || 'An internal error occurred during compression.'}`,
         agentName: 'System',
         timestamp: new Date()
       }
@@ -283,7 +283,7 @@ export default function ChatPanel({ onOpenSettings }: Props): React.JSX.Element 
         const errorMsg: Message = {
           id: crypto.randomUUID(),
           role: 'assistant',
-          content: `Error: Perintah "${trimmed}" tidak dikenal. Saat ini hanya mendukung /compact.`,
+          content: `Error: Command "${trimmed}" not recognized. Currently only /compact is supported.`,
           agentName: 'System',
           timestamp: new Date()
         }
@@ -357,12 +357,12 @@ export default function ChatPanel({ onOpenSettings }: Props): React.JSX.Element 
                   onClick={openSelectionFromSidebar}
                   className="px-2 py-1 text-[10px] border border-border rounded hover:bg-muted text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
                 >
-                  Ganti Sesi
+                  Switch Session
                 </button>
                 <button
                   onClick={handleCloseSidebar}
                   className="p-1 rounded text-muted-foreground hover:text-foreground hover:bg-muted transition-colors cursor-pointer text-xs"
-                  title="Tutup Panel"
+                  title="Close Panel"
                 >
                   ✕
                 </button>

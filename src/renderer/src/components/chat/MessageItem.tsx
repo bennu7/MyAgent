@@ -15,7 +15,7 @@ const MessageItem = memo(function MessageItem({ msg, toolCalls }: Props): React.
         <div className="mx-auto max-w-[95%] sm:max-w-[90%] bg-accent/5 border border-dashed border-accent/25 rounded-xl p-4 shadow-sm relative overflow-hidden backdrop-blur-sm">
           {/* Subtle background glow */}
           <div className="absolute -right-10 -top-10 w-24 h-24 bg-accent/10 rounded-full blur-xl pointer-events-none" />
-          
+
           <div className="flex items-center gap-2 mb-2 text-accent">
             {/* Sparkles Icon */}
             <svg
@@ -30,7 +30,7 @@ const MessageItem = memo(function MessageItem({ msg, toolCalls }: Props): React.
               <path d="M12 3v1m0 16v1m9-9h-1M4 12H3m15.364-6.364l-.707.707M6.343 17.657l-.707.707m0-12.728l.707.707m11.314 11.314l.707.707M12 7a5 5 0 100 10 5 5 0 000-10z" />
             </svg>
             <span className="text-xs font-bold uppercase tracking-wider">
-              Konteks Obrolan Dikompresi
+              Compressed Chat Context
             </span>
           </div>
 
@@ -39,7 +39,7 @@ const MessageItem = memo(function MessageItem({ msg, toolCalls }: Props): React.
           </div>
 
           <div className="flex justify-between items-center text-[10px] text-muted-foreground mt-3 pt-2 border-t border-border/40">
-            <span>Pesan lama diarsipkan untuk menghemat token</span>
+            <span>Old messages archived to save tokens</span>
             <span>{formatDeviceTime(msg.timestamp)}</span>
           </div>
         </div>
@@ -135,7 +135,7 @@ function formatResponseDuration(durationMs?: number): string | null {
 }
 
 function formatDeviceTime(date: Date): string {
-  return date.toLocaleTimeString('id-ID', {
+  return date.toLocaleTimeString('en-US', {
     hour: '2-digit',
     minute: '2-digit'
   })

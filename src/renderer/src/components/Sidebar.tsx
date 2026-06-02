@@ -67,8 +67,8 @@ export default function Sidebar({
           onClick={onOpenSettings}
           className="mx-3 mt-3 p-2.5 rounded-lg bg-amber-500/10 border border-amber-500/20 text-left transition-colors hover:bg-amber-500/15"
         >
-          <p className="text-xs text-amber-400 font-medium">⚠ API Key belum diatur</p>
-          <p className="text-[10px] text-amber-400/60 mt-0.5">Klik untuk konfigurasi</p>
+          <p className="text-xs text-amber-400 font-medium">⚠ API Key not configured</p>
+          <p className="text-[10px] text-amber-400/60 mt-0.5">Click to configure</p>
         </button>
       )}
 
@@ -80,7 +80,7 @@ export default function Sidebar({
           </label>
           <button
             onClick={() => setShowCreateModal(true)}
-            title="Buat project baru"
+            title="Create new project"
             className="w-4 h-4 rounded flex items-center justify-center text-muted-foreground hover:text-accent hover:bg-muted transition-colors text-xs font-bold"
           >
             +
@@ -96,7 +96,7 @@ export default function Sidebar({
               }}
               className="flex-1 px-2 py-1.5 rounded-lg bg-background border border-border text-sm text-foreground focus:outline-none focus:border-accent cursor-pointer"
             >
-              {projects.length < 1 && <option value="">Pilih project...</option>}
+              {projects.length < 1 && <option value="">Select project...</option>}
               {projects.map((p) => (
                 <option key={p.id} value={p.id}>
                   {p.name}
@@ -109,7 +109,7 @@ export default function Sidebar({
                   setProjectToDelete(activeProject)
                   setShowDeleteModal(true)
                 }}
-                title="Hapus project"
+                title="Delete project"
                 className="px-2 py-1.5 rounded-lg bg-background border border-border text-muted-foreground hover:text-destructive hover:border-destructive/30 hover:bg-destructive/5 transition-colors text-xs font-bold"
               >
                 🗑️
@@ -121,7 +121,7 @@ export default function Sidebar({
             onClick={() => setShowCreateModal(true)}
             className="text-xs text-muted-foreground italic hover:text-accent transition-colors"
           >
-            + Buat project pertama
+            + Create first project
           </button>
         )}
       </div>
@@ -170,7 +170,7 @@ export default function Sidebar({
                     </Button>
                   </TooltipTrigger>
                   <TooltipContent side="right" className="text-[10px] px-2 py-1">
-                    Sesi Chat Baru
+                    New Chat Session
                   </TooltipContent>
                 </Tooltip>
               )}
@@ -254,7 +254,7 @@ export default function Sidebar({
           className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-sm text-muted-foreground hover:bg-muted/60 hover:text-foreground transition-all"
         >
           <span className="text-base">⚙️</span>
-          Pengaturan
+          Settings
         </button>
       </div>
 

@@ -7,13 +7,13 @@ const FILESYSTEM_TOOLS: ToolDefinition[] = [
   {
     name: 'readFile',
     description:
-      'Baca isi file dari project. Gunakan ini untuk melihat kode, konfigurasi, atau file teks apapun.',
+      'Read the contents of a file from the project. Use this to view source code, configurations, or any text files.',
     parameters: {
       type: 'object',
       properties: {
         path: {
           type: 'string',
-          description: 'Path ke file. Bisa absolut atau relatif terhadap root project.'
+          description: 'Path to the file. Can be absolute or relative to the project root.'
         }
       },
       required: ['path']
@@ -22,13 +22,13 @@ const FILESYSTEM_TOOLS: ToolDefinition[] = [
   {
     name: 'listFiles',
     description:
-      'Tampilkan daftar file dan folder dalam sebuah direktori. Gunakan untuk menjelajahi struktur project.',
+      'List files and folders within a directory. Use this to explore the project structure.',
     parameters: {
       type: 'object',
       properties: {
         directory: {
           type: 'string',
-          description: 'Path ke direktori. Bisa absolut atau relatif terhadap root project.'
+          description: 'Path to the directory. Can be absolute or relative to the project root.'
         }
       },
       required: ['directory']
@@ -37,17 +37,17 @@ const FILESYSTEM_TOOLS: ToolDefinition[] = [
   {
     name: 'searchCode',
     description:
-      'Cari teks atau pattern di seluruh file dalam project (semua file type didukung). Berguna untuk menemukan nama fungsi, variabel, atau pola tertentu di code, config, docs, atau file apapun.',
+      'Search for text or regex pattern across all files in the project. Useful for finding functions, variables, or specific patterns in code, configs, docs, etc.',
     parameters: {
       type: 'object',
       properties: {
         pattern: {
           type: 'string',
-          description: 'Teks atau regex pattern yang dicari.'
+          description: 'Text or regex pattern to search for.'
         },
         directory: {
           type: 'string',
-          description: 'Opsional: direktori tempat pencarian. Default: root project.'
+          description: 'Optional: directory to search in. Default: project root.'
         }
       },
       required: ['pattern']
@@ -61,7 +61,7 @@ function resolveSafePath(inputPath: string, projectRoot: string): string {
   const normalizedProject = normalize(projectRoot)
 
   if (resolved !== normalizedProject && !resolved.startsWith(normalizedProject + '/')) {
-    throw new Error(`Akses ditolak: '${inputPath}' berada di luar folder project`)
+    throw new Error(`Access denied: '${inputPath}' is outside the project directory`)
   }
 
   return resolved
@@ -72,23 +72,23 @@ function handleReadFile(
   context: Record<string, unknown>
 ): Record<string, unknown> {
   const filePath = String(args.path ?? '')
-  if (!filePath) return { error: 'Parameter "path" wajib diisi' }
+  if (!filePath) return { error: 'Parameter "path" is required' }
 
   const projectRoot = String(context.projectRoot ?? '')
-  if (!projectRoot) return { error: 'Project root tidak tersedia' }
+  if (!projectRoot) return { error: 'Project root is not available' }
 
   const safePath = resolveSafePath(filePath, projectRoot)
-  if (!existsSync(safePath)) return { error: `File tidak ditemukan: ${safePath}` }
+  if (!existsSync(safePath)) return { error: `File not found: ${safePath}` }
 
   const stat = statSync(safePath)
   if (stat.isDirectory()) {
-    return { error: `'${safePath}' adalah direktori, bukan file. Gunakan listFiles.` }
+    return { error: `'${safePath}' is a directory, not a file. Use listFiles instead.` }
   }
 
   const MAX_SIZE = 100 * 1024
   if (stat.size > MAX_SIZE) {
     return {
-      error: `File terlalu besar (${Math.round(stat.size / 1024)} KB). Batas maksimal 100 KB.`
+      error: `File too large (${Math.round(stat.size / 1024)} KB). Maximum limit is 100 KB.`
     }
   }
 
@@ -100,16 +100,16 @@ function handleListFiles(
   context: Record<string, unknown>
 ): Record<string, unknown> {
   const projectRoot = String(context.projectRoot ?? '')
-  if (!projectRoot) return { error: 'Project root tidak tersedia' }
+  if (!projectRoot) return { error: 'Project root is not available' }
 
   const dir = String(args.directory ?? projectRoot)
   const safePath = resolveSafePath(dir, projectRoot)
 
-  if (!existsSync(safePath)) return { error: `Direktori tidak ditemukan: ${safePath}` }
+  if (!existsSync(safePath)) return { error: `Directory not found: ${safePath}` }
 
   const stat = statSync(safePath)
   if (!stat.isDirectory()) {
-    return { error: `'${safePath}' adalah file, bukan direktori. Gunakan readFile.` }
+    return { error: `'${safePath}' is a file, not a directory. Use readFile instead.` }
   }
 
   const entries = readdirSync(safePath, { withFileTypes: true })
@@ -130,10 +130,10 @@ function handleSearchCode(
   const { execSync } = require('child_process')
 
   const pattern = String(args.pattern ?? '')
-  if (!pattern) return { error: 'Parameter "pattern" wajib diisi' }
+  if (!pattern) return { error: 'Parameter "pattern" is required' }
 
   const projectRoot = String(context.projectRoot ?? '')
-  if (!projectRoot) return { error: 'Project root tidak tersedia' }
+  if (!projectRoot) return { error: 'Project root is not available' }
 
   const dir = String(args.directory ?? projectRoot)
   const safePath = resolveSafePath(dir, projectRoot)

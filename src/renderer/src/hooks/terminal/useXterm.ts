@@ -113,7 +113,7 @@ export function useXterm(sessionId: string | null): UseXtermResult {
 
       const exitCleanup = window.api.terminal.onExit((event) => {
         if (event.sessionId === sessionId) {
-          term.write('\r\n\r\n[Sesi terminal telah berakhir]\r\n')
+          term.write('\r\n\r\n[Terminal session has ended]\r\n')
         }
       })
 

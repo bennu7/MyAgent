@@ -11,7 +11,7 @@ export default function ApiKeySetup({ onComplete }: Props): React.JSX.Element {
 
   const handleSave = async (): Promise<void> => {
     if (!key.trim()) {
-      setError('API Key tidak boleh kosong')
+      setError('API Key cannot be empty')
       return
     }
     setSaving(true)
@@ -20,7 +20,7 @@ export default function ApiKeySetup({ onComplete }: Props): React.JSX.Element {
       await window.api.settings.setApiKey(key.trim())
       onComplete()
     } catch {
-      setError('Gagal menyimpan API Key')
+      setError('Failed to save API Key')
     } finally {
       setSaving(false)
     }
@@ -64,11 +64,11 @@ export default function ApiKeySetup({ onComplete }: Props): React.JSX.Element {
           disabled={saving}
           className="w-full py-3 rounded-xl bg-gradient-to-r from-accent to-accent/80 hover:from-accent/80 hover:to-accent/60 text-accent-foreground font-semibold transition-all disabled:opacity-50 disabled:cursor-not-allowed shadow-lg shadow-accent/20"
         >
-          {saving ? 'Menyimpan...' : 'Mulai Workspace'}
+          {saving ? 'Saving...' : 'Start Workspace'}
         </button>
 
         <p className="mt-4 text-xs text-muted-foreground text-center">
-          Key disimpan terenkripsi di OS Keychain lokal. Tidak pernah dikirim ke server manapun.
+          Keys are stored securely in your local OS Keychain. Never sent to any external servers.
         </p>
       </div>
     </div>

@@ -29,14 +29,14 @@ export default function ChatMessageList({
           </div>
           <h2 className="text-lg font-semibold text-foreground mb-1">MyAgent</h2>
           <p className="text-sm text-muted-foreground max-w-xs mb-4">
-            AI Engineering Workspace — pilih agent dan mulai berikan perintah.
+            AI Engineering Workspace — select an agent and start giving commands.
           </p>
           {!hasApiKey && (
             <button
               onClick={onOpenSettings}
               className="px-4 py-2 rounded-lg bg-amber-500/10 border border-amber-500/20 text-amber-400 text-xs font-medium hover:bg-amber-500/15 transition-colors"
             >
-              ⚠ Konfigurasi API Key untuk mulai
+              ⚠ Configure API Key to start
             </button>
           )}
         </div>
@@ -60,7 +60,7 @@ export default function ChatMessageList({
                 style={{ animationDelay: '0.3s' }}
               />
               <span className="text-xs text-muted-foreground ml-2">
-                {isCompressingContext ? 'Mengompresi sejarah percakapan...' : 'Thinking...'}
+                {isCompressingContext ? 'Compressing chat history...' : 'Thinking...'}
               </span>
             </div>
           </div>

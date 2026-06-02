@@ -23,14 +23,14 @@ export default function TerminalToolbar({
           disabled={!projectId}
           className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-accent text-accent-foreground text-xs font-semibold hover:bg-accent/80 transition-colors disabled:opacity-40 disabled:pointer-events-none cursor-pointer"
         >
-          <span>+</span> Sesi Baru
+          <span>+</span> New Session
         </button>
 
         <button
           onClick={onRefresh}
           disabled={!projectId}
           className="flex items-center gap-1 px-3 py-1.5 rounded-lg border border-border text-muted-foreground hover:text-foreground hover:bg-muted/40 text-xs font-medium transition-colors disabled:opacity-40 cursor-pointer"
-          title="Refresh daftar sesi"
+          title="Refresh session list"
         >
           🔄
         </button>
@@ -39,9 +39,9 @@ export default function TerminalToolbar({
           <button
             onClick={onKillSession}
             className="flex items-center gap-1 px-3 py-1.5 rounded-lg border border-destructive/20 bg-destructive/5 text-destructive hover:bg-destructive/15 text-xs font-medium transition-colors cursor-pointer"
-            title="Tutup & Hentikan Sesi"
+            title="Close & Terminate Session"
           >
-            🗑️ Hentikan Sesi
+            🗑️ Terminate Session
           </button>
         )}
       </div>
@@ -55,7 +55,7 @@ export default function TerminalToolbar({
             </span>
           </div>
         ) : (
-          <span className="text-[10px] text-muted-foreground">Tidak ada sesi aktif</span>
+          <span className="text-[10px] text-muted-foreground">No active session</span>
         )}
       </div>
     </div>

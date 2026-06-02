@@ -257,7 +257,7 @@ async function summarizeRows(
       const response = await provider.generate({
         model: candidate.model,
         system:
-          'Ringkas riwayat percakapan berikut untuk konteks engineering assistant. Pertahankan keputusan teknis, file penting, hasil tool, bug, dan next steps. Jawab hanya ringkasan padat.',
+          'Summarize the following conversation history for an engineering assistant context. Retain technical decisions, important files, tool results, bugs, and next steps. Return only a concise summary.',
         messages: [{ role: 'user', content: source }]
       })
       if (response.text.trim()) return response.text.trim()
@@ -323,7 +323,7 @@ async function prepareMessagesWithinBudget({
           projectId,
           agentId,
           'assistant',
-          `[Ringkasan riwayat percakapan sebelumnya]\n${summary}`,
+          `[Summary of previous conversation history]\n${summary}`,
           undefined,
           undefined,
           true
@@ -969,13 +969,13 @@ export function registerIpcHandlers(): void {
           .slice(0, Math.max(0, history.length - 6))
 
         if (candidates.length === 0) {
-          return { success: false, error: 'Percakapan terlalu pendek untuk dikompresi.' }
+          return { success: false, error: 'Conversation is too short to be compressed.' }
         }
 
         // 3. Panggil summarizeRows untuk membuat ringkasan
         const summary = await summarizeRows(candidates, selectedModel)
         if (!summary) {
-          return { success: false, error: 'Gagal menghasilkan ringkasan percakapan.' }
+          return { success: false, error: 'Failed to generate conversation summary.' }
         }
 
         // 4. Simpan summary baru ke DB sebagai assistant summary
@@ -985,7 +985,7 @@ export function registerIpcHandlers(): void {
           projectId,
           agentId,
           'assistant',
-          `[Ringkasan riwayat percakapan sebelumnya]\n${summary}`,
+          `[Summary of previous conversation history]\n${summary}`,
           undefined,
           undefined,
           true // isSummary = true

@@ -26,7 +26,7 @@ export default function DeleteProjectModal({
       await onConfirm()
       onCancel()
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Gagal menghapus project')
+      setError(err instanceof Error ? err.message : 'Failed to delete project')
     } finally {
       setIsDeleting(false)
     }
@@ -49,15 +49,15 @@ export default function DeleteProjectModal({
             <span className="text-lg">⚠️</span>
           </div>
           <div>
-            <h2 className="text-sm font-semibold text-foreground">Hapus Project</h2>
-            <p className="text-xs text-muted-foreground mt-1">Tindakan ini tidak bisa dibatalkan</p>
+            <h2 className="text-sm font-semibold text-foreground">Delete Project</h2>
+            <p className="text-xs text-muted-foreground mt-1">This action cannot be undone</p>
           </div>
         </div>
 
         {/* Message */}
         <div className="mb-4 p-3 rounded-lg bg-background border border-border">
           <p className="text-sm text-foreground">
-            Yakin ingin menghapus project{' '}
+            Are you sure you want to delete project{' '}
             <span className="font-semibold text-destructive">"{project.name}"</span>?
           </p>
           <p className="text-xs text-muted-foreground mt-2">
@@ -75,14 +75,14 @@ export default function DeleteProjectModal({
             disabled={isDeleting}
             className="px-4 py-2 rounded-lg text-sm text-muted-foreground hover:text-foreground hover:bg-muted transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
           >
-            Batal
+            Cancel
           </button>
           <button
             onClick={handleDelete}
             disabled={isDeleting}
             className="px-4 py-2 rounded-lg text-sm bg-destructive hover:bg-destructive/80 text-destructive-foreground font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
           >
-            {isDeleting ? 'Menghapus...' : 'Hapus Project'}
+            {isDeleting ? 'Deleting...' : 'Delete Project'}
           </button>
         </div>
       </div>

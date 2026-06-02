@@ -32,7 +32,7 @@ import { useState, useEffect } from 'react'
 const SLASH_COMMANDS = [
   {
     name: '/compact',
-    description: 'Ringkas riwayat percakapan & potong context window untuk hemat token',
+    description: 'Compress conversation history & trim context window to save tokens',
     icon: '✨'
   }
 ]
@@ -59,10 +59,7 @@ export default function ChatInputBar({
   )
 
   const showSlashMenu =
-    input.startsWith('/') &&
-    !input.includes(' ') &&
-    filteredCommands.length > 0 &&
-    !menuDismissed
+    input.startsWith('/') && !input.includes(' ') && filteredCommands.length > 0 && !menuDismissed
 
   // Reset menuDismissed when input changes back to empty
   useEffect(() => {
@@ -122,7 +119,7 @@ export default function ChatInputBar({
       {showSlashMenu && (
         <div className="absolute bottom-[calc(100%-8px)] left-4 right-4 z-50 bg-popover border border-border rounded-lg shadow-lg p-1.5 max-h-48 overflow-y-auto flex flex-col gap-0.5 animate-in fade-in slide-in-from-bottom-2 duration-200">
           <div className="text-[10px] text-muted-foreground px-2.5 py-1.5 uppercase tracking-wider font-semibold border-b border-border/40 mb-1">
-            Pintasan Perintah (Slash Commands)
+            Slash Commands
           </div>
           {filteredCommands.map((cmd, idx) => (
             <button
@@ -135,7 +132,7 @@ export default function ChatInputBar({
                   : 'hover:bg-muted text-foreground'
               }`}
             >
-              <span className="text-sm shrink-0">{cmd.icon}</span>
+              {/* <span className="text-sm shrink-k0">{cmd.icon}</span> */}
               <div className="flex-1 min-w-0">
                 <div className="font-semibold font-mono">{cmd.name}</div>
                 <div
@@ -156,7 +153,7 @@ export default function ChatInputBar({
         value={input}
         onChange={(e) => onInputChange(e.target.value)}
         onKeyDown={handleKeyDown}
-        placeholder="Berikan perintah kepada agent..."
+        placeholder="Give command to the agent..."
         disabled={isLoading}
         rows={3}
         className="w-full bg-background border border-border/50 rounded-lg p-2.5 text-foreground text-[13px] resize-none outline-none font-inherit leading-relaxed box-border focus:border-muted-foreground transition-colors"

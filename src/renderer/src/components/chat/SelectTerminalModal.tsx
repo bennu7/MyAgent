@@ -33,7 +33,7 @@ export default function SelectTerminalModal({
       <div className="bg-popover border border-border rounded-xl shadow-xl w-full max-w-md overflow-hidden flex flex-col animate-in fade-in zoom-in-95 duration-150">
         {/* Header */}
         <div className="flex items-center justify-between px-4 py-3 border-b border-border bg-panel">
-          <h3 className="text-sm font-semibold text-foreground">Pilih Sesi Terminal</h3>
+          <h3 className="text-sm font-semibold text-foreground">Select Terminal Session</h3>
           <button
             onClick={onClose}
             className="p-1 rounded text-muted-foreground hover:text-foreground hover:bg-muted transition-colors cursor-pointer"
@@ -58,7 +58,7 @@ export default function SelectTerminalModal({
         <div className="p-4 max-h-[300px] overflow-y-auto flex flex-col gap-2">
           {sessions.length === 0 ? (
             <p className="text-xs text-muted-foreground text-center py-4">
-              Tidak ada sesi terminal aktif.
+              No active terminal sessions.
             </p>
           ) : (
             sessions.map((session) => (
@@ -85,7 +85,7 @@ export default function SelectTerminalModal({
                   }}
                   className="px-2.5 py-1 rounded bg-accent text-accent-foreground text-[10px] font-medium hover:bg-accent/80 transition-colors shrink-0 cursor-pointer"
                 >
-                  Pilih
+                  Select
                 </button>
               </div>
             ))
@@ -98,13 +98,13 @@ export default function SelectTerminalModal({
             onClick={onClose}
             className="px-3 py-1.5 rounded-lg border border-border text-muted-foreground hover:text-foreground hover:bg-muted text-xs font-medium transition-colors cursor-pointer"
           >
-            Batal
+            Cancel
           </button>
           <button
             onClick={onCreateNew}
             className="px-3 py-1.5 rounded-lg bg-accent text-accent-foreground text-xs font-semibold hover:bg-accent/80 transition-colors cursor-pointer"
           >
-            + Sesi Baru
+            + New Session
           </button>
         </div>
       </div>

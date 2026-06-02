@@ -10,7 +10,7 @@ const TERMINAL_TOOLS: ToolDefinition[] = [
   {
     name: 'terminal_list_sessions',
     description:
-      'Mendapatkan daftar semua sesi terminal aktif untuk proyek saat ini beserta judul dan cuplikan outputnya.',
+      'Retrieve a list of all active terminal sessions for the current project, including their titles and output snippets.',
     parameters: {
       type: 'object',
       properties: {}
@@ -19,22 +19,22 @@ const TERMINAL_TOOLS: ToolDefinition[] = [
   {
     name: 'terminal_exec',
     description:
-      'Menjalankan perintah shell di dalam terminal proyek aktif. Keadaan direktori dan environment akan bertahan antar pemanggilan.',
+      'Execute a shell command inside the active project terminal. Directory state and environment variables will persist between calls.',
     parameters: {
       type: 'object',
       properties: {
         command: {
           type: 'string',
-          description: 'Perintah shell yang ingin dijalankan (contoh: "ls -la", "bun run build").'
+          description: 'Shell command to execute (e.g., "ls -la", "bun run build").'
         },
         timeout: {
           type: 'number',
-          description: 'Batas waktu eksekusi dalam milidetik. Default: 30000 (30 detik).'
+          description: 'Execution timeout limit in milliseconds. Default: 30000 (30 seconds).'
         },
         sessionId: {
           type: 'string',
           description:
-            'ID sesi terminal aktif untuk menjalankan perintah. Jika kosong, akan menggunakan terminal aktif pertama.'
+            'ID of the active terminal session to execute the command. If empty, the first active terminal will be used.'
         }
       },
       required: ['command']
@@ -42,18 +42,18 @@ const TERMINAL_TOOLS: ToolDefinition[] = [
   },
   {
     name: 'terminal_read_output',
-    description: 'Membaca baris output terbaru dari sesi terminal aktif.',
+    description: 'Read the latest output lines from the active terminal session.',
     parameters: {
       type: 'object',
       properties: {
         lines: {
           type: 'number',
-          description: 'Jumlah baris output terbaru yang ingin dibaca. Default: 100.'
+          description: 'Number of recent output lines to read. Default: 100.'
         },
         sessionId: {
           type: 'string',
           description:
-            'ID sesi terminal aktif untuk membaca output. Jika kosong, akan menggunakan terminal aktif pertama.'
+            'ID of the active terminal session to read the output from. If empty, the first active terminal will be used.'
         }
       }
     }
@@ -61,18 +61,18 @@ const TERMINAL_TOOLS: ToolDefinition[] = [
   {
     name: 'terminal_send_input',
     description:
-      'Mengirimkan input mentah ke terminal interaktif yang sedang berjalan (seperti menulis "y" atau mengirimkan Ctrl+C via "\\u0003").',
+      'Send raw input to the running interactive terminal (such as writing "y" or sending Ctrl+C via "\\u0003").',
     parameters: {
       type: 'object',
       properties: {
         input: {
           type: 'string',
-          description: 'Karakter input mentah yang akan dikirimkan ke stdin terminal.'
+          description: 'Raw input characters to send to terminal stdin.'
         },
         sessionId: {
           type: 'string',
           description:
-            'ID sesi terminal aktif untuk mengirim input. Jika kosong, akan menggunakan terminal aktif pertama.'
+            'ID of the active terminal session to send input to. If empty, the first active terminal will be used.'
         }
       },
       required: ['input']
@@ -81,29 +81,29 @@ const TERMINAL_TOOLS: ToolDefinition[] = [
   {
     name: 'terminal_read_session_history',
     description:
-      'Membaca riwayat eksekusi perintah terminal untuk proyek saat ini dari database dan log lokal.',
+      'Read terminal command execution history for the current project from the database and local logs.',
     parameters: {
       type: 'object',
       properties: {
         sessionId: {
           type: 'string',
-          description: 'Filter berdasarkan ID sesi terminal.'
+          description: 'Filter by terminal session ID.'
         },
         commandId: {
           type: 'string',
-          description: 'Filter berdasarkan ID perintah tertentu.'
+          description: 'Filter by a specific command ID.'
         },
         query: {
           type: 'string',
-          description: 'Cari teks di dalam perintah yang dijalankan.'
+          description: 'Search text within executed commands.'
         },
         tailLines: {
           type: 'number',
-          description: 'Ambil N baris terakhir dari output log perintah.'
+          description: 'Retrieve the last N lines of the command log output.'
         },
         limit: {
           type: 'number',
-          description: 'Membatasi jumlah baris riwayat perintah yang dikembalikan. Default: 20.'
+          description: 'Limit the number of command history rows returned. Default: 20.'
         }
       }
     }
@@ -119,7 +119,7 @@ function resolveSession(sessionId: string | undefined, projectRoot: string): str
     | undefined
 
   if (!project) {
-    throw new Error(`Project di path ${projectRoot} tidak ditemukan`)
+    throw new Error(`Project at path ${projectRoot} not found`)
   }
 
   const activeSessions = terminalManager.list(project.id).filter((s) => s.status === 'active')
@@ -127,7 +127,7 @@ function resolveSession(sessionId: string | undefined, projectRoot: string): str
   if (sessionId) {
     const found = activeSessions.find((s) => s.id === sessionId)
     if (!found) {
-      throw new Error(`Sesi terminal aktif dengan ID ${sessionId} tidak ditemukan untuk proyek ini`)
+      throw new Error(`Active terminal session with ID ${sessionId} not found for this project`)
     }
     return sessionId
   }
@@ -154,10 +154,10 @@ async function handleTerminalExec(
   context: Record<string, unknown>
 ): Promise<Record<string, unknown>> {
   const command = String(args.command ?? '')
-  if (!command) return { error: 'Parameter "command" wajib diisi' }
+  if (!command) return { error: 'Parameter "command" is required' }
 
   const projectRoot = String(context.projectRoot ?? '')
-  if (!projectRoot) return { error: 'Project root tidak tersedia di context' }
+  if (!projectRoot) return { error: 'Project root is not available in context' }
 
   const projectId = context.projectId ? String(context.projectId) : ''
   const agentId = context.agentId ? String(context.agentId) : null
@@ -183,7 +183,7 @@ async function handleTerminalExec(
 
     const session = terminalManager.getSession(sessionId)
     if (!session) {
-      return { error: 'Sesi terminal tidak ditemukan' }
+      return { error: 'Terminal session not found' }
     }
 
     // 1. Generate commandId and initial record in DB
@@ -361,7 +361,7 @@ async function handleTerminalExec(
             outputTruncated: false,
             startedAt,
             endedAt: new Date().toISOString(),
-            error: 'Sesi terminal keluar/mati selama eksekusi.'
+            error: 'Terminal session exited/died during execution.'
           })
         }
       }, 100)
@@ -379,14 +379,14 @@ function handleTerminalListSessions(
   context: Record<string, unknown>
 ): Record<string, unknown> {
   const projectRoot = String(context.projectRoot ?? '')
-  if (!projectRoot) return { error: 'Project root tidak tersedia' }
+  if (!projectRoot) return { error: 'Project root is not available' }
 
   try {
     const project = db.prepare('SELECT id FROM projects WHERE path = ?').get(projectRoot) as
       | { id: string }
       | undefined
 
-    if (!project) return { error: `Project di path ${projectRoot} tidak ditemukan` }
+    if (!project) return { error: `Project at path ${projectRoot} not found` }
 
     const activeSessions = terminalManager.list(project.id).filter((s) => s.status === 'active')
     const list = activeSessions.map((s) => {
@@ -418,7 +418,7 @@ function handleTerminalReadOutput(
   context: Record<string, unknown>
 ): Record<string, unknown> {
   const projectRoot = String(context.projectRoot ?? '')
-  if (!projectRoot) return { error: 'Project root tidak tersedia' }
+  if (!projectRoot) return { error: 'Project root is not available' }
 
   const lines = Number(args.lines ?? 100)
   const sessionIdArg = args.sessionId ? String(args.sessionId) : undefined
@@ -444,10 +444,10 @@ function handleTerminalSendInput(
   context: Record<string, unknown>
 ): Record<string, unknown> {
   const input = String(args.input ?? '')
-  if (!input) return { error: 'Parameter "input" wajib diisi' }
+  if (!input) return { error: 'Parameter "input" is required' }
 
   const projectRoot = String(context.projectRoot ?? '')
-  if (!projectRoot) return { error: 'Project root tidak tersedia' }
+  if (!projectRoot) return { error: 'Project root is not available' }
 
   const sessionIdArg = args.sessionId ? String(args.sessionId) : undefined
 
@@ -471,14 +471,14 @@ async function handleTerminalReadSessionHistory(
   context: Record<string, unknown>
 ): Promise<Record<string, unknown>> {
   const projectRoot = String(context.projectRoot ?? '')
-  if (!projectRoot) return { error: 'Project root tidak tersedia' }
+  if (!projectRoot) return { error: 'Project root is not available' }
 
   try {
     const project = db.prepare('SELECT id FROM projects WHERE path = ?').get(projectRoot) as
       | { id: string }
       | undefined
 
-    if (!project) return { error: `Project di path ${projectRoot} tidak ditemukan` }
+    if (!project) return { error: `Project at path ${projectRoot} not found` }
 
     const sessionId = args.sessionId ? String(args.sessionId) : undefined
     const commandId = args.commandId ? String(args.commandId) : undefined

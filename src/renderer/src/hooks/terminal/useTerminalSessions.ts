@@ -17,7 +17,7 @@ export function useTerminalSessions(projectId: string | undefined) {
       const list = await window.api.terminal.list(projectId)
       const tabs: TerminalTab[] = list.map((s) => ({
         id: s.id,
-        title: s.title || `Sesi (${s.shell.split('/').pop()})`,
+        title: s.title || `Session (${s.shell.split('/').pop()})`,
         status: s.status,
         cwd: s.cwd
       }))
@@ -32,7 +32,9 @@ export function useTerminalSessions(projectId: string | undefined) {
       }
     } catch (err) {
       console.error('Failed to load terminal sessions:', err)
-      alert('Gagal memuat sesi terminal: ' + (err instanceof Error ? err.message : String(err)))
+      alert(
+        'Failed to load terminal sessions: ' + (err instanceof Error ? err.message : String(err))
+      )
     } finally {
       setLoading(false)
     }
@@ -56,7 +58,8 @@ export function useTerminalSessions(projectId: string | undefined) {
     } catch (err) {
       console.error('Failed to spawn new session:', err)
       alert(
-        'Gagal membuat sesi terminal baru: ' + (err instanceof Error ? err.message : String(err))
+        'Failed to create new terminal session: ' +
+          (err instanceof Error ? err.message : String(err))
       )
       return null
     }

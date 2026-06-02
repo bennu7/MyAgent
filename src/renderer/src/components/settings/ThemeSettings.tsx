@@ -66,9 +66,9 @@ export default function ThemeSettings({ currentTheme, onThemeChange }: Props): R
       {/* Tema Section */}
       <div className="space-y-3">
         <h3 className="text-xs font-semibold text-foreground uppercase tracking-wider">
-          Tema Aplikasi
+          App Theme
         </h3>
-        <p className="text-[11px] text-muted-foreground">Pilih tema tampilan aplikasi</p>
+        <p className="text-[11px] text-muted-foreground">Select the application display theme</p>
         <div className="grid grid-cols-2 gap-2">
           {THEMES.map((t) => {
             const isActive = currentTheme === t.id
@@ -97,17 +97,17 @@ export default function ThemeSettings({ currentTheme, onThemeChange }: Props): R
       <div className="space-y-4">
         <div>
           <h3 className="text-xs font-semibold text-foreground uppercase tracking-wider">
-            Gaya Teks Terminal
+            Terminal Text Style
           </h3>
           <p className="text-[11px] text-muted-foreground mt-0.5">
-            Konfigurasi jenis font dan ukuran huruf terminal (Tersimpan di SQLite)
+            Configure terminal font family and size (Saved in SQLite)
           </p>
         </div>
 
         {/* Font Family */}
         <div className="space-y-2">
           <label className="block text-[11px] font-medium text-muted-foreground">
-            Font Family Terminal
+            Terminal Font Family
           </label>
           <select
             value={presetSelection}
@@ -119,7 +119,7 @@ export default function ThemeSettings({ currentTheme, onThemeChange }: Props): R
                 {p.label}
               </option>
             ))}
-            <option value="custom">Font Kustom...</option>
+            <option value="custom">Custom Font...</option>
           </select>
 
           {presetSelection === 'custom' && (
@@ -136,7 +136,7 @@ export default function ThemeSettings({ currentTheme, onThemeChange }: Props): R
         {/* Font Size */}
         <div className="space-y-2">
           <label className="block text-[11px] font-medium text-muted-foreground">
-            Ukuran Font Terminal (px)
+            Terminal Font Size (px)
           </label>
           <input
             type="number"
@@ -153,7 +153,7 @@ export default function ThemeSettings({ currentTheme, onThemeChange }: Props): R
           <div>
             {saved && (
               <span className="text-xs text-emerald-500 font-medium">
-                ✓ Pengaturan terminal disimpan ke database
+                ✓ Terminal settings saved to database
               </span>
             )}
           </div>
@@ -162,7 +162,7 @@ export default function ThemeSettings({ currentTheme, onThemeChange }: Props): R
             disabled={isSaving}
             className="px-4 py-2 rounded-lg text-xs bg-accent hover:bg-accent/80 text-accent-foreground font-semibold shadow-md transition-colors disabled:opacity-50 cursor-pointer"
           >
-            {isSaving ? 'Menyimpan...' : 'Simpan Pengaturan'}
+            {isSaving ? 'Saving...' : 'Save Settings'}
           </button>
         </div>
       </div>

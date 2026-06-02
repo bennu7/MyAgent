@@ -64,7 +64,7 @@ export default function SettingsModal({ onClose }: Props): React.JSX.Element {
 
   const handleSave = async (): Promise<void> => {
     if (!newKey.trim()) {
-      setError('API Key tidak boleh kosong')
+      setError('API Key cannot be empty')
       return
     }
     setError('')
@@ -74,13 +74,13 @@ export default function SettingsModal({ onClose }: Props): React.JSX.Element {
       setSaved(true)
       setTimeout(() => setSaved(false), 2000)
     } catch {
-      setError('Gagal menyimpan API Key')
+      setError('Failed to save API Key')
     }
   }
 
   const handleAddCustomModel = async (): Promise<void> => {
     if (!newModelId.trim() || !newModelName.trim()) {
-      setError('Model ID dan nama tidak boleh kosong')
+      setError('Model ID and display name cannot be empty')
       return
     }
     setError('')
@@ -95,7 +95,7 @@ export default function SettingsModal({ onClose }: Props): React.JSX.Element {
       // Notify ModelDropdown to refresh
       window.dispatchEvent(new Event('custom-models-updated'))
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Gagal menambah model')
+      setError(err instanceof Error ? err.message : 'Failed to add model')
     }
   }
 
@@ -133,7 +133,7 @@ export default function SettingsModal({ onClose }: Props): React.JSX.Element {
                 : 'text-muted-foreground hover:text-foreground hover:bg-muted border border-transparent'
             }`}
           >
-            Tampilan
+            Appearance
           </button>
           <button
             onClick={() => {
@@ -146,7 +146,7 @@ export default function SettingsModal({ onClose }: Props): React.JSX.Element {
                 : 'text-muted-foreground hover:text-foreground hover:bg-muted border border-transparent'
             }`}
           >
-            API Key Provider
+            API Providers
           </button>
         </div>
 
@@ -155,7 +155,7 @@ export default function SettingsModal({ onClose }: Props): React.JSX.Element {
           {/* Header */}
           <div className="flex items-center justify-between px-6 py-4 border-b border-border bg-background/25">
             <h2 className="text-sm font-semibold text-foreground">
-              {activeMenu === 'appearance' ? 'Pengaturan Tampilan' : 'Pengaturan API Key Provider'}
+              {activeMenu === 'appearance' ? 'Appearance Settings' : 'API Provider Settings'}
             </h2>
             <button
               onClick={onClose}
@@ -245,20 +245,20 @@ export default function SettingsModal({ onClose }: Props): React.JSX.Element {
                       </div>
 
                       {error && <p className="text-xs text-destructive">{error}</p>}
-                      {saved && <p className="text-xs text-accent">✓ Model ditambahkan</p>}
+                      {saved && <p className="text-xs text-accent">✓ Model added</p>}
 
                       <button
                         onClick={handleAddCustomModel}
                         className="w-full px-4 py-2 rounded-lg bg-accent hover:bg-accent/80 text-accent-foreground font-medium transition-colors text-sm cursor-pointer"
                       >
-                        Tambah Model
+                        Add Model
                       </button>
 
                       {/* Custom Models List */}
                       {customModels.length > 0 && (
                         <div className="space-y-2 pt-2 border-t border-border">
                           <p className="text-[11px] font-medium text-muted-foreground">
-                            Model yang ditambahkan:
+                            Added Models:
                           </p>
                           <div className="grid grid-cols-1 gap-2 max-h-[200px] overflow-y-auto pr-1">
                             {customModels.map((model) => (
@@ -281,7 +281,7 @@ export default function SettingsModal({ onClose }: Props): React.JSX.Element {
                                   onClick={() => handleRemoveCustomModel(model.model_id)}
                                   className="ml-2 px-2 py-1 rounded text-[10px] bg-destructive/10 text-destructive hover:bg-destructive/20 transition-colors cursor-pointer"
                                 >
-                                  Hapus
+                                  Delete
                                 </button>
                               </div>
                             ))}
@@ -304,9 +304,7 @@ export default function SettingsModal({ onClose }: Props): React.JSX.Element {
                               ••••••••••••{currentProvider?.apiKey?.slice(-4)}
                             </p>
                           ) : (
-                            <p className="text-xs text-muted-foreground mt-0.5">
-                              Belum dikonfigurasi
-                            </p>
+                            <p className="text-xs text-muted-foreground mt-0.5">Not configured</p>
                           )}
                         </div>
                         <span
@@ -316,7 +314,7 @@ export default function SettingsModal({ onClose }: Props): React.JSX.Element {
                               : 'bg-warning/10 text-warning border border-warning/20'
                           }`}
                         >
-                          {isConfigured ? 'AKTIF' : 'BELUM AKTIF'}
+                          {isConfigured ? 'ACTIVE' : 'INACTIVE'}
                         </span>
                       </div>
 
@@ -328,26 +326,26 @@ export default function SettingsModal({ onClose }: Props): React.JSX.Element {
                           type="password"
                           value={newKey}
                           onChange={(e) => setNewKey(e.target.value)}
-                          placeholder={`Masukkan API key ${currentProvider?.name} di sini...`}
+                          placeholder={`Enter ${currentProvider?.name} API key here...`}
                           className="w-full px-3 py-2 rounded-lg bg-background border border-border text-foreground placeholder-muted-foreground focus:outline-none focus:border-accent transition-colors text-xs"
                         />
                       </div>
 
                       {error && <p className="text-xs text-destructive">{error}</p>}
-                      {saved && <p className="text-xs text-accent">✓ API Key tersimpan</p>}
+                      {saved && <p className="text-xs text-accent">✓ API Key saved</p>}
 
                       <button
                         onClick={handleSave}
                         className="w-full px-4 py-2 rounded-lg bg-accent hover:bg-accent/80 text-accent-foreground font-medium transition-colors text-sm cursor-pointer"
                       >
-                        Simpan
+                        Save
                       </button>
 
                       {/* Special Input Manual List ID AI for OpenCode */}
                       {activeTab === 'opencode' && isConfigured && (
                         <div className="pt-4 border-t border-border space-y-3">
                           <h3 className="text-xs font-semibold text-foreground">
-                            Kelola Model OpenCode Manual
+                            Manage Manual OpenCode Models
                           </h3>
                           <div className="space-y-3 p-3.5 rounded-xl bg-background border border-border">
                             <div>
@@ -364,7 +362,7 @@ export default function SettingsModal({ onClose }: Props): React.JSX.Element {
                             </div>
                             <div>
                               <label className="block text-[10px] font-medium text-muted-foreground mb-1">
-                                Nama Tampilan
+                                Display Name
                               </label>
                               <input
                                 type="text"
@@ -377,7 +375,7 @@ export default function SettingsModal({ onClose }: Props): React.JSX.Element {
                             <button
                               onClick={async () => {
                                 if (!newModelId.trim() || !newModelName.trim()) {
-                                  setError('Model ID dan nama tidak boleh kosong')
+                                  setError('Model ID and display name cannot be empty')
                                   return
                                 }
                                 setError('')
@@ -395,13 +393,13 @@ export default function SettingsModal({ onClose }: Props): React.JSX.Element {
                                   window.dispatchEvent(new Event('custom-models-updated'))
                                 } catch (err) {
                                   setError(
-                                    err instanceof Error ? err.message : 'Gagal menambah model'
+                                    err instanceof Error ? err.message : 'Failed to add model'
                                   )
                                 }
                               }}
                               className="w-full px-3 py-1.5 rounded-lg bg-accent hover:bg-accent/80 text-accent-foreground font-medium transition-colors text-xs cursor-pointer"
                             >
-                              Tambah Model OpenCode
+                              Add OpenCode Model
                             </button>
                           </div>
 
@@ -409,7 +407,7 @@ export default function SettingsModal({ onClose }: Props): React.JSX.Element {
                           {customModels.filter((m) => m.provider === 'opencode').length > 0 && (
                             <div className="space-y-2 mt-3">
                               <p className="text-[10px] font-semibold text-muted-foreground tracking-wider uppercase">
-                                Model Kustom Terdaftar:
+                                Registered Custom Models:
                               </p>
                               <div className="grid grid-cols-1 gap-2 max-h-[150px] overflow-y-auto pr-1">
                                 {customModels
@@ -431,7 +429,7 @@ export default function SettingsModal({ onClose }: Props): React.JSX.Element {
                                         onClick={() => handleRemoveCustomModel(model.model_id)}
                                         className="ml-2 px-2 py-1 rounded text-[10px] bg-destructive/10 text-destructive hover:bg-destructive/20 transition-colors cursor-pointer"
                                       >
-                                        Hapus
+                                        Delete
                                       </button>
                                     </div>
                                   ))}

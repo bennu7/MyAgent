@@ -143,7 +143,7 @@ export default function AgentDropdown({ onOpen }: Props): React.JSX.Element {
               <rect x="3" y="14" width="7" height="7" />
               <rect x="14" y="14" width="7" height="7" />
             </svg>
-            <span className="flex-1 text-xs text-muted-foreground">Broadcast semua</span>
+            <span className="flex-1 text-xs text-muted-foreground">Broadcast all</span>
             {!activeAgent && (
               <svg
                 width="11"

@@ -5,8 +5,7 @@ import { toolRegistry } from './tool-registry'
 const GIT_TOOLS: ToolDefinition[] = [
   {
     name: 'gitStatus',
-    description:
-      'Lihat status repository git. Menampilkan file yang berubah, staged, dan untracked.',
+    description: 'View git repository status. Shows modified, staged, and untracked files.',
     parameters: {
       type: 'object',
       properties: {}
@@ -15,33 +14,33 @@ const GIT_TOOLS: ToolDefinition[] = [
   {
     name: 'gitLog',
     description:
-      'Lihat commit history dari repository. Menampilkan commit terbaru dengan pesan dan author.',
+      'View repository commit history. Shows recent commits with their messages and authors.',
     parameters: {
       type: 'object',
       properties: {
         limit: {
           type: 'number',
-          description: 'Jumlah commit yang ditampilkan. Default: 10'
+          description: 'Number of commits to show. Default: 10'
         }
       }
     }
   },
   {
     name: 'gitDiff',
-    description: 'Lihat perubahan yang belum di-commit. Menampilkan diff dari working directory.',
+    description: 'View uncommitted changes. Shows diff from the working directory.',
     parameters: {
       type: 'object',
       properties: {
         file: {
           type: 'string',
-          description: 'Opsional: lihat diff untuk file tertentu saja.'
+          description: 'Optional: view diff for a specific file only.'
         }
       }
     }
   },
   {
     name: 'gitBranch',
-    description: 'Lihat daftar branch dan branch yang sedang aktif di repository.',
+    description: 'View list of branches and the active branch in the repository.',
     parameters: {
       type: 'object',
       properties: {}
@@ -49,7 +48,7 @@ const GIT_TOOLS: ToolDefinition[] = [
   },
   {
     name: 'gitRemote',
-    description: 'Lihat informasi remote repository (origin, upstream, dll).',
+    description: 'View remote repository information (origin, upstream, etc).',
     parameters: {
       type: 'object',
       properties: {}
@@ -62,7 +61,7 @@ function handleGitStatus(
   context: Record<string, unknown>
 ): Record<string, unknown> {
   const projectRoot = String(context.projectRoot ?? '')
-  if (!projectRoot) return { error: 'Project root tidak tersedia' }
+  if (!projectRoot) return { error: 'Project root is not available' }
 
   try {
     const output = execSync('git status --porcelain', {
@@ -73,7 +72,7 @@ function handleGitStatus(
     const lines = output.trim().split('\n').filter(Boolean)
     return { status: lines, count: lines.length }
   } catch (err) {
-    return { error: 'Git repository tidak ditemukan atau git tidak terinstall' }
+    return { error: 'Git repository not found or git is not installed' }
   }
 }
 
@@ -82,7 +81,7 @@ function handleGitLog(
   context: Record<string, unknown>
 ): Record<string, unknown> {
   const projectRoot = String(context.projectRoot ?? '')
-  if (!projectRoot) return { error: 'Project root tidak tersedia' }
+  if (!projectRoot) return { error: 'Project root is not available' }
 
   try {
     const limit = Number(args.limit ?? 10)
@@ -94,7 +93,7 @@ function handleGitLog(
     const commits = output.trim().split('\n').filter(Boolean)
     return { commits, count: commits.length }
   } catch (err) {
-    return { error: 'Git repository tidak ditemukan atau git tidak terinstall' }
+    return { error: 'Git repository not found or git is not installed' }
   }
 }
 
@@ -103,7 +102,7 @@ function handleGitDiff(
   context: Record<string, unknown>
 ): Record<string, unknown> {
   const projectRoot = String(context.projectRoot ?? '')
-  if (!projectRoot) return { error: 'Project root tidak tersedia' }
+  if (!projectRoot) return { error: 'Project root is not available' }
 
   try {
     const file = args.file ? String(args.file) : undefined
@@ -113,9 +112,9 @@ function handleGitDiff(
       encoding: 'utf-8',
       maxBuffer: 5 * 1024 * 1024
     })
-    return { diff: output || 'Tidak ada perubahan' }
+    return { diff: output || 'No changes' }
   } catch (err) {
-    return { error: 'Git repository tidak ditemukan atau git tidak terinstall' }
+    return { error: 'Git repository not found or git is not installed' }
   }
 }
 
@@ -124,7 +123,7 @@ function handleGitBranch(
   context: Record<string, unknown>
 ): Record<string, unknown> {
   const projectRoot = String(context.projectRoot ?? '')
-  if (!projectRoot) return { error: 'Project root tidak tersedia' }
+  if (!projectRoot) return { error: 'Project root is not available' }
 
   try {
     const output = execSync('git branch -a', {
@@ -135,7 +134,7 @@ function handleGitBranch(
     const branches = output.trim().split('\n').filter(Boolean)
     return { branches, count: branches.length }
   } catch (err) {
-    return { error: 'Git repository tidak ditemukan atau git tidak terinstall' }
+    return { error: 'Git repository not found or git is not installed' }
   }
 }
 
@@ -144,7 +143,7 @@ function handleGitRemote(
   context: Record<string, unknown>
 ): Record<string, unknown> {
   const projectRoot = String(context.projectRoot ?? '')
-  if (!projectRoot) return { error: 'Project root tidak tersedia' }
+  if (!projectRoot) return { error: 'Project root is not available' }
 
   try {
     const output = execSync('git remote -v', {
@@ -155,7 +154,7 @@ function handleGitRemote(
     const remotes = output.trim().split('\n').filter(Boolean)
     return { remotes, count: remotes.length }
   } catch (err) {
-    return { error: 'Git repository tidak ditemukan atau git tidak terinstall' }
+    return { error: 'Git repository not found or git is not installed' }
   }
 }
 

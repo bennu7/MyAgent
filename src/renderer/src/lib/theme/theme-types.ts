@@ -12,25 +12,25 @@ export const THEMES: ThemeConfig[] = [
     id: 'system',
     label: 'System',
     icon: '💻',
-    description: 'Mengikuti pengaturan sistem'
+    description: 'Follow system settings'
   },
   {
     id: 'light',
     label: 'Light',
     icon: '☀️',
-    description: 'Tema terang'
+    description: 'Light theme'
   },
   {
     id: 'dark',
     label: 'Dark',
     icon: '🌙',
-    description: 'Tema gelap'
+    description: 'Dark theme'
   },
   {
     id: 'dim',
     label: 'Dim',
     icon: '🔆',
-    description: 'Tena gelap kontras rendah'
+    description: 'Low contrast dark theme'
   }
 ] as const
 

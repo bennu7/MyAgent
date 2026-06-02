@@ -93,7 +93,7 @@ export default function SessionItem({
               </Button>
             </TooltipTrigger>
             <TooltipContent side="top" className="text-[10px] px-2 py-1">
-              Ubah Nama
+              Rename
             </TooltipContent>
           </Tooltip>
 
@@ -118,7 +118,7 @@ export default function SessionItem({
               </Button>
             </TooltipTrigger>
             <TooltipContent side="top" className="text-[10px] px-2 py-1">
-              Arsipkan Sesi
+              Archive Session
             </TooltipContent>
           </Tooltip>
         </div>

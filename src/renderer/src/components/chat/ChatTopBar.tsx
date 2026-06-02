@@ -34,7 +34,7 @@ export default function ChatTopBar({
       <div className="flex items-center gap-1">
         {/* Toggle Terminal Sidebar */}
         <button
-          title={showTerminal ? 'Sembunyikan Terminal' : 'Tampilkan Terminal'}
+          title={showTerminal ? 'Hide Terminal' : 'Show Terminal'}
           onClick={onToggleTerminal}
           className={`flex items-center justify-center w-7 h-7 rounded-md border cursor-pointer transition-colors ${
             showTerminal

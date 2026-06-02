@@ -21,10 +21,10 @@ export default function TerminalPane({ sessionId }: Props): React.JSX.Element {
     return (
       <div className="flex-1 flex flex-col items-center justify-center bg-terminal text-terminal-foreground p-6 text-center select-none">
         <span className="text-4xl mb-3">⌨️</span>
-        <h3 className="text-sm font-semibold text-terminal-foreground">Tidak Ada Sesi Terminal</h3>
+        <h3 className="text-sm font-semibold text-terminal-foreground">No Terminal Session</h3>
         <p className="text-xs mt-1 max-w-xs text-terminal-foreground/60">
-          Buat sesi terminal baru menggunakan tombol tambah di toolbar untuk mulai mengeksekusi
-          perintah.
+          Create a new terminal session using the plus button in the toolbar to start executing
+          commands.
         </p>
       </div>
     )
