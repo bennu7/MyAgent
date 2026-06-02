@@ -221,12 +221,39 @@ const MY_TOOL: ToolDefinition = {
 }
 
 // 2. Handler + register
-toolRegistry.register(MY_TOOL, async (args, context) => {
+toolRegistry.register(MY_TOOL, async (args) => {
   const param1 = String(args.param1 ?? '')
   if (!param1) return { error: 'Parameter "param1" is required' }
-  return { success: true, result: await doSomething(param1, context.projectRoot) }
+  return { success: true, result: await doSomething(param1) }
 })
+
+// 3. Register in ipc.ts initialization
+import { registerMyTools } from './tools/my-tools'
+registerMyTools()  // Add to tools initialization section
 ```
+
+#### Available Tools
+
+**Filesystem Tools** (`readFile`, `listFiles`, `searchCode`)
+- Read files, explore project structure, search code patterns
+
+**Git Tools** (`gitStatus`, `gitLog`, `gitDiff`, `gitBranch`, `gitRemote`)
+- Query repository state, view commit history, check differences
+
+**Terminal Tools** (`terminalExec`, `terminalListSessions`, `terminalSendInput`, etc.)
+- Execute terminal commands, manage PTY sessions, capture output
+
+**Search & Web Tools** (via MCP — NO API KEY REQUIRED)
+- `web_search_exa`: Search the web for current information, news, facts, articles
+  - Returns clean, ready-to-use content from top results
+  - Natural language queries (e.g., "blog post comparing React and Vue performance")
+  - Optional categories: `category:people`, `category:company` for LinkedIn profiles/companies
+- `web_fetch_exa`: Extract full content from specific URLs as clean markdown
+  - Perfect for reading full documentation pages, blog posts, API references
+  - Batch multiple URLs in one call
+  - Configurable max characters per page
+
+**Note:** Search tools are MCP-based and don't require any API keys. They're automatically available through the Exa MCP server integration.
 
 ### Database Query Pattern
 
@@ -653,4 +680,4 @@ Saat menemukan pattern implementasi baru (bukan status fase — itu di PRD):
 2. Untuk trigger WAF AgentRouter baru → update section AgentRouter + test di `scratch/`
 3. Keep file ini fokus pada **how to develop**, bukan **what to build**
 
-**Last Updated:** 2026-06-02 (AgentRouter WAF playbook; trim duplikasi PRD)
+**Last Updated:** 2026-06-02 (Added MCP-based search tools documentation, corrected tool implementation pattern)
