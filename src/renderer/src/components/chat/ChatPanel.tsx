@@ -33,6 +33,8 @@ export default function ChatPanel({ onOpenSettings }: Props): React.JSX.Element 
   } | null>(null)
 
   const messagesEndRef = useRef<HTMLDivElement>(null)
+  const prevSessionIdRef = useRef<string | null>(null)
+  const prevMessageCountRef = useRef<number>(0)
 
   const [showRightTerminal, setShowRightTerminal] = useState(false)
   const [embeddedSessionId, setEmbeddedSessionId] = useState<string | null>(null)
@@ -199,8 +201,24 @@ export default function ChatPanel({ onOpenSettings }: Props): React.JSX.Element 
   })
 
   useEffect(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' })
-  }, [messages, isLoading])
+    if (!activeSessionId) return
+
+    const isSessionChanged = prevSessionIdRef.current !== activeSessionId
+    prevSessionIdRef.current = activeSessionId
+
+    if (isSessionChanged) {
+      // Pindah sesi (atau proyek baru): Langsung posisikan scroll di bawah secara instan
+      messagesEndRef.current?.scrollIntoView({ behavior: 'auto' })
+    } else {
+      // Di dalam sesi yang sama (pesan baru dikirim atau respon AI/streaming): Gunakan smooth scroll
+      const hasNewMessages = messages.length > prevMessageCountRef.current
+      if (hasNewMessages || isLoading) {
+        messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' })
+      }
+    }
+
+    prevMessageCountRef.current = messages.length
+  }, [messages, isLoading, activeSessionId])
 
   const handleClearHistory = async () => {
     if (activeSessionId) {

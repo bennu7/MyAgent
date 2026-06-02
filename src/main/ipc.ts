@@ -49,7 +49,10 @@ try {
 const activeExecutions = new Map<string, { cancelled: boolean }>()
 
 // Track pending agent tool execution approvals
-const pendingApprovals = new Map<string, (approved: boolean) => void>()
+const pendingApprovals = new Map<
+  string,
+  (res: { approved: boolean; alwaysAllow?: boolean }) => void
+>()
 
 async function loadAvailableModels(): Promise<any[]> {
   try {
@@ -622,7 +625,10 @@ export function registerIpcHandlers(): void {
                 if (requiresApproval) {
                   try {
                     const approvalId = randomUUID()
-                    const approved = await new Promise<boolean>((resolvePromise, rejectPromise) => {
+                    const response = await new Promise<{
+                      approved: boolean
+                      alwaysAllow?: boolean
+                    }>((resolvePromise, rejectPromise) => {
                       const checkInterval = setInterval(() => {
                         if (activeExecutions.get(messageId)?.cancelled) {
                           clearInterval(checkInterval)
@@ -644,6 +650,19 @@ export function registerIpcHandlers(): void {
                         riskLevel
                       })
                     })
+
+                    const approved = response.approved
+                    const alwaysAllow = response.alwaysAllow
+
+                    if (approved && alwaysAllow) {
+                      db.prepare('UPDATE agents SET safety_mode = ? WHERE id = ?').run(
+                        'autonomous',
+                        agentId
+                      )
+                      console.log(
+                        `Updated agent ${agentId} safety_mode to autonomous (Always Allow)`
+                      )
+                    }
 
                     if (!approved) {
                       console.log(`Command execution denied by user: ${command}`)
@@ -837,10 +856,10 @@ export function registerIpcHandlers(): void {
     return { success: false, error: 'Execution not found' }
   })
 
-  ipcMain.handle('approval:resolve', async (_, { id, approved }) => {
+  ipcMain.handle('approval:resolve', async (_, { id, approved, alwaysAllow }) => {
     const resolver = pendingApprovals.get(id)
     if (resolver) {
-      resolver(approved)
+      resolver({ approved, alwaysAllow })
       pendingApprovals.delete(id)
       return { success: true }
     }

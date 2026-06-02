@@ -4,7 +4,8 @@ import Sidebar from './components/Sidebar'
 import ChatPanel from './components/chat/ChatPanel'
 import SettingsModal from './components/SettingsModal'
 import TerminalView from './components/terminal/TerminalView'
-import ApprovalModal from './components/ApprovalModal'
+import ApprovalSheet from './components/ApprovalSheet'
+import { TooltipProvider } from './components/ui/tooltip'
 
 function App(): React.JSX.Element {
   const { providers } = useSettings()
@@ -43,9 +44,9 @@ function App(): React.JSX.Element {
     }
   }, [])
 
-  const handleResolveApproval = async (approved: boolean) => {
+  const handleResolveApproval = async (approved: boolean, alwaysAllow?: boolean) => {
     if (activeApproval) {
-      await window.api.agent.resolveApproval(activeApproval.id, approved)
+      await window.api.agent.resolveApproval(activeApproval.id, approved, alwaysAllow)
       setActiveApproval(null)
     }
   }
@@ -65,50 +66,52 @@ function App(): React.JSX.Element {
   const hasApiKey = Object.values(providers).some((p) => p.apiKey)
 
   return (
-    <div className="flex h-screen bg-background text-foreground">
-      <Sidebar
-        activeTab={activeTab}
-        onTabChange={setActiveTab}
-        onOpenSettings={() => setShowSettings(true)}
-        hasApiKey={hasApiKey}
-      />
-
-      <main className="flex-1 flex flex-col overflow-hidden">
-        {/* Chat — always mounted, visibility toggled to preserve scroll position */}
-        <div className={activeTab === 'chat' ? 'flex-1 flex flex-col overflow-hidden' : 'hidden'}>
-          <ChatPanel onOpenSettings={() => setShowSettings(true)} />
-        </div>
-
-        {/* Terminal — always mounted, visibility toggled to preserve session */}
-        <div
-          className={activeTab === 'terminal' ? 'flex-1 flex flex-col overflow-hidden' : 'hidden'}
-        >
-          <TerminalView />
-        </div>
-
-        {activeTab === 'artifacts' && (
-          <div className="flex-1 flex items-center justify-center text-muted-foreground">
-            <div className="text-center">
-              <span className="text-4xl mb-3 block">📄</span>
-              <p className="text-sm">Artifacts — Coming soon</p>
-            </div>
-          </div>
-        )}
-      </main>
-
-      {showSettings && <SettingsModal onClose={() => setShowSettings(false)} />}
-
-      {activeApproval && (
-        <ApprovalModal
-          isOpen={!!activeApproval}
-          agentId={activeApproval.agentId}
-          command={activeApproval.command}
-          cwd={activeApproval.cwd}
-          riskLevel={activeApproval.riskLevel}
-          onResolve={handleResolveApproval}
+    <TooltipProvider>
+      <div className="flex h-screen bg-background text-foreground">
+        <Sidebar
+          activeTab={activeTab}
+          onTabChange={setActiveTab}
+          onOpenSettings={() => setShowSettings(true)}
+          hasApiKey={hasApiKey}
         />
-      )}
-    </div>
+
+        <main className="flex-1 flex flex-col overflow-hidden">
+          {/* Chat — always mounted, visibility toggled to preserve scroll position */}
+          <div className={activeTab === 'chat' ? 'flex-1 flex flex-col overflow-hidden' : 'hidden'}>
+            <ChatPanel onOpenSettings={() => setShowSettings(true)} />
+          </div>
+
+          {/* Terminal — always mounted, visibility toggled to preserve session */}
+          <div
+            className={activeTab === 'terminal' ? 'flex-1 flex flex-col overflow-hidden' : 'hidden'}
+          >
+            <TerminalView />
+          </div>
+
+          {activeTab === 'artifacts' && (
+            <div className="flex-1 flex items-center justify-center text-muted-foreground">
+              <div className="text-center">
+                <span className="text-4xl mb-3 block">📄</span>
+                <p className="text-sm">Artifacts — Coming soon</p>
+              </div>
+            </div>
+          )}
+        </main>
+
+        {showSettings && <SettingsModal onClose={() => setShowSettings(false)} />}
+
+        {activeApproval && (
+          <ApprovalSheet
+            isOpen={!!activeApproval}
+            agentId={activeApproval.agentId}
+            command={activeApproval.command}
+            cwd={activeApproval.cwd}
+            riskLevel={activeApproval.riskLevel}
+            onResolve={handleResolveApproval}
+          />
+        )}
+      </div>
+    </TooltipProvider>
   )
 }
 

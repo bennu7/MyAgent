@@ -53,7 +53,23 @@
   --artifact-foreground: hsl(240 10% 4%);
   --artifact-border: hsl(240 6% 90%);
 
+  --card: hsl(240 5% 96%);
+  --card-foreground: hsl(240 10% 4%);
+
+  --sidebar: hsl(240 5% 96%);
+  --sidebar-foreground: hsl(240 10% 4%);
+  --sidebar-primary: hsl(160 84% 39%);
+  --sidebar-primary-foreground: hsl(0 0% 100%);
+  --sidebar-accent: hsl(240 5% 96%);
+  --sidebar-accent-foreground: hsl(240 4% 46%);
+  --sidebar-border: hsl(240 6% 90%);
+  --sidebar-ring: hsl(221 83% 53%);
+
   --radius: 0.75rem;
+  --radius-xl: 1rem;
+  --radius-2xl: 1.5rem;
+  --radius-3xl: 2rem;
+  --radius-4xl: 2.5rem;
 }
 
 /* DARK THEME */
@@ -104,6 +120,18 @@
   --artifact-background: hsl(240 6% 10%);
   --artifact-foreground: hsl(240 5% 96%);
   --artifact-border: hsl(240 4% 16%);
+
+  --card: hsl(240 6% 10%);
+  --card-foreground: hsl(240 5% 96%);
+
+  --sidebar: hsl(240 6% 10%);
+  --sidebar-foreground: hsl(240 5% 96%);
+  --sidebar-primary: hsl(160 84% 39%);
+  --sidebar-primary-foreground: hsl(0 0% 100%);
+  --sidebar-accent: hsl(240 4% 16%);
+  --sidebar-accent-foreground: hsl(240 4% 64%);
+  --sidebar-border: hsl(240 4% 16%);
+  --sidebar-ring: hsl(217 91% 60%);
 }
 
 /* DIM THEME — reduced contrast variant */
@@ -154,4 +182,16 @@
   --artifact-background: hsl(220 16% 14%);
   --artifact-foreground: hsl(210 20% 92%);
   --artifact-border: hsl(220 14% 22%);
+
+  --card: hsl(220 16% 14%);
+  --card-foreground: hsl(210 20% 92%);
+
+  --sidebar: hsl(220 16% 14%);
+  --sidebar-foreground: hsl(210 20% 92%);
+  --sidebar-primary: hsl(160 84% 45%);
+  --sidebar-primary-foreground: hsl(220 18% 10%);
+  --sidebar-accent: hsl(220 14% 20%);
+  --sidebar-accent-foreground: hsl(215 14% 70%);
+  --sidebar-border: hsl(220 14% 22%);
+  --sidebar-ring: hsl(199 89% 58%);
 }

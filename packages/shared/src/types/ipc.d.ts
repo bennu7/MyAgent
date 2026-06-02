@@ -132,7 +132,8 @@ export interface IpcApi {
     ) => () => void
     resolveApproval: (
       id: string,
-      approved: boolean
+      approved: boolean,
+      alwaysAllow?: boolean
     ) => Promise<{ success: boolean; error?: string }>
   }
   db: {

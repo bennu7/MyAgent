@@ -90,8 +90,8 @@ const api = {
         ipcRenderer.removeListener('approval:requested', listener)
       }
     },
-    resolveApproval: (id: string, approved: boolean) =>
-      ipcRenderer.invoke('approval:resolve', { id, approved })
+    resolveApproval: (id: string, approved: boolean, alwaysAllow?: boolean) =>
+      ipcRenderer.invoke('approval:resolve', { id, approved, alwaysAllow })
   },
   db: {
     query: (sql, params) => ipcRenderer.invoke('db:query', { sql, params })

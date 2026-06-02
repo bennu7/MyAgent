@@ -1,4 +1,8 @@
 import { useState, useEffect, useRef } from 'react'
+import { Button } from '../ui/button'
+import { Input } from '../ui/input'
+import { Tooltip, TooltipContent, TooltipTrigger } from '../ui/tooltip'
+import { Pencil, Archive } from 'lucide-react'
 
 export interface SessionItemProps {
   session: any
@@ -49,81 +53,74 @@ export default function SessionItem({
   return (
     <div
       onClick={() => !isEditing && onSelect()}
-      className={`group flex items-center justify-between px-2.5 py-1.5 rounded-md transition-all cursor-pointer text-xs ${
+      className={`group flex items-center justify-between px-2.5 py-1 rounded-md transition-all cursor-pointer text-xs min-w-0 h-8 ${
         isActive
           ? 'bg-accent/10 text-accent-foreground font-semibold border-l-2 border-accent'
           : 'text-muted-foreground hover:bg-muted/40 hover:text-foreground'
       }`}
     >
-      <div className="flex items-center min-w-0 flex-1 mr-1">
+      <div className="flex-1 min-w-0 mr-1.5">
         {isEditing ? (
-          <input
+          <Input
             ref={inputRef}
             type="text"
             value={editTitle}
             onChange={(e) => setEditTitle(e.target.value)}
             onBlur={handleSave}
             onKeyDown={handleKeyDown}
-            className="w-full bg-background text-foreground border border-border rounded px-1 py-0.5 text-[11px] focus:outline-none focus:ring-1 focus:ring-accent font-normal"
+            className="h-6 w-full bg-background text-foreground border-border rounded px-1.5 py-0.5 text-[11px] focus:outline-none focus-visible:ring-1 focus-visible:ring-accent font-normal"
             onClick={(e) => e.stopPropagation()}
           />
         ) : (
-          <span className="truncate pr-1 select-none">{session.title}</span>
+          <span className="truncate select-none py-1 block w-full">{session.title}</span>
         )}
       </div>
 
       {!isEditing && (
-        <div className="opacity-0 group-hover:opacity-100 flex items-center gap-0.5 shrink-0 transition-opacity">
-          <button
-            onClick={(e) => {
-              e.stopPropagation()
-              setIsEditing(true)
-            }}
-            className="p-0.5 rounded hover:bg-muted text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
-            title="Edit"
-          >
-            <svg
-              width="10"
-              height="10"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            >
-              <path d="M12 20h9" />
-              <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z" />
-            </svg>
-          </button>
-          <button
-            onClick={(e) => {
-              e.stopPropagation()
-              if (
-                confirm(
-                  'Archive this chat session? Messages in this session will be preserved but hidden.'
-                )
-              ) {
-                onDelete()
-              }
-            }}
-            className="p-0.5 rounded hover:bg-muted text-destructive hover:text-destructive/80 transition-colors cursor-pointer"
-            title="Archive"
-          >
-            <svg
-              width="10"
-              height="10"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2.5"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            >
-              <polyline points="3 6 5 6 21 6" />
-              <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
-            </svg>
-          </button>
+        <div className="w-0 opacity-0 group-hover:w-auto group-hover:opacity-100 flex items-center gap-1 shrink-0 transition-all duration-200 overflow-hidden ml-auto">
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button
+                variant="ghost"
+                size="icon-xs"
+                onClick={(e) => {
+                  e.stopPropagation()
+                  setIsEditing(true)
+                }}
+                className="text-muted-foreground hover:text-foreground hover:bg-muted cursor-pointer"
+              >
+                <Pencil className="size-3.5" />
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent side="top" className="text-[10px] px-2 py-1">
+              Ubah Nama
+            </TooltipContent>
+          </Tooltip>
+
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button
+                variant="ghost"
+                size="icon-xs"
+                onClick={(e) => {
+                  e.stopPropagation()
+                  if (
+                    confirm(
+                      'Archive this chat session? Messages in this session will be preserved but hidden.'
+                    )
+                  ) {
+                    onDelete()
+                  }
+                }}
+                className="text-destructive hover:text-destructive/80 hover:bg-destructive/10 cursor-pointer"
+              >
+                <Archive className="size-3.5" />
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent side="top" className="text-[10px] px-2 py-1">
+              Arsipkan Sesi
+            </TooltipContent>
+          </Tooltip>
         </div>
       )}
     </div>

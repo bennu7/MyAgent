@@ -4,6 +4,11 @@ import ProjectCreateModal from './ProjectCreateModal'
 import DeleteProjectModal from './DeleteProjectModal'
 import { useChatSessionStore } from '../stores/chat-session-store'
 import SessionItem from './chat/SessionItem'
+import { Button } from './ui/button'
+import { Tooltip, TooltipTrigger, TooltipContent } from './ui/tooltip'
+import { Plus } from 'lucide-react'
+
+import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from './ui/accordion'
 
 interface Props {
   activeTab: string
@@ -124,71 +129,76 @@ export default function Sidebar({
       {/* Navigation */}
       <nav className="flex-1 p-2 space-y-1.5 overflow-y-auto">
         {/* Accordion Chat */}
-        <div className="space-y-1">
-          <div className="flex items-center justify-between rounded-lg relative group">
-            <button
-              onClick={() => {
-                onTabChange('chat')
-                setChatExpanded(!chatExpanded)
-              }}
-              className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-sm transition-all text-left cursor-pointer ${
-                activeTab === 'chat'
-                  ? 'bg-accent/10 text-accent font-medium'
-                  : 'text-muted-foreground hover:bg-muted/60 hover:text-foreground'
-              }`}
-            >
-              <span className="text-base">💬</span>
-              <span className="flex-1">Chat</span>
-              <svg
-                width="8"
-                height="8"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="3"
-                className={`transition-transform duration-200 mr-6 text-muted-foreground shrink-0 ${
-                  chatExpanded ? 'rotate-90' : ''
+        <Accordion
+          type="single"
+          collapsible
+          value={chatExpanded ? 'chat' : ''}
+          onValueChange={(val) => setChatExpanded(val === 'chat')}
+          className="w-full border-none"
+        >
+          <AccordionItem value="chat" className="border-none">
+            <div className="relative group flex items-center">
+              <AccordionTrigger
+                onClick={() => onTabChange('chat')}
+                className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-sm transition-all text-left hover:no-underline focus-visible:ring-0 [&[data-state=open]>svg:last-child]:rotate-0 [&_svg:last-child]:-rotate-90 [&_svg:last-child]:transition-transform [&_svg:last-child]:duration-200 [&_svg:last-child]:mr-6 [&_svg:last-child]:size-3.5 [&_svg:last-child]:translate-y-0 ${
+                  activeTab === 'chat'
+                    ? 'bg-accent/10 text-accent font-medium'
+                    : 'text-muted-foreground hover:bg-muted/60 hover:text-foreground'
                 }`}
               >
-                <polyline points="9 18 15 12 9 6" />
-              </svg>
-            </button>
+                <div className="flex items-center gap-2.5 flex-1">
+                  <span className="text-base">💬</span>
+                  <span>Chat</span>
+                </div>
+              </AccordionTrigger>
 
-            {activeProject && (
-              <button
-                onClick={(e) => {
-                  e.stopPropagation()
-                  createSession(activeProject.id)
-                  onTabChange('chat')
-                  setChatExpanded(true)
-                }}
-                title="Sesi chat baru"
-                className="absolute right-2 top-1.5 p-1 rounded hover:bg-muted text-muted-foreground hover:text-foreground transition-opacity opacity-0 group-hover:opacity-100 flex items-center justify-center w-5 h-5 text-xs font-semibold cursor-pointer z-10"
-              >
-                +
-              </button>
-            )}
-          </div>
-
-          {/* Sesi List (Accordion Content) */}
-          {chatExpanded && activeProject && (
-            <div className="pl-6 pr-1 py-0.5 space-y-0.5 max-h-[280px] overflow-y-auto">
-              {sessions.map((session) => (
-                <SessionItem
-                  key={session.id}
-                  session={session}
-                  isActive={activeTab === 'chat' && session.id === activeSessionId}
-                  onSelect={() => {
-                    setActiveSessionId(session.id)
-                    onTabChange('chat')
-                  }}
-                  onDelete={() => deleteSession(session.id, activeProject.id)}
-                  onRename={(title) => renameSession(session.id, title)}
-                />
-              ))}
+              {activeProject && (
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      onClick={(e) => {
+                        e.stopPropagation()
+                        createSession(activeProject.id)
+                        onTabChange('chat')
+                        setChatExpanded(true)
+                      }}
+                      className="absolute right-2 top-1.5 w-5 h-5 text-muted-foreground hover:text-foreground hover:bg-muted transition-opacity opacity-0 group-hover:opacity-100 flex items-center justify-center cursor-pointer z-10"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                    </Button>
+                  </TooltipTrigger>
+                  <TooltipContent side="right" className="text-[10px] px-2 py-1">
+                    Sesi Chat Baru
+                  </TooltipContent>
+                </Tooltip>
+              )}
             </div>
-          )}
-        </div>
+
+            <AccordionContent className="pt-1 pb-1">
+              {activeProject && (
+                <div className="pl-4 pr-1.5 py-0.5 max-h-[280px] overflow-y-auto scrollbar-thin">
+                  <div className="space-y-0.5">
+                    {sessions.map((session) => (
+                      <SessionItem
+                        key={session.id}
+                        session={session}
+                        isActive={activeTab === 'chat' && session.id === activeSessionId}
+                        onSelect={() => {
+                          setActiveSessionId(session.id)
+                          onTabChange('chat')
+                        }}
+                        onDelete={() => deleteSession(session.id, activeProject.id)}
+                        onRename={(title) => renameSession(session.id, title)}
+                      />
+                    ))}
+                  </div>
+                </div>
+              )}
+            </AccordionContent>
+          </AccordionItem>
+        </Accordion>
 
         {/* Terminal */}
         <button

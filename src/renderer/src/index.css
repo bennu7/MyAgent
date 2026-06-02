@@ -1,7 +1,8 @@
 @import 'tailwindcss';
+@plugin 'tailwindcss-animate';
 @import './styles/themes.css';
 
-@theme {
+@theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --color-panel: var(--panel);
