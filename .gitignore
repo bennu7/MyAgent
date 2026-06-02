@@ -39,8 +39,8 @@ env.txt
 # Project specific ignores
 PRD-v1-previously.md
 PRD-v2-previously.md
+PLAN-SWITCH-MODEL-TOKEN.md
 # ISSUES.md
-ISSUE-R02.md
 
 .workspace/
 .antigravitycli/
