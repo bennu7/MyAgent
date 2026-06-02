@@ -40,6 +40,13 @@ function messageToOpenCodeMessage(msg: Message): Record<string, unknown> {
   }
 }
 
+const OPENCODE_MODEL_REGISTRY: Record<string, { contextWindow: number }> = {
+  'deepseek-v4-flash-free': { contextWindow: 200000 },
+  'mimo-v2.5-free': { contextWindow: 200000 },
+  'minimax-m3-free': { contextWindow: 200000 },
+  'nemotron-3-super-free': { contextWindow: 204800 }
+}
+
 export class OpenCodeProvider implements ModelProvider {
   id = 'opencode'
   name = 'OpenCode'
@@ -55,15 +62,18 @@ export class OpenCodeProvider implements ModelProvider {
       const customModels = customModelService
         .listCustomModels()
         .filter((m) => m.provider === 'opencode')
-      return customModels.map((m) => ({
-        id: m.model_id,
-        name: m.model_id,
-        displayName: m.display_name,
-        description: 'Manual OpenCode Model',
-        supportedMethods: ['generateContent'],
-        type: 'text' as const,
-        contextWindow: 128000
-      }))
+      return customModels.map((m) => {
+        const registered = OPENCODE_MODEL_REGISTRY[m.model_id]
+        return {
+          id: m.model_id,
+          name: m.model_id,
+          displayName: m.display_name,
+          description: 'Manual OpenCode Model',
+          supportedMethods: ['generateContent'],
+          type: 'text' as const,
+          contextWindow: registered ? registered.contextWindow : 128000
+        }
+      })
     } catch (error) {
       console.error('Error loading custom OpenCode models:', error)
       return []
