@@ -228,6 +228,74 @@ export default function ChatPanel({ onOpenSettings }: Props): React.JSX.Element 
     }
   }
 
+  const [isManualCompacting, setIsManualCompacting] = useState(false)
+
+  const handleCompactCommand = async () => {
+    if (!activeSessionId || !activeProject?.id || !activeAgent?.id) return
+
+    setIsManualCompacting(true)
+    try {
+      const res = await window.api.conversation.compact({
+        sessionId: activeSessionId,
+        projectId: activeProject.id,
+        agentId: activeAgent.id,
+        selectedModel
+      })
+
+      if (res.success) {
+        // Load history baru yang telah diringkas
+        const history = await loadHistory(activeSessionId)
+        setMessages(history)
+      } else {
+        // Tampilkan pesan error system lokal ke riwayat chat
+        const errorMsg: Message = {
+          id: crypto.randomUUID(),
+          role: 'assistant',
+          content: `Error: ${res.error || 'Gagal melakukan kompresi.'}`,
+          agentName: 'System',
+          timestamp: new Date()
+        }
+        setMessages((prev) => [...prev, errorMsg])
+      }
+    } catch (err: any) {
+      console.error('Failed to compact session:', err)
+      const errorMsg: Message = {
+        id: crypto.randomUUID(),
+        role: 'assistant',
+        content: `Error: ${err.message || 'Terjadi kesalahan internal saat kompresi.'}`,
+        agentName: 'System',
+        timestamp: new Date()
+      }
+      setMessages((prev) => [...prev, errorMsg])
+    } finally {
+      setIsManualCompacting(false)
+    }
+  }
+
+  const handleSendMessage = (overrideVal?: string) => {
+    const rawVal = overrideVal !== undefined ? overrideVal : input
+    const trimmed = rawVal.trim()
+    if (trimmed.startsWith('/')) {
+      if (trimmed === '/compact') {
+        setInput('')
+        handleCompactCommand()
+      } else {
+        const errorMsg: Message = {
+          id: crypto.randomUUID(),
+          role: 'assistant',
+          content: `Error: Perintah "${trimmed}" tidak dikenal. Saat ini hanya mendukung /compact.`,
+          agentName: 'System',
+          timestamp: new Date()
+        }
+        setMessages((prev) => [...prev, errorMsg])
+        setInput('')
+      }
+      return
+    }
+
+    handleSend(rawVal, () => setInput(''))
+  }
+
   const hasApiKey = Object.values(providers).some((p: any) => p.apiKey)
 
   const activeSessionObj = sessions.find((s) => s.id === activeSessionId)
@@ -250,8 +318,8 @@ export default function ChatPanel({ onOpenSettings }: Props): React.JSX.Element 
           <ChatMessageList
             messages={messages}
             toolCallsMap={toolCallsMap}
-            isLoading={isLoading}
-            isCompressingContext={isCompressingContext}
+            isLoading={isLoading || isManualCompacting}
+            isCompressingContext={isCompressingContext || isManualCompacting}
             hasApiKey={hasApiKey}
             messagesEndRef={messagesEndRef}
             onOpenSettings={onOpenSettings}
@@ -259,14 +327,14 @@ export default function ChatPanel({ onOpenSettings }: Props): React.JSX.Element 
 
           <ChatInputBar
             input={input}
-            isLoading={isLoading}
+            isLoading={isLoading || isManualCompacting}
             inputTokenEstimate={inputTokenEstimate}
             sessionTokenBase={sessionTokenBase}
             lastTokenUsage={lastTokenUsage}
             selectedModel={selectedModel}
             availableModels={availableModels}
             onInputChange={setInput}
-            onSend={() => handleSend(input, () => setInput(''))}
+            onSend={handleSendMessage}
             onCancel={handleCancel}
             setOpenDropdown={setOpenDropdown}
           />

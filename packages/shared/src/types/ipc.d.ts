@@ -201,6 +201,12 @@ export interface IpcApi {
       content: string
     }) => Promise<{ success: boolean }>
     clear: (params: { sessionId: string }) => Promise<{ success: boolean }>
+    compact: (params: {
+      sessionId: string
+      projectId: string
+      agentId: string
+      selectedModel: string
+    }) => Promise<{ success: boolean; summary?: string; error?: string }>
   }
   chatSession: {
     list: (projectId: string) => Promise<

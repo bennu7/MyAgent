@@ -132,7 +132,13 @@ const api = {
       role: string
       content: string
     }) => ipcRenderer.invoke('conversation:save', data),
-    clear: (params: { sessionId: string }) => ipcRenderer.invoke('conversation:clear', params)
+    clear: (params: { sessionId: string }) => ipcRenderer.invoke('conversation:clear', params),
+    compact: (params: {
+      sessionId: string
+      projectId: string
+      agentId: string
+      selectedModel: string
+    }) => ipcRenderer.invoke('conversation:compact', params)
   },
   chatSession: {
     list: (projectId: string) => ipcRenderer.invoke('chat-session:list', { projectId }),

@@ -951,6 +951,63 @@ export function registerIpcHandlers(): void {
     return { success: true }
   })
 
+  ipcMain.handle(
+    'conversation:compact',
+    async (_, { sessionId, projectId, agentId, selectedModel }) => {
+      try {
+        if (!sessionId || !projectId || !agentId || !selectedModel) {
+          throw new Error('Parameter tidak lengkap untuk melakukan kompresi.')
+        }
+
+        // 1. Muat seluruh riwayat aktif sesi (limit 1000 baris agar mencakup semuanya)
+        const history = conversationService.loadHistory(sessionId, 1000)
+
+        // 2. Saring kandidat pesan yang belum diringkas dan bukan tool call
+        // Kita sisakan 6 pesan terakhir agar alur obrolan aktif saat ini tidak langsung hilang
+        const candidates = history
+          .filter((row) => row.is_summary !== 1 && row.role !== 'tool')
+          .slice(0, Math.max(0, history.length - 6))
+
+        if (candidates.length === 0) {
+          return { success: false, error: 'Percakapan terlalu pendek untuk dikompresi.' }
+        }
+
+        // 3. Panggil summarizeRows untuk membuat ringkasan
+        const summary = await summarizeRows(candidates, selectedModel)
+        if (!summary) {
+          return { success: false, error: 'Gagal menghasilkan ringkasan percakapan.' }
+        }
+
+        // 4. Simpan summary baru ke DB sebagai assistant summary
+        const oldestCreatedAt = candidates[0].created_at
+        const summaryId = conversationService.saveMessage(
+          sessionId,
+          projectId,
+          agentId,
+          'assistant',
+          `[Ringkasan riwayat percakapan sebelumnya]\n${summary}`,
+          undefined,
+          undefined,
+          true // isSummary = true
+        )
+
+        // Set created_at ringkasan ke waktu pesan kandidat tertua agar urutan tetap logis
+        db.prepare('UPDATE conversations SET created_at = ? WHERE id = ?').run(
+          oldestCreatedAt,
+          summaryId
+        )
+
+        // 5. Arsipkan semua kandidat yang telah dirangkum
+        conversationService.archiveMessages(candidates.map((row) => row.id))
+
+        return { success: true, summary }
+      } catch (error: any) {
+        console.error('Compact error:', error)
+        return { success: false, error: error.message || 'Terjadi kesalahan saat kompresi.' }
+      }
+    }
+  )
+
   // ── Chat Sessions ────────────────────────────────────────────
   ipcMain.handle('chat-session:list', async (_, { projectId }) => {
     if (!projectId) return []

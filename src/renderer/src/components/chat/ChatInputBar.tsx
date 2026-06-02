@@ -22,10 +22,20 @@ interface Props {
   selectedModel: string
   availableModels: any[]
   onInputChange: (val: string) => void
-  onSend: () => void
+  onSend: (overrideValue?: string) => void
   onCancel: () => void
   setOpenDropdown: (type: 'agent' | 'model' | null) => void
 }
+
+import { useState, useEffect } from 'react'
+
+const SLASH_COMMANDS = [
+  {
+    name: '/compact',
+    description: 'Ringkas riwayat percakapan & potong context window untuk hemat token',
+    icon: '✨'
+  }
+]
 
 export default function ChatInputBar({
   input,
@@ -40,7 +50,66 @@ export default function ChatInputBar({
   onCancel,
   setOpenDropdown
 }: Props): React.JSX.Element {
+  const [selectedIndex, setSelectedIndex] = useState(0)
+  const [menuDismissed, setMenuDismissed] = useState(false)
+
+  // Filter commands based on input
+  const filteredCommands = SLASH_COMMANDS.filter((cmd) =>
+    cmd.name.toLowerCase().startsWith(input.toLowerCase())
+  )
+
+  const showSlashMenu =
+    input.startsWith('/') &&
+    !input.includes(' ') &&
+    filteredCommands.length > 0 &&
+    !menuDismissed
+
+  // Reset menuDismissed when input changes back to empty
+  useEffect(() => {
+    if (!input) {
+      setMenuDismissed(false)
+    }
+  }, [input])
+
+  // Keep index in bound if commands list shrinks
+  useEffect(() => {
+    if (selectedIndex >= filteredCommands.length) {
+      setSelectedIndex(0)
+    }
+  }, [filteredCommands, selectedIndex])
+
+  const handleSelectCommand = (cmdName: string) => {
+    onInputChange(cmdName)
+    setMenuDismissed(false)
+    setSelectedIndex(0)
+    // Kirim command segera setelah dipilih
+    onSend(cmdName)
+  }
+
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    if (showSlashMenu) {
+      if (e.key === 'ArrowDown') {
+        e.preventDefault()
+        setSelectedIndex((prev) => (prev + 1) % filteredCommands.length)
+        return
+      }
+      if (e.key === 'ArrowUp') {
+        e.preventDefault()
+        setSelectedIndex((prev) => (prev - 1 + filteredCommands.length) % filteredCommands.length)
+        return
+      }
+      if (e.key === 'Enter') {
+        e.preventDefault()
+        handleSelectCommand(filteredCommands[selectedIndex].name)
+        return
+      }
+      if (e.key === 'Escape') {
+        e.preventDefault()
+        setMenuDismissed(true)
+        return
+      }
+    }
+
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault()
       onSend()
@@ -48,7 +117,40 @@ export default function ChatInputBar({
   }
 
   return (
-    <div className="px-4 py-3 border-t border-border bg-panel/40 shrink-0">
+    <div className="px-4 py-3 border-t border-border bg-panel/40 shrink-0 relative">
+      {/* Autocomplete Popover */}
+      {showSlashMenu && (
+        <div className="absolute bottom-[calc(100%-8px)] left-4 right-4 z-50 bg-popover border border-border rounded-lg shadow-lg p-1.5 max-h-48 overflow-y-auto flex flex-col gap-0.5 animate-in fade-in slide-in-from-bottom-2 duration-200">
+          <div className="text-[10px] text-muted-foreground px-2.5 py-1.5 uppercase tracking-wider font-semibold border-b border-border/40 mb-1">
+            Pintasan Perintah (Slash Commands)
+          </div>
+          {filteredCommands.map((cmd, idx) => (
+            <button
+              key={cmd.name}
+              type="button"
+              onClick={() => handleSelectCommand(cmd.name)}
+              className={`w-full flex items-center gap-2.5 px-3 py-2 text-left rounded-md transition-all text-xs cursor-pointer ${
+                idx === selectedIndex
+                  ? 'bg-accent text-accent-foreground font-medium'
+                  : 'hover:bg-muted text-foreground'
+              }`}
+            >
+              <span className="text-sm shrink-0">{cmd.icon}</span>
+              <div className="flex-1 min-w-0">
+                <div className="font-semibold font-mono">{cmd.name}</div>
+                <div
+                  className={`text-[10px] truncate ${
+                    idx === selectedIndex ? 'text-accent-foreground/80' : 'text-muted-foreground'
+                  }`}
+                >
+                  {cmd.description}
+                </div>
+              </div>
+            </button>
+          ))}
+        </div>
+      )}
+
       {/* Textarea */}
       <textarea
         value={input}
@@ -77,7 +179,7 @@ export default function ChatInputBar({
 
         {/* Send button */}
         <button
-          onClick={isLoading ? onCancel : onSend}
+          onClick={isLoading ? onCancel : () => onSend()}
           disabled={isLoading ? false : !input.trim()}
           className={`flex items-center justify-center w-7 h-7 rounded-md border border-border/50 shrink-0 transition-colors ${
             isLoading
