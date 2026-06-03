@@ -7,6 +7,8 @@ interface Props {
   onClearHistory: () => void
   showTerminal: boolean
   onToggleTerminal: () => void
+  isSidebarCollapsed: boolean
+  onExpandSidebar: () => void
 }
 
 export default function ChatTopBar({
@@ -15,7 +17,9 @@ export default function ChatTopBar({
   projectPath,
   onClearHistory,
   showTerminal,
-  onToggleTerminal
+  onToggleTerminal,
+  isSidebarCollapsed,
+  onExpandSidebar
 }: Props): React.JSX.Element {
   const [isShowPath, setIsShowPath] = useState<null | string>(null)
   const [showClearConfirm, setShowClearConfirm] = useState(false)
@@ -23,11 +27,37 @@ export default function ChatTopBar({
   return (
     <div className="flex items-center justify-between px-4 py-2 border-b border-border bg-panel/40 shrink-0">
       {/* Left: session name + subtitle */}
-      <div>
-        <p className="text-[13px] font-medium text-foreground leading-tight">{sessionName}</p>
-        <p className="text-[11px] text-muted-foreground leading-tight mt-0.5">
-          {modelName.split('/')[1] || modelName}
-        </p>
+      <div className="flex items-center gap-2">
+        {isSidebarCollapsed && (
+          <button
+            onClick={onExpandSidebar}
+            title="Tampilkan Sidebar"
+            className="flex items-center justify-center w-7 h-7 rounded-md border border-border/50 text-muted-foreground hover:text-foreground hover:bg-muted transition-colors cursor-pointer mr-1 animate-in fade-in duration-200"
+          >
+            <svg
+              width="14"
+              height="14"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth={2}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            >
+              <rect x="3" y="3" width="18" height="18" rx="2" />
+              <path d="M9 3v18" />
+              <path d="M14 9l3 3-3 3" />
+            </svg>
+          </button>
+        )}
+        <div>
+          <p className="text-[13px] font-medium text-foreground leading-tight truncate max-w-[200px] sm:max-w-[300px]">
+            {sessionName}
+          </p>
+          <p className="text-[11px] text-muted-foreground leading-tight mt-0.5">
+            {modelName.split('/')[1] || modelName}
+          </p>
+        </div>
       </div>
 
       {/* Right: Clear + Download + Maximize icon buttons */}

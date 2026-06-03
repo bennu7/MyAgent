@@ -439,7 +439,6 @@ import {
   DropdownMenuTrigger
 } from '@/components/ui/dropdown-menu'
 import { Button } from '@/components/ui/button'
-
 ;<DropdownMenu>
   <DropdownMenuTrigger asChild>
     <Button variant="outline" size="icon">
@@ -462,7 +461,6 @@ import {
   AccordionTrigger,
   AccordionContent
 } from '@/components/ui/accordion'
-
 ;<Accordion type="single" collapsible>
   <AccordionItem value="item-1">
     <AccordionTrigger>Is this collapsed by default?</AccordionTrigger>

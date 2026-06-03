@@ -14,16 +14,16 @@ Namun, **beberapa hutang arsitektur perlu ditangani sebelum scaling lebih jauh**
 
 ### Kartu Skor
 
-| Area | Skor | Catatan |
-|------|------|---------|
-| **Arsitektur & Desain** | ⭐⭐⭐⭐ | PRD luar biasa; pembagian modul memadai |
-| **Kualitas Kode** | ⭐⭐⭐ | Fungsional tapi `ipc.ts` adalah God Object |
-| **Keamanan Tipe** | ⭐⭐⭐ | Penggunaan TS cukup baik, tapi `any` masih banyak |
-| **Keamanan** | ⭐⭐ | Kritis: endpoint SQL debug mentah terekspos |
-| **Testing** | ⭐ | Nol file test di seluruh codebase |
-| **Performa** | ⭐⭐⭐ | Memadai untuk skala saat ini, perlu perbaikan untuk pertumbuhan |
-| **Developer Experience** | ⭐⭐⭐⭐ | AGENTS.md bagus, konvensi jelas |
-| **UI/UX** | ⭐⭐⭐⭐ | Semantic tokens, shadcn/ui, pola yang baik |
+| Area                     | Skor     | Catatan                                                         |
+| ------------------------ | -------- | --------------------------------------------------------------- |
+| **Arsitektur & Desain**  | ⭐⭐⭐⭐ | PRD luar biasa; pembagian modul memadai                         |
+| **Kualitas Kode**        | ⭐⭐⭐   | Fungsional tapi `ipc.ts` adalah God Object                      |
+| **Keamanan Tipe**        | ⭐⭐⭐   | Penggunaan TS cukup baik, tapi `any` masih banyak               |
+| **Keamanan**             | ⭐⭐     | Kritis: endpoint SQL debug mentah terekspos                     |
+| **Testing**              | ⭐       | Nol file test di seluruh codebase                               |
+| **Performa**             | ⭐⭐⭐   | Memadai untuk skala saat ini, perlu perbaikan untuk pertumbuhan |
+| **Developer Experience** | ⭐⭐⭐⭐ | AGENTS.md bagus, konvensi jelas                                 |
+| **UI/UX**                | ⭐⭐⭐⭐ | Semantic tokens, shadcn/ui, pola yang baik                      |
 
 ---
 
@@ -42,6 +42,7 @@ Namun, **beberapa hutang arsitektur perlu ditangani sebelum scaling lebih jauh**
 #### 🔴 KRITIS: `ipc.ts` adalah God Object 1.300 baris
 
 [ipc.ts](file:///Users/laluibnu/Ngoding/personal/MyAgent/src/main/ipc.ts) (46KB) berisi:
+
 - Registrasi route IPC
 - Loop eksekusi agent (~430 baris `agent:execute`)
 - Pembuatan system prompt
@@ -55,6 +56,7 @@ Namun, **beberapa hutang arsitektur perlu ditangani sebelum scaling lebih jauh**
 Ini melanggar Single Responsibility Principle secara masif. PRD sendiri merekomendasikan untuk mengekstrak ke service (Bagian 8.3) tapi ini belum dilakukan untuk code path yang paling kritikal.
 
 **Rekomendasi**: Ekstrak menjadi:
+
 ```
 src/main/
 ├── services/
@@ -67,6 +69,7 @@ src/main/
 #### 🟡 PERINGATAN: File tool registry duplikat
 
 Ada **dua** file terkait tool:
+
 - [tools.ts](file:///Users/laluibnu/Ngoding/personal/MyAgent/src/main/tools.ts) (301 baris) — tampaknya file tool monolitik lama
 - [tools/tool-registry.ts](file:///Users/laluibnu/Ngoding/personal/MyAgent/src/main/tools/tool-registry.ts) + file tool individual
 
@@ -88,12 +91,13 @@ ipcMain.handle('db:query', async (_, { sql, params }) => {
   if (sql.trim().toUpperCase().startsWith('SELECT')) {
     return db.prepare(sql).all(params || [])
   } else {
-    return db.prepare(sql).run(params || [])  // ⚠️ MEMUNGKINKAN INSERT/UPDATE/DELETE/DROP
+    return db.prepare(sql).run(params || []) // ⚠️ MEMUNGKINKAN INSERT/UPDATE/DELETE/DROP
   }
 })
 ```
 
 Endpoint ini:
+
 - Memungkinkan **eksekusi SQL sembarang** termasuk `DROP TABLE`, `DELETE FROM`, `UPDATE`
 - Hanya memiliki pengecekan SELECT yang sederhana dan bisa dibypass dengan whitespace atau injeksi UNION
 - Terekspos melalui preload bridge ke proses renderer
@@ -153,6 +157,7 @@ Menggunakan `safeStorage` Electron untuk enkripsi API key adalah pendekatan yang
 > **Nol file test ditemukan di seluruh codebase.**
 
 Ini adalah risiko terbesar untuk project ini. Dengan 12.450 baris TypeScript di seluruh codebase, tidak ada:
+
 - Unit test untuk service, provider, atau tool
 - Integration test untuk IPC handler
 - Component test untuk komponen React
@@ -162,15 +167,15 @@ Satu-satunya "test" adalah `scratch/test-agentrouter-sanitize.ts` — script reg
 
 ### Strategi Testing yang Direkomendasikan
 
-| Prioritas | Apa yang Ditest | Framework | Mengapa |
-|-----------|----------------|-----------|---------|
-| P0 | Provider gateway + generate | Vitest | Logika bisnis inti; regresi provider akan merusak segalanya |
-| P0 | Tool registry + eksekusi | Vitest | Tool sensitif terhadap keamanan |
-| P0 | Conversation service | Vitest | Integritas data |
-| P1 | Loop eksekusi agent | Vitest + mock | State machine kompleks dengan banyak edge case |
-| P1 | Token manager | Vitest | Salah hitung budget = error API atau context terpotong |
-| P2 | Komponen React | Vitest + @testing-library/react | Mencegah regresi UI |
-| P3 | Alur E2E | Playwright | Verifikasi perjalanan user lengkap |
+| Prioritas | Apa yang Ditest             | Framework                       | Mengapa                                                     |
+| --------- | --------------------------- | ------------------------------- | ----------------------------------------------------------- |
+| P0        | Provider gateway + generate | Vitest                          | Logika bisnis inti; regresi provider akan merusak segalanya |
+| P0        | Tool registry + eksekusi    | Vitest                          | Tool sensitif terhadap keamanan                             |
+| P0        | Conversation service        | Vitest                          | Integritas data                                             |
+| P1        | Loop eksekusi agent         | Vitest + mock                   | State machine kompleks dengan banyak edge case              |
+| P1        | Token manager               | Vitest                          | Salah hitung budget = error API atau context terpotong      |
+| P2        | Komponen React              | Vitest + @testing-library/react | Mencegah regresi UI                                         |
+| P3        | Alur E2E                    | Playwright                      | Verifikasi perjalanan user lengkap                          |
 
 **Quick win**: Tambahkan konfigurasi Vitest dan tulis test untuk `token-manager.ts` dan `conversation-service.ts` terlebih dahulu — ini adalah fungsi murni dengan input/output yang jelas.
 
@@ -205,7 +210,7 @@ ipcMain.handle('models:list', async () => {
   // ... throw error
 })
 
-// Pola 2: return { success, error } 
+// Pola 2: return { success, error }
 ipcMain.handle('conversation:edit-and-truncate', async (...) => {
   return { success: false, error: message }
 })
@@ -218,6 +223,7 @@ ipcMain.handle('conversation:compact', async (...) => {
 ```
 
 **Rekomendasi**: Standarisasi pada satu pola. Saya merekomendasikan pola `Result<T>`:
+
 ```typescript
 type Result<T> = { success: true; data: T } | { success: false; error: string }
 ```
@@ -237,6 +243,7 @@ Sementara AGENTS.md mewajibkan commit message dalam Bahasa Inggris, codebase sen
 ### 4.4 Kompleksitas Loop Eksekusi Agent
 
 Handler `agent:execute` (baris 538-970) memiliki kompleksitas siklomatik yang sangat tinggi:
+
 - Loop bersarang (tool call di dalam loop agentic)
 - Banyak cabang kondisional (pengecekan izin, mode keamanan, alur approval)
 - Approval berbasis Promise dengan polling interval
@@ -272,8 +279,8 @@ Chunk streaming tiba
 
 ```typescript
 // ipc.ts baris 146-155
-const memory = readFileSync(memoryPath, 'utf-8')  // ⚠️ Memblokir
-const arch = readFileSync(archPath, 'utf-8')       // ⚠️ Memblokir
+const memory = readFileSync(memoryPath, 'utf-8') // ⚠️ Memblokir
+const arch = readFileSync(archPath, 'utf-8') // ⚠️ Memblokir
 ```
 
 Menggunakan `readFileSync` di handler IPC async memblokir main process. Ganti ke `readFile` dari `fs/promises`.
@@ -281,6 +288,7 @@ Menggunakan `readFileSync` di handler IPC async memblokir main process. Ganti ke
 ### 5.3 Tidak Ada Virtualisasi Pesan di Chat
 
 [ChatMessageList.tsx](file:///Users/laluibnu/Ngoding/personal/MyAgent/src/renderer/src/components/chat/ChatMessageList.tsx) me-render semua pesan di DOM. Untuk percakapan panjang (100+ pesan dengan accordion tool call), ini akan menyebabkan:
+
 - Scroll lambat
 - Penggunaan memori tinggi
 - Jank saat streaming
@@ -303,7 +311,7 @@ const agentRow = db.prepare('SELECT safety_mode, permissions FROM agents WHERE i
 ### 5.6 Streaming Palsu
 
 ```typescript
-// ipc.ts baris 896-902  
+// ipc.ts baris 896-902
 const parts = fullResponse.split(/regex/)
 for (const part of parts) {
   event.sender.send('agent:stream', { chunk: part, messageId })
@@ -318,7 +326,7 @@ Response sudah sepenuhnya dihasilkan terlebih dahulu, kemudian **sengaja ditunda
 ```typescript
 // agentrouter-sanitize.ts
 while (JSON.stringify(capped).length > MAX) {
-  const before = JSON.stringify(capped).length  // 3x stringify per iterasi!
+  const before = JSON.stringify(capped).length // 3x stringify per iterasi!
   shrink()
   if (JSON.stringify(capped).length >= before) break
 }
@@ -342,6 +350,7 @@ Untuk payload besar, ini sangat boros. Cache panjang hasil serialisasi.
 #### SettingsModal.tsx — Monolit 556 baris
 
 [SettingsModal.tsx](file:///Users/laluibnu/Ngoding/personal/MyAgent/src/renderer/src/components/SettingsModal.tsx) sebesar 29KB terlalu besar. Menangani:
+
 - Manajemen API key untuk semua provider
 - Pengaturan model
 - Konfigurasi agent
@@ -389,21 +398,21 @@ State `messages` ada secara lokal di `ChatPanel.tsx` melalui `useState<Message[]
 
 ## 7. 📋 Analisis Gap PRD vs. Implementasi
 
-| Fitur PRD | Status | Celah |
-|-----------|--------|-------|
-| Deteksi/ekstraksi artifact | ❌ Belum dimulai | Fitur inti untuk visi "artifact-first" |
-| Rendering Mermaid | ❌ Belum dimulai | Diperlukan untuk diagram arsitektur |
-| Write tools (writeFile, editFile) | ❌ Belum dimulai | Agent hanya bisa membaca, belum bisa memodifikasi kode |
-| Memory tools | ❌ Belum dimulai | Tidak bisa menyimpan pembelajaran workspace |
-| MCP plugin bridge | ❌ Belum dimulai | Arsitektur plugin belum diimplementasi |
-| Event bus | ❌ Belum dimulai | Diperlukan untuk multi-agent |
-| RLM engine | ❌ Belum dimulai | Loop penyempurnaan |
-| Cost tracking | ❌ Belum dimulai | Data penggunaan token dikumpulkan tapi tidak ditampilkan |
-| Anthropic provider | ❌ Belum dimulai | Direncanakan di PRD |
-| Ollama/local provider | ❌ Belum dimulai | Direncanakan di PRD |
-| Agent Registry CRUD | ❌ Belum dimulai | Agent masih hardcoded |
-| Persistensi sesi terminal | ⚠️ Parsial | Sesi dilacak tapi tidak bisa direstore |
-| UI pengaturan provider | ⚠️ Parsial | Input key dasar sudah ada |
+| Fitur PRD                         | Status           | Celah                                                    |
+| --------------------------------- | ---------------- | -------------------------------------------------------- |
+| Deteksi/ekstraksi artifact        | ❌ Belum dimulai | Fitur inti untuk visi "artifact-first"                   |
+| Rendering Mermaid                 | ❌ Belum dimulai | Diperlukan untuk diagram arsitektur                      |
+| Write tools (writeFile, editFile) | ❌ Belum dimulai | Agent hanya bisa membaca, belum bisa memodifikasi kode   |
+| Memory tools                      | ❌ Belum dimulai | Tidak bisa menyimpan pembelajaran workspace              |
+| MCP plugin bridge                 | ❌ Belum dimulai | Arsitektur plugin belum diimplementasi                   |
+| Event bus                         | ❌ Belum dimulai | Diperlukan untuk multi-agent                             |
+| RLM engine                        | ❌ Belum dimulai | Loop penyempurnaan                                       |
+| Cost tracking                     | ❌ Belum dimulai | Data penggunaan token dikumpulkan tapi tidak ditampilkan |
+| Anthropic provider                | ❌ Belum dimulai | Direncanakan di PRD                                      |
+| Ollama/local provider             | ❌ Belum dimulai | Direncanakan di PRD                                      |
+| Agent Registry CRUD               | ❌ Belum dimulai | Agent masih hardcoded                                    |
+| Persistensi sesi terminal         | ⚠️ Parsial       | Sesi dilacak tapi tidak bisa direstore                   |
+| UI pengaturan provider            | ⚠️ Parsial       | Input key dasar sudah ada                                |
 
 > [!IMPORTANT]
 > PRD sangat ambisius (55KB, 1.948 baris). Pertimbangkan untuk memangkas scope ke yang bisa dicapai dan merilis v1.0 yang dipoles daripada mengejar semua phase secara bersamaan.
@@ -463,6 +472,7 @@ State `messages` ada secara lokal di `ChatPanel.tsx` melalui `useState<Message[]
 PRD mencakup 5+ phase dengan fitur yang bisa memakan waktu bertahun-tahun. Definisikan seperti apa "v1.0":
 
 **Scope v1.0 yang disarankan:**
+
 - ✅ Chat dengan AI multi-provider (selesai)
 - ✅ Filesystem + Git tools (selesai)
 - ✅ Terminal dengan safety gate (selesai)

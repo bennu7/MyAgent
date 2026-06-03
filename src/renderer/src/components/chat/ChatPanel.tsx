@@ -12,11 +12,19 @@ import { useChatSessionStore } from '../../stores/chat-session-store'
 import TerminalPane from '../terminal/TerminalPane'
 import SelectTerminalModal from './SelectTerminalModal'
 
+import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from '../ui/resizable'
+
 interface Props {
   onOpenSettings: () => void
+  isSidebarCollapsed: boolean
+  onExpandSidebar: () => void
 }
 
-export default function ChatPanel({ onOpenSettings }: Props): React.JSX.Element {
+export default function ChatPanel({
+  onOpenSettings,
+  isSidebarCollapsed,
+  onExpandSidebar
+}: Props): React.JSX.Element {
   const { activeAgent } = useAgents()
   const { selectedModel, providers, markModelAsCongested, clearModelCongestion, availableModels } =
     useSettings()
@@ -374,70 +382,86 @@ export default function ChatPanel({ onOpenSettings }: Props): React.JSX.Element 
         onClearHistory={handleClearHistory}
         showTerminal={showRightTerminal}
         onToggleTerminal={handleToggleTerminal}
+        isSidebarCollapsed={isSidebarCollapsed}
+        onExpandSidebar={onExpandSidebar}
       />
 
       <div className="flex-1 flex min-h-0 w-full overflow-hidden">
-        {/* Center: Chat Messages & Input */}
-        <div className="flex-1 flex flex-col h-full min-w-0">
-          <ChatMessageList
-            messages={messages}
-            toolCallsMap={toolCallsMap}
-            isLoading={isLoading || isManualCompacting}
-            isCompressingContext={isCompressingContext || isManualCompacting}
-            hasApiKey={hasApiKey}
-            messagesEndRef={messagesEndRef}
-            onOpenSettings={onOpenSettings}
-            onEditMessage={handleEditMessage}
-          />
+        <ResizablePanelGroup orientation="horizontal">
+          {/* Chat Messages & Input Panel */}
+          <ResizablePanel id="chat-area-panel" defaultSize="75%" minSize="40%">
+            <div className="flex-grow flex flex-col h-full min-w-0">
+              <ChatMessageList
+                messages={messages}
+                toolCallsMap={toolCallsMap}
+                isLoading={isLoading || isManualCompacting}
+                isCompressingContext={isCompressingContext || isManualCompacting}
+                hasApiKey={hasApiKey}
+                messagesEndRef={messagesEndRef}
+                onOpenSettings={onOpenSettings}
+                onEditMessage={handleEditMessage}
+              />
 
-          <ChatInputBar
-            input={input}
-            isLoading={isLoading || isManualCompacting}
-            inputTokenEstimate={inputTokenEstimate}
-            sessionTokenBase={sessionTokenBase}
-            lastTokenUsage={lastTokenUsage}
-            selectedModel={selectedModel}
-            availableModels={availableModels}
-            onInputChange={setInput}
-            onSend={handleSendMessage}
-            onCancel={handleCancel}
-            setOpenDropdown={setOpenDropdown}
-          />
-        </div>
-
-        {/* Right Side: Embedded Terminal Sidebar */}
-        {showRightTerminal && embeddedSessionId && (
-          <div className="w-[420px] lg:w-[480px] border-l border-border flex flex-col h-full bg-background overflow-hidden shrink-0">
-            {/* Sidebar Terminal Header */}
-            <div className="flex items-center justify-between px-3 py-2 border-b border-border bg-panel shrink-0">
-              <div className="flex items-center gap-1.5 min-w-0">
-                <span className="w-1.5 h-1.5 rounded-full bg-accent animate-pulse" />
-                <span className="text-xs font-semibold font-mono truncate text-foreground">
-                  {activeSessionsForSelect.find((s) => s.id === embeddedSessionId)?.title ||
-                    'Terminal'}
-                </span>
-              </div>
-              <div className="flex items-center gap-1.5">
-                <button
-                  onClick={openSelectionFromSidebar}
-                  className="px-2 py-1 text-[10px] border border-border rounded hover:bg-muted text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
-                >
-                  Switch Session
-                </button>
-                <button
-                  onClick={handleCloseSidebar}
-                  className="p-1 rounded text-muted-foreground hover:text-foreground hover:bg-muted transition-colors cursor-pointer text-xs"
-                  title="Close Panel"
-                >
-                  ✕
-                </button>
-              </div>
+              <ChatInputBar
+                input={input}
+                isLoading={isLoading || isManualCompacting}
+                inputTokenEstimate={inputTokenEstimate}
+                sessionTokenBase={sessionTokenBase}
+                lastTokenUsage={lastTokenUsage}
+                selectedModel={selectedModel}
+                availableModels={availableModels}
+                onInputChange={setInput}
+                onSend={handleSendMessage}
+                onCancel={handleCancel}
+                setOpenDropdown={setOpenDropdown}
+              />
             </div>
+          </ResizablePanel>
 
-            {/* Terminal Pane */}
-            <TerminalPane sessionId={embeddedSessionId} />
-          </div>
-        )}
+          {/* Right Side: Embedded Terminal Sidebar Panel */}
+          {showRightTerminal && embeddedSessionId && (
+            <>
+              <ResizableHandle />
+              <ResizablePanel
+                id="terminal-area-panel"
+                defaultSize={300}
+                minSize={140}
+                maxSize={640}
+              >
+                <div className="w-full h-full border-l border-border flex flex-col bg-background overflow-hidden">
+                  {/* Sidebar Terminal Header */}
+                  <div className="flex items-center justify-between px-3 py-2 border-b border-border bg-panel shrink-0">
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <span className="w-1.5 h-1.5 rounded-full bg-accent animate-pulse" />
+                      <span className="text-xs font-semibold font-mono truncate text-foreground">
+                        {activeSessionsForSelect.find((s) => s.id === embeddedSessionId)?.title ||
+                          'Terminal'}
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        onClick={openSelectionFromSidebar}
+                        className="px-2 py-1 text-[10px] border border-border rounded hover:bg-muted text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
+                      >
+                        Switch Session
+                      </button>
+                      <button
+                        onClick={handleCloseSidebar}
+                        className="p-1 rounded text-muted-foreground hover:text-foreground hover:bg-muted transition-colors cursor-pointer text-xs"
+                        title="Close Panel"
+                      >
+                        ✕
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Terminal Pane */}
+                  <TerminalPane sessionId={embeddedSessionId} />
+                </div>
+              </ResizablePanel>
+            </>
+          )}
+        </ResizablePanelGroup>
       </div>
 
       {showSelectModal && (

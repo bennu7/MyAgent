@@ -6,6 +6,8 @@ interface Props {
   onNewSession: () => void
   onKillSession: () => void
   onRefresh: () => void
+  isSidebarCollapsed: boolean
+  onExpandSidebar: () => void
 }
 
 export default function TerminalToolbar({
@@ -13,11 +15,36 @@ export default function TerminalToolbar({
   activeSession,
   onNewSession,
   onKillSession,
-  onRefresh
+  onRefresh,
+  isSidebarCollapsed,
+  onExpandSidebar
 }: Props): React.JSX.Element {
   return (
     <div className="flex items-center justify-between px-4 py-2 border-b border-border bg-panel shrink-0">
       <div className="flex items-center gap-2">
+        {isSidebarCollapsed && (
+          <button
+            onClick={onExpandSidebar}
+            title="Tampilkan Sidebar"
+            className="flex items-center justify-center w-7 h-7 rounded-md border border-border/50 text-muted-foreground hover:text-foreground hover:bg-muted/40 transition-colors cursor-pointer mr-1 animate-in fade-in duration-200"
+          >
+            <svg
+              width="14"
+              height="14"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth={2}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            >
+              <rect x="3" y="3" width="18" height="18" rx="2" />
+              <path d="M9 3v18" />
+              <path d="M14 9l3 3-3 3" />
+            </svg>
+          </button>
+        )}
+
         <button
           onClick={onNewSession}
           disabled={!projectId}

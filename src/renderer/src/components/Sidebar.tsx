@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react'
-import { useProjects, useAgents } from '../hooks/useStores'
+import { useProjects } from '../hooks/useStores'
 import ProjectCreateModal from './ProjectCreateModal'
 import DeleteProjectModal from './DeleteProjectModal'
 import { useChatSessionStore } from '../stores/chat-session-store'
@@ -15,17 +15,19 @@ interface Props {
   onTabChange: (tab: string) => void
   onOpenSettings: () => void
   hasApiKey: boolean
+  isCollapsed: boolean
+  onCollapse: () => void
 }
 
 export default function Sidebar({
   activeTab,
   onTabChange,
   onOpenSettings,
-  hasApiKey
+  hasApiKey,
+  isCollapsed,
+  onCollapse
 }: Props): React.JSX.Element {
   const { projects, activeProject, setActiveProject, deleteProject } = useProjects()
-  const { agents } = useAgents()
-  console.log('agents ==>> ', agents)
 
   const {
     sessions,
@@ -50,15 +52,44 @@ export default function Sidebar({
   }, [activeProject?.id, loadSessions])
 
   return (
-    <aside className="w-60 h-full bg-panel/60 border-r border-border flex flex-col">
+    <aside className="w-full h-full bg-panel/60 border-r border-border flex flex-col overflow-hidden">
       {/* Logo */}
-      <div className="p-4 border-b border-border">
-        <div className="flex items-center gap-2">
-          <div className="w-7 h-7 rounded-lg bg-gradient-to-br from-accent to-accent/70 flex items-center justify-center text-white font-bold text-xs shadow-md shadow-accent/20">
+      <div className="p-4 border-b border-border flex items-center justify-between">
+        <div className="flex items-center gap-2 overflow-hidden">
+          <div className="w-7 h-7 rounded-lg bg-gradient-to-br from-accent to-accent/70 flex items-center justify-center text-white font-bold text-xs shadow-md shadow-accent/20 shrink-0">
             M
           </div>
-          <span className="font-semibold text-foreground text-sm">MyAgent</span>
+          {!isCollapsed && (
+            <span className="font-semibold text-foreground text-sm truncate animate-in fade-in duration-300">
+              MyAgent
+            </span>
+          )}
         </div>
+
+        {!isCollapsed && (
+          <Button
+            variant="ghost"
+            size="icon-xs"
+            onClick={onCollapse}
+            title="Sembunyikan Sidebar"
+            className="text-muted-foreground hover:text-foreground shrink-0 cursor-pointer"
+          >
+            <svg
+              width="14"
+              height="14"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth={2}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            >
+              <rect x="3" y="3" width="18" height="18" rx="2" />
+              <path d="M9 3v18" />
+              <path d="M16 15l-3-3 3-3" />
+            </svg>
+          </Button>
+        )}
       </div>
 
       {/* API Key warning */}

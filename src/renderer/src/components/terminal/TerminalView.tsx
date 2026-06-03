@@ -4,7 +4,15 @@ import TerminalToolbar from './TerminalToolbar'
 import TerminalTabs from './TerminalTabs'
 import TerminalPane from './TerminalPane'
 
-export default function TerminalView(): React.JSX.Element {
+interface Props {
+  isSidebarCollapsed: boolean
+  onExpandSidebar: () => void
+}
+
+export default function TerminalView({
+  isSidebarCollapsed,
+  onExpandSidebar
+}: Props): React.JSX.Element {
   const { activeProject } = useProjects()
   const {
     sessions,
@@ -27,6 +35,8 @@ export default function TerminalView(): React.JSX.Element {
         onNewSession={() => spawnSession(activeProject?.path)}
         onKillSession={() => activeSessionId && killSession(activeSessionId)}
         onRefresh={refreshSessions}
+        isSidebarCollapsed={isSidebarCollapsed}
+        onExpandSidebar={onExpandSidebar}
       />
 
       {/* Tabs */}
