@@ -17,10 +17,17 @@ export class ProjectService {
   }
 
   delete(id: string): void {
-    db.prepare('DELETE FROM tool_calls WHERE project_id = ?').run(id)
-    db.prepare('DELETE FROM conversations WHERE project_id = ?').run(id)
-    db.prepare('DELETE FROM artifacts WHERE project_id = ?').run(id)
-    db.prepare('DELETE FROM projects WHERE id = ?').run(id)
+    const deleteProject = db.transaction((projectId: string) => {
+      db.prepare('DELETE FROM terminal_commands WHERE project_id = ?').run(projectId)
+      db.prepare('DELETE FROM tool_calls WHERE project_id = ?').run(projectId)
+      db.prepare('DELETE FROM conversations WHERE project_id = ?').run(projectId)
+      db.prepare('DELETE FROM chat_sessions WHERE project_id = ?').run(projectId)
+      db.prepare('DELETE FROM terminal_sessions WHERE project_id = ?').run(projectId)
+      db.prepare('DELETE FROM workspace_memory WHERE project_id = ?').run(projectId)
+      db.prepare('DELETE FROM artifacts WHERE project_id = ?').run(projectId)
+      db.prepare('DELETE FROM projects WHERE id = ?').run(projectId)
+    })
+    deleteProject(id)
   }
 
   private initWorkspaceFolder(projectPath: string, projectName: string): void {

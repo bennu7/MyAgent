@@ -1170,6 +1170,13 @@ export function registerIpcHandlers(): void {
   )
 
   ipcMain.handle('project:delete', async (_, id) => {
+    for (const session of terminalManager.list(id)) {
+      try {
+        terminalManager.kill(session.id)
+      } catch (err) {
+        console.error(`Failed to end terminal session ${session.id} before project delete:`, err)
+      }
+    }
     projectService.delete(id)
     return { success: true }
   })

@@ -14,7 +14,14 @@ import { useChatSessionStore } from '../../stores/chat-session-store'
 import TerminalPane from '../terminal/TerminalPane'
 import SelectTerminalModal from './SelectTerminalModal'
 
+import { PanelImperativeHandle } from 'react-resizable-panels'
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from '../ui/resizable'
+import {
+  clampPanelWidth,
+  TERMINAL_DEFAULT_PX,
+  TERMINAL_MAX_PX,
+  TERMINAL_MIN_PX
+} from '../../lib/panel-layout-defaults'
 
 interface Props {
   onOpenSettings: () => void
@@ -54,32 +61,66 @@ export default function ChatPanel({
   const [embeddedSessionId, setEmbeddedSessionId] = useState<string | null>(null)
   const [showSelectModal, setShowSelectModal] = useState(false)
   const [activeSessionsForSelect, setActiveSessionsForSelect] = useState<any[]>([])
+  const terminalPanelRef = useRef<PanelImperativeHandle>(null)
+  const lastTerminalWidthRef = useRef(TERMINAL_DEFAULT_PX)
+
+  const getTerminalOpenWidthPx = useCallback(() => {
+    const width =
+      lastTerminalWidthRef.current >= TERMINAL_MIN_PX
+        ? lastTerminalWidthRef.current
+        : TERMINAL_DEFAULT_PX
+    return clampPanelWidth(width, TERMINAL_MIN_PX, TERMINAL_MAX_PX)
+  }, [])
+
+  const closeTerminalPanel = useCallback(() => {
+    const panel = terminalPanelRef.current
+    if (panel) {
+      const width = panel.getSize().inPixels
+      if (width >= TERMINAL_MIN_PX) {
+        lastTerminalWidthRef.current = width
+      }
+      if (!panel.isCollapsed()) {
+        panel.collapse()
+      }
+    }
+    setShowRightTerminal(false)
+    setEmbeddedSessionId(null)
+  }, [])
+
+  const openTerminalPanel = useCallback(() => {
+    const panel = terminalPanelRef.current
+    if (!panel) return
+
+    panel.expand()
+    const target = getTerminalOpenWidthPx()
+    if (Math.abs(panel.getSize().inPixels - target) >= 1) {
+      panel.resize(target)
+    }
+  }, [getTerminalOpenWidthPx])
 
   // Close sidebar terminal when project changes to avoid invalid project context
   useEffect(() => {
+    terminalPanelRef.current?.collapse()
     setShowRightTerminal(false)
     setEmbeddedSessionId(null)
+    lastTerminalWidthRef.current = TERMINAL_DEFAULT_PX
   }, [activeProject?.id])
 
-  // Listen for Ctrl + ` keyboard shortcut to toggle terminal sidebar
-  useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.ctrlKey && e.key === '`') {
-        e.preventDefault()
-        handleToggleTerminal()
-      }
+  useLayoutEffect(() => {
+    if (showRightTerminal && embeddedSessionId) {
+      void openTerminalPanel()
     }
+  }, [showRightTerminal, embeddedSessionId, openTerminalPanel])
 
-    window.addEventListener('keydown', handleKeyDown)
-    return () => {
-      window.removeEventListener('keydown', handleKeyDown)
+  useLayoutEffect(() => {
+    if (!showRightTerminal) {
+      terminalPanelRef.current?.collapse()
     }
-  }, [showRightTerminal, activeProject?.id, activeSessionsForSelect])
+  }, [])
 
-  const handleToggleTerminal = async () => {
+  const handleToggleTerminal = useCallback(async () => {
     if (showRightTerminal) {
-      setShowRightTerminal(false)
-      setEmbeddedSessionId(null)
+      closeTerminalPanel()
       return
     }
 
@@ -112,7 +153,22 @@ export default function ChatPanel({
     } catch (err) {
       console.error('Failed to toggle terminal sidebar:', err)
     }
-  }
+  }, [showRightTerminal, activeProject?.id, activeProject?.path, closeTerminalPanel])
+
+  // Listen for Ctrl + ` keyboard shortcut to toggle terminal sidebar
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.ctrlKey && e.key === '`') {
+        e.preventDefault()
+        handleToggleTerminal()
+      }
+    }
+
+    window.addEventListener('keydown', handleKeyDown)
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown)
+    }
+  }, [handleToggleTerminal])
 
   const openSelectionFromSidebar = async () => {
     if (!activeProject?.id) return
@@ -150,8 +206,7 @@ export default function ChatPanel({
   }
 
   const handleCloseSidebar = () => {
-    setShowRightTerminal(false)
-    setEmbeddedSessionId(null)
+    closeTerminalPanel()
   }
 
   // Load chat history when activeSessionId changes
@@ -478,7 +533,7 @@ export default function ChatPanel({
       <div className="flex-1 flex min-h-0 w-full overflow-hidden">
         <ResizablePanelGroup orientation="horizontal">
           {/* Chat Messages & Input Panel */}
-          <ResizablePanel id="chat-area-panel" defaultSize="75%" minSize="40%">
+          <ResizablePanel id="chat-area-panel" animated defaultSize="75%" minSize="40%">
             <div className="grow flex flex-col h-full min-w-0">
               <div className="relative flex flex-1 flex-col min-h-0">
                 <ChatMessageList
@@ -513,49 +568,54 @@ export default function ChatPanel({
             </div>
           </ResizablePanel>
 
-          {/* Right Side: Embedded Terminal Sidebar Panel */}
-          {showRightTerminal && embeddedSessionId && (
-            <>
-              <ResizableHandle />
-              <ResizablePanel
-                id="terminal-area-panel"
-                defaultSize={300}
-                minSize={140}
-                maxSize={640}
-              >
-                <div className="w-full h-full border-l border-border flex flex-col bg-background overflow-hidden">
-                  {/* Sidebar Terminal Header */}
-                  <div className="flex items-center justify-between px-3 py-2 border-b border-border bg-panel shrink-0">
-                    <div className="flex items-center gap-1.5 min-w-0">
-                      <span className="w-1.5 h-1.5 rounded-full bg-accent animate-pulse" />
-                      <span className="text-xs font-semibold font-mono truncate text-foreground">
-                        {activeSessionsForSelect.find((s) => s.id === embeddedSessionId)?.title ||
-                          'Terminal'}
-                      </span>
-                    </div>
-                    <div className="flex items-center gap-1.5">
-                      <button
-                        onClick={openSelectionFromSidebar}
-                        className="px-2 py-1 text-[10px] border border-border rounded hover:bg-muted text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
-                      >
-                        Switch Session
-                      </button>
-                      <button
-                        onClick={handleCloseSidebar}
-                        className="p-1 rounded text-muted-foreground hover:text-foreground hover:bg-muted transition-colors cursor-pointer text-xs"
-                        title="Close Panel"
-                      >
-                        ✕
-                      </button>
-                    </div>
-                  </div>
+          <ResizableHandle disabled={!showRightTerminal} />
 
-                  {/* Terminal Pane */}
-                  <TerminalPane sessionId={embeddedSessionId} />
+          <ResizablePanel
+            id="terminal-area-panel"
+            ref={terminalPanelRef}
+            animated
+            collapsible
+            collapsedSize={0}
+            defaultSize={TERMINAL_DEFAULT_PX}
+            minSize={TERMINAL_MIN_PX}
+            maxSize={TERMINAL_MAX_PX}
+            onResize={(size) => {
+              if (size.inPixels > 0 && !terminalPanelRef.current?.isCollapsed()) {
+                lastTerminalWidthRef.current = size.inPixels
+              }
+            }}
+          >
+            {showRightTerminal && embeddedSessionId && (
+              <div className="w-full h-full border-l border-border flex flex-col bg-background overflow-hidden">
+                <div className="flex items-center justify-between px-3 py-2 border-b border-border bg-panel shrink-0">
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <span className="w-1.5 h-1.5 rounded-full bg-accent animate-pulse" />
+                    <span className="text-xs font-semibold font-mono truncate text-foreground">
+                      {activeSessionsForSelect.find((s) => s.id === embeddedSessionId)?.title ||
+                        'Terminal'}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      onClick={openSelectionFromSidebar}
+                      className="px-2 py-1 text-[10px] border border-border rounded hover:bg-muted text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
+                    >
+                      Switch Session
+                    </button>
+                    <button
+                      onClick={handleCloseSidebar}
+                      className="p-1 rounded text-muted-foreground hover:text-foreground hover:bg-muted transition-colors cursor-pointer text-xs"
+                      title="Close Panel"
+                    >
+                      ✕
+                    </button>
+                  </div>
                 </div>
-              </ResizablePanel>
-            </>
-          )}
+
+                <TerminalPane sessionId={embeddedSessionId} />
+              </div>
+            )}
+          </ResizablePanel>
         </ResizablePanelGroup>
       </div>
 

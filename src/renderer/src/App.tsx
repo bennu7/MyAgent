@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from 'react'
+import { useState, useEffect, useRef, useCallback } from 'react'
 import { useSettings } from './hooks/useStores'
 import Sidebar from './components/Sidebar'
 import ChatPanel from './components/chat/ChatPanel'
@@ -8,13 +8,54 @@ import ApprovalSheet from './components/ApprovalSheet'
 import { TooltipProvider } from './components/ui/tooltip'
 import { PanelImperativeHandle } from 'react-resizable-panels'
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from './components/ui/resizable'
+import {
+  clampPanelWidth,
+  SIDEBAR_DEFAULT_PX,
+  SIDEBAR_MAX_PX,
+  SIDEBAR_MIN_PX
+} from './lib/panel-layout-defaults'
 
 function App(): React.JSX.Element {
   const { providers } = useSettings()
   const [activeTab, setActiveTab] = useState('chat')
   const [showSettings, setShowSettings] = useState(false)
   const sidebarRef = useRef<PanelImperativeHandle>(null)
+  const lastSidebarWidthRef = useRef(SIDEBAR_DEFAULT_PX)
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false)
+
+  const getSidebarOpenWidthPx = useCallback(() => {
+    const width =
+      lastSidebarWidthRef.current >= SIDEBAR_MIN_PX
+        ? lastSidebarWidthRef.current
+        : SIDEBAR_DEFAULT_PX
+    return clampPanelWidth(width, SIDEBAR_MIN_PX, SIDEBAR_MAX_PX)
+  }, [])
+
+  const toggleSidebar = useCallback(() => {
+    const panel = sidebarRef.current
+    if (!panel) return
+
+    // Prefer React state from onResize; panel.isCollapsed() can desync when nested
+    // panels (e.g. chat terminal) change the outer group layout.
+    const shouldExpand = isSidebarCollapsed || panel.isCollapsed()
+
+    if (shouldExpand) {
+      panel.expand()
+      const target = getSidebarOpenWidthPx()
+      if (Math.abs(panel.getSize().inPixels - target) >= 1) {
+        panel.resize(target)
+      }
+      setIsSidebarCollapsed(false)
+      return
+    }
+
+    const width = panel.getSize().inPixels
+    if (width >= SIDEBAR_MIN_PX) {
+      lastSidebarWidthRef.current = width
+    }
+    panel.collapse()
+    setIsSidebarCollapsed(true)
+  }, [getSidebarOpenWidthPx, isSidebarCollapsed])
   const [activeApproval, setActiveApproval] = useState<{
     id: string
     agentId: string
@@ -31,13 +72,7 @@ function App(): React.JSX.Element {
       }
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'b') {
         e.preventDefault()
-        if (sidebarRef.current) {
-          if (sidebarRef.current.isCollapsed()) {
-            sidebarRef.current.expand()
-          } else {
-            sidebarRef.current.collapse()
-          }
-        }
+        void toggleSidebar()
       }
     }
     window.addEventListener('keydown', handleKeyDown)
@@ -56,7 +91,7 @@ function App(): React.JSX.Element {
       unsubRequest()
       unsubEnd()
     }
-  }, [])
+  }, [toggleSidebar])
 
   const handleResolveApproval = async (approved: boolean, alwaysAllow?: boolean) => {
     if (activeApproval) {
@@ -84,13 +119,18 @@ function App(): React.JSX.Element {
       <div className="h-screen bg-background text-foreground overflow-hidden">
         <ResizablePanelGroup orientation="horizontal">
           <ResizablePanel
+            id="app-sidebar"
             ref={sidebarRef}
-            defaultSize={160}
-            minSize={160}
-            maxSize={280}
+            animated
+            defaultSize={SIDEBAR_DEFAULT_PX}
+            minSize={SIDEBAR_MIN_PX}
+            maxSize={SIDEBAR_MAX_PX}
             collapsible={true}
             collapsedSize={0}
             onResize={(size) => {
+              if (size.inPixels > 0 && !sidebarRef.current?.isCollapsed()) {
+                lastSidebarWidthRef.current = size.inPixels
+              }
               if (size.asPercentage === 0) {
                 setIsSidebarCollapsed(true)
               } else {
@@ -104,13 +144,13 @@ function App(): React.JSX.Element {
               onOpenSettings={() => setShowSettings(true)}
               hasApiKey={hasApiKey}
               isCollapsed={isSidebarCollapsed}
-              onCollapse={() => sidebarRef.current?.collapse()}
+              onCollapse={() => void toggleSidebar()}
             />
           </ResizablePanel>
 
           <ResizableHandle />
 
-          <ResizablePanel defaultSize={82}>
+          <ResizablePanel id="app-main" animated defaultSize={82}>
             <main className="flex-1 flex flex-col overflow-hidden h-full">
               {/* Chat — always mounted, visibility toggled to preserve scroll position */}
               <div
@@ -121,7 +161,7 @@ function App(): React.JSX.Element {
                 <ChatPanel
                   onOpenSettings={() => setShowSettings(true)}
                   isSidebarCollapsed={isSidebarCollapsed}
-                  onExpandSidebar={() => sidebarRef.current?.expand()}
+                  onExpandSidebar={() => void toggleSidebar()}
                 />
               </div>
 
@@ -135,7 +175,7 @@ function App(): React.JSX.Element {
               >
                 <TerminalView
                   isSidebarCollapsed={isSidebarCollapsed}
-                  onExpandSidebar={() => sidebarRef.current?.expand()}
+                  onExpandSidebar={() => void toggleSidebar()}
                 />
               </div>
 

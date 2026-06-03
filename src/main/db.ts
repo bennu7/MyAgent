@@ -13,6 +13,7 @@ if (!existsSync(DB_DIR)) {
 
 const db: Database.Database = new Database(DB_PATH)
 db.pragma('journal_mode = WAL')
+db.pragma('foreign_keys = ON')
 
 export function initDb(): void {
   // Create migrations table
