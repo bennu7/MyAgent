@@ -14,6 +14,9 @@ import {
 } from './services/token-manager'
 import { registerFilesystemTools } from './tools/filesystem-tools'
 import { registerGitTools } from './tools/git-tools'
+
+// Manual trigger for verbose API logging (set MYAGENT_VERBOSE_API=1 to enable full payload logs)
+const VERBOSE_API = process.env.MYAGENT_VERBOSE_API === '1'
 import { registerTerminalTools } from './tools/terminal-tools'
 import { toolRegistry } from './tools/tool-registry'
 import { providerGateway } from './providers/provider-gateway'
@@ -34,8 +37,8 @@ import {
   logAIResponse,
   logAgentCompletion,
   logAgentError,
-  logGeminiAPICall,
-  logGeminiAPIResponse
+  logProviderAPICall,
+  logProviderAPIResponse
 } from './logger'
 import { terminalManager } from './terminal/terminal-manager'
 import { randomUUID } from 'crypto'
@@ -426,6 +429,113 @@ export function registerIpcHandlers(): void {
   ipcMain.handle('settings:set-api-key', async (_, key, keyName = 'gemini-api-key') =>
     saveApiKey(key, keyName)
   )
+  ipcMain.handle('settings:test-api-key', async (_, providerId: string, key: string) => {
+    if (!key || !key.trim()) {
+      return { success: false, message: 'API Key is required.' }
+    }
+    try {
+      const providerUrls: Record<
+        string,
+        { url: string; model: string; headers?: Record<string, string> }
+      > = {
+        agentrouter: {
+          url: 'https://agentrouter.org/v1/chat/completions',
+          model: 'deepseek-v4-flash',
+          headers: {
+            Originator: 'codex_cli_rs',
+            'User-Agent': 'codex_cli_rs/0.101.0 (Mac OS 26.0.1; arm64) Apple_Terminal/464',
+            Version: '0.101.0'
+          }
+        },
+        openrouter: {
+          url: 'https://openrouter.ai/api/v1/chat/completions',
+          model: '__from_db__'
+        },
+        openai: {
+          url: 'https://api.openai.com/v1/chat/completions',
+          model: 'gpt-4o-mini'
+        },
+        opencode: {
+          url: 'https://opencode.ai/zen/v1/chat/completions',
+          model: '__from_db__'
+        },
+        gemini: {
+          url: 'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent',
+          model: 'gemini-2.5-flash'
+        }
+      }
+
+      const conf = providerUrls[providerId]
+      if (!conf) {
+        return {
+          success: false,
+          message: `Provider "${providerId}" does not support API key testing.`
+        }
+      }
+
+      // Resolve model: for opencode/openrouter, use first saved custom model from SQLite
+      let model = conf.model
+      if (model === '__from_db__') {
+        const customModels = customModelService
+          .listCustomModels()
+          .filter((m) => m.provider === providerId)
+        if (customModels.length === 0) {
+          const name = providerId === 'opencode' ? 'OpenCode' : 'OpenRouter'
+          return {
+            success: false,
+            message: `Please add at least one model for ${name} in Custom Models before testing.`
+          }
+        }
+        model = customModels[0].model_id
+      }
+
+      const extraHeaders: Record<string, string> = conf.headers || {}
+      const headers: Record<string, string> = {
+        'Content-Type': 'application/json',
+        ...extraHeaders
+      }
+
+      // Gemini uses query param, others use Bearer
+      let url = conf.url
+      const isGemini = providerId === 'gemini'
+      if (isGemini) {
+        url = `${conf.url}?key=${encodeURIComponent(key)}`
+      } else {
+        headers['Authorization'] = `Bearer ${key}`
+      }
+
+      // Build request body
+      const body: Record<string, unknown> = isGemini
+        ? { contents: [{ parts: [{ text: 'p' }] }] }
+        : {
+            model,
+            messages: [{ role: 'user', content: 'p' }],
+            max_tokens: 1
+          }
+
+      const response = await fetch(url, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify(body)
+      })
+
+      if (response.ok) {
+        return { success: true, message: 'Connection successful! API key is valid.' }
+      }
+
+      const errorText = await response.text().catch(() => '')
+      return {
+        success: false,
+        message:
+          errorText.length > 200
+            ? `HTTP ${response.status}: Invalid API key.`
+            : `HTTP ${response.status}: ${errorText}`
+      }
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Network error'
+      return { success: false, message: msg }
+    }
+  })
   ipcMain.handle('settings:get-setting', async (_, key) => {
     try {
       const row = db.prepare('SELECT value FROM app_settings WHERE key = ?').get(key) as
@@ -497,11 +607,10 @@ export function registerIpcHandlers(): void {
 
   // ── Models ───────────────────────────────────────────────────
   ipcMain.handle('models:list', async () => {
-    console.log('Fetching available models...')
     try {
       return await modelService.listModels()
     } catch (error: unknown) {
-      console.error('Models list error:', error)
+      console.error('[models:list] Error:', error)
       throw error
     }
   })
@@ -602,7 +711,13 @@ export function registerIpcHandlers(): void {
         const toolCallsToSave: any[] = []
 
         logAgentRequest(agentId, selectedModel, prompt, systemPrompt, toolRegistry.list().length)
-        logGeminiAPICall(selectedModel, JSON.stringify(messages).length, tools.length)
+        logProviderAPICall(
+          provider.id,
+          selectedModel,
+          JSON.stringify(messages).length,
+          tools.length,
+          { verbose: VERBOSE_API }
+        )
 
         let response = await provider.generate({
           model: selectedModel,
@@ -615,7 +730,9 @@ export function registerIpcHandlers(): void {
           outputTokens: response.usage?.outputTokens || 0
         }
 
-        logGeminiAPIResponse(selectedModel, 0, 1, response.finishReason)
+        logProviderAPIResponse(provider.id, selectedModel, 0, response.finishReason, {
+          verbose: VERBOSE_API
+        })
 
         while (response.toolCalls && response.toolCalls.length > 0) {
           // Check if execution was cancelled
@@ -828,7 +945,13 @@ export function registerIpcHandlers(): void {
           )
 
           // Continue conversation
-          logGeminiAPICall(selectedModel, JSON.stringify(messages).length, tools.length)
+          logProviderAPICall(
+            provider.id,
+            selectedModel,
+            JSON.stringify(messages).length,
+            tools.length,
+            { verbose: VERBOSE_API }
+          )
           response = await provider.generate({
             model: selectedModel,
             system: systemPrompt,
@@ -837,7 +960,9 @@ export function registerIpcHandlers(): void {
           })
           totalUsage.inputTokens += response.usage?.inputTokens || 0
           totalUsage.outputTokens += response.usage?.outputTokens || 0
-          logGeminiAPIResponse(selectedModel, 0, 1, response.finishReason)
+          logProviderAPIResponse(provider.id, selectedModel, 0, response.finishReason, {
+            verbose: VERBOSE_API
+          })
 
           const textLength = response.text.length
           const callCount = response.toolCalls?.length || 0
@@ -872,7 +997,9 @@ export function registerIpcHandlers(): void {
             tokenManager.getTokenBudget(contextLimit)
           )
 
-          logGeminiAPICall(selectedModel, JSON.stringify(messages).length, 0)
+          logProviderAPICall(provider.id, selectedModel, JSON.stringify(messages).length, 0, {
+            verbose: VERBOSE_API
+          })
           const finalResponse = await provider.generate({
             model: selectedModel,
             system: systemPrompt,
@@ -881,7 +1008,9 @@ export function registerIpcHandlers(): void {
           })
           totalUsage.inputTokens += finalResponse.usage?.inputTokens || 0
           totalUsage.outputTokens += finalResponse.usage?.outputTokens || 0
-          logGeminiAPIResponse(selectedModel, 0, 1, finalResponse.finishReason)
+          logProviderAPIResponse(provider.id, selectedModel, 0, finalResponse.finishReason, {
+            verbose: VERBOSE_API
+          })
           response = finalResponse
         }
 

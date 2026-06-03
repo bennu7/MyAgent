@@ -30,17 +30,14 @@ function shouldExcludeModel(modelName: string): boolean {
 function fetchModelsViaRest(apiKey: string): Promise<ModelInfo[]> {
   return new Promise((resolve, reject) => {
     const url = `https://generativelanguage.googleapis.com/v1beta/models?key=${apiKey}`
-    console.log('Fetching Gemini models from API...')
     https
       .get(url, (res) => {
-        console.log(`API response status: ${res.statusCode}`)
         let data = ''
         res.on('data', (chunk) => (data += chunk))
         res.on('end', () => {
           try {
             const parsed = JSON.parse(data)
             if (parsed.models) {
-              console.log(`Found ${parsed.models.length} total models`)
               const filtered = parsed.models
                 .filter((m: any) => {
                   const modelName = m.name?.replace('models/', '') || ''
@@ -72,10 +69,9 @@ function fetchModelsViaRest(apiKey: string): Promise<ModelInfo[]> {
                   const bIdx = CURATED_MODELS.findIndex((c) => b.id.includes(c) || c.includes(b.id))
                   return aIdx - bIdx
                 })
-              console.log(`Filtered to ${filtered.length} curated models`)
               resolve(filtered)
             } else {
-              reject(new Error('Invalid response from API'))
+              reject(new Error('Invalid response from Gemini API'))
             }
           } catch (e) {
             console.error('Error parsing API response:', e)

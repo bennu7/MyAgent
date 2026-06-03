@@ -104,6 +104,8 @@ const api = {
     getApiKey: (keyName?: string) => ipcRenderer.invoke('settings:get-api-key', keyName),
     setApiKey: (key: string, keyName?: string) =>
       ipcRenderer.invoke('settings:set-api-key', key, keyName),
+    testApiKey: (provider: string, key: string) =>
+      ipcRenderer.invoke('settings:test-api-key', provider, key),
     getSetting: (key: string) => ipcRenderer.invoke('settings:get-setting', key),
     setSetting: (key: string, value: string) =>
       ipcRenderer.invoke('settings:set-setting', key, value)

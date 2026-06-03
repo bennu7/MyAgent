@@ -74,10 +74,8 @@ export function logConversationHistory(
       maxHistoryLimit: 20
     }
   }
+  // File-only (DEBUG level), no console.log to prevent spam
   appendFileSync(LOG_FILE, formatLogEntry(entry))
-  console.log(
-    `[CONVERSATION_HISTORY] ${agentId} - Loaded ${historyCount} messages (total: ${totalMessages})`
-  )
 }
 
 export function logToolCall(
@@ -202,69 +200,83 @@ export function logAgentError(
   console.error(`[AGENT_ERROR] ${agentId} - ${error.message}`)
 }
 
-export function logGeminiAPICall(model: string, contentLength: number, toolCount: number): void {
+export function logProviderAPICall(
+  providerId: string,
+  model: string,
+  contentLength: number,
+  toolCount: number,
+  options?: { verbose?: boolean; payload?: unknown }
+): void {
   const entry: LogEntry = {
     timestamp: new Date().toISOString(),
-    level: LogLevel.DEBUG,
-    category: 'GEMINI_API_CALL',
-    message: `Gemini API call initiated`,
+    level: LogLevel.INFO,
+    category: 'PROVIDER_API_CALL',
+    message: `API call initiated`,
     data: {
+      providerId,
       model,
       contentLength,
       toolCount,
-      timestamp: new Date().toISOString()
+      ...(options?.verbose && options?.payload ? { payload: options.payload } : {})
     }
   }
   appendFileSync(LOG_FILE, formatLogEntry(entry))
-  console.log(
-    `[GEMINI_API_CALL] Model: ${model}, Content: ${contentLength} chars, Tools: ${toolCount}`
-  )
+
+  if (options?.verbose) {
+    console.log(
+      `[PROVIDER_API_CALL] ${providerId} - Model: ${model}, Content: ${contentLength} chars, Tools: ${toolCount}`
+    )
+    console.log('  Payload:', JSON.stringify(options.payload, null, 2).substring(0, 1000) + '...')
+  } else {
+    console.log(
+      `[PROVIDER_API_CALL] ${providerId} - Model: ${model}, Content: ${contentLength} chars, Tools: ${toolCount}`
+    )
+  }
 }
 
-export function logGeminiAPIResponse(
+export function logProviderAPIResponse(
+  providerId: string,
   model: string,
   responseTime: number,
-  candidatesCount: number,
-  finishReason: string
+  finishReason: string,
+  options?: { verbose?: boolean; isError?: boolean; payload?: unknown }
 ): void {
+  const level = options?.isError ? LogLevel.ERROR : LogLevel.INFO
   const entry: LogEntry = {
     timestamp: new Date().toISOString(),
-    level: LogLevel.DEBUG,
-    category: 'GEMINI_API_RESPONSE',
-    message: `Gemini API response received`,
+    level,
+    category: 'PROVIDER_API_RESPONSE',
+    message: `API response received`,
     data: {
+      providerId,
       model,
       responseTimeMs: responseTime,
-      candidatesCount,
-      finishReason
+      finishReason,
+      ...(options?.verbose && options?.payload ? { payload: options.payload } : {})
     }
   }
   appendFileSync(LOG_FILE, formatLogEntry(entry))
-  console.log(
-    `[GEMINI_API_RESPONSE] Model: ${model}, Time: ${responseTime}ms, Reason: ${finishReason}`
-  )
-}
 
-export function logGeminiAPIError(
-  model: string,
-  error: Error,
-  requestData: Record<string, unknown>
-): void {
-  const entry: LogEntry = {
-    timestamp: new Date().toISOString(),
-    level: LogLevel.ERROR,
-    category: 'GEMINI_API_ERROR',
-    message: `Gemini API error`,
-    data: {
-      model,
-      errorName: error.name,
-      errorMessage: error.message,
-      errorStatus: (error as any).status,
-      requestDataKeys: Object.keys(requestData)
+  if (options?.isError) {
+    console.error(
+      `[PROVIDER_API_ERROR] ${providerId} - Model: ${model}, Time: ${responseTime}ms, Reason: ${finishReason}`
+    )
+    if (options?.payload) {
+      console.error(
+        '  Error Payload:',
+        JSON.stringify(options.payload, null, 2).substring(0, 1000) + '...'
+      )
     }
+  } else if (options?.verbose) {
+    console.log(
+      `[PROVIDER_API_RESPONSE] ${providerId} - Model: ${model}, Time: ${responseTime}ms, Reason: ${finishReason}`
+    )
+    console.log('  Response:', JSON.stringify(options.payload, null, 2).substring(0, 1000) + '...')
+  } else {
+    console.log(
+      `[PROVIDER_API_RESPONSE] ${providerId} - Model: ${model}, Time: ${responseTime}ms, Reason: ${finishReason}`
+    )
   }
-  appendFileSync(LOG_FILE, formatLogEntry(entry))
-  console.error(`[GEMINI_API_ERROR] Model: ${model} - ${error.message}`)
 }
 
 export function logConversationSave(
@@ -287,8 +299,8 @@ export function logConversationSave(
       contentLength
     }
   }
+  // File-only (DEBUG level), no console.log to prevent spam
   appendFileSync(LOG_FILE, formatLogEntry(entry))
-  console.log(`[CONVERSATION_SAVE] ${role} message saved (${contentLength} chars)`)
 }
 
 export function getLogFilePath(): string {

@@ -1,6 +1,10 @@
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
 
+// ── Promise-based mutex to prevent duplicate concurrent loads ───
+let _loadingSettingsPromise: Promise<void> | null = null
+let _loadingModelsPromise: Promise<void> | null = null
+
 interface GeminiModel {
   name: string
   displayName: string
@@ -83,56 +87,68 @@ export const useSettingsStore = create<SettingsState>()(
         })
       },
       loadSettings: async () => {
-        try {
-          // Load API keys for all providers
-          const providers = { ...DEFAULT_PROVIDERS }
-          for (const [key] of Object.entries(providers)) {
-            try {
-              const apiKey = await window.api.settings.getApiKey(`${key}-api-key`)
-              providers[key].apiKey = apiKey || null
-            } catch {
-              providers[key].apiKey = null
-            }
-          }
-
-          // Load terminal font settings
-          let fontFamily = "Menlo, Monaco, 'Courier New', monospace"
-          let fontSize = 12
+        if (_loadingSettingsPromise) return _loadingSettingsPromise
+        _loadingSettingsPromise = (async () => {
           try {
-            const dbFont = await window.api.settings.getSetting('terminal-font-family')
-            const dbSize = await window.api.settings.getSetting('terminal-font-size')
-            if (dbFont) fontFamily = dbFont
-            if (dbSize) fontSize = parseInt(dbSize, 10)
-          } catch (e) {
-            console.error('Failed to load terminal settings from SQLite:', e)
-          }
+            // Load API keys for all providers
+            const providers = { ...DEFAULT_PROVIDERS }
+            for (const [key] of Object.entries(providers)) {
+              try {
+                const apiKey = await window.api.settings.getApiKey(`${key}-api-key`)
+                providers[key].apiKey = apiKey || null
+              } catch {
+                providers[key].apiKey = null
+              }
+            }
 
-          set({
-            providers,
-            terminalFontFamily: fontFamily,
-            terminalFontSize: fontSize,
-            isLoaded: true
-          })
+            // Load terminal font settings
+            let fontFamily = "Menlo, Monaco, 'Courier New', monospace"
+            let fontSize = 12
+            try {
+              const dbFont = await window.api.settings.getSetting('terminal-font-family')
+              const dbSize = await window.api.settings.getSetting('terminal-font-size')
+              if (dbFont) fontFamily = dbFont
+              if (dbSize) fontSize = parseInt(dbSize, 10)
+            } catch (e) {
+              console.error('Failed to load terminal settings from SQLite:', e)
+            }
 
-          // Load models if any provider has API key
-          const hasAnyApiKey = Object.values(providers).some((p) => p.apiKey)
-          if (hasAnyApiKey) {
-            await get().loadModels()
+            set({
+              providers,
+              terminalFontFamily: fontFamily,
+              terminalFontSize: fontSize,
+              isLoaded: true
+            })
+
+            // Load models if any provider has API key
+            const hasAnyApiKey = Object.values(providers).some((p) => p.apiKey)
+            if (hasAnyApiKey) {
+              await get().loadModels()
+            }
+          } catch {
+            set({ isLoaded: true })
+          } finally {
+            _loadingSettingsPromise = null
           }
-        } catch {
-          set({ isLoaded: true })
-        }
+        })()
+        return _loadingSettingsPromise
       },
       loadModels: async () => {
-        set({ modelsError: null })
-        try {
-          const result = await window.api.models.list()
-          if (result.success && result.models) {
-            set({ availableModels: result.models })
+        if (_loadingModelsPromise) return _loadingModelsPromise
+        _loadingModelsPromise = (async () => {
+          set({ modelsError: null })
+          try {
+            const result = await window.api.models.list()
+            if (result.success && result.models) {
+              set({ availableModels: result.models })
+            }
+          } catch (err) {
+            set({ modelsError: err instanceof Error ? err.message : 'Failed to load models' })
+          } finally {
+            _loadingModelsPromise = null
           }
-        } catch (err) {
-          set({ modelsError: err instanceof Error ? err.message : 'Failed to load models' })
-        }
+        })()
+        return _loadingModelsPromise
       },
       setTheme: (theme: Theme) => set({ theme }),
       setSelectedProvider: (provider) => set({ selectedProvider: provider }),

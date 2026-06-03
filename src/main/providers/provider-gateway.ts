@@ -4,6 +4,7 @@ import { OpenAIProvider } from './openai-provider'
 import { OpenRouterProvider } from './openrouter-provider'
 import { OpenCodeProvider } from './opencode-provider'
 import { AgentRouterProvider } from './agentrouter-provider'
+
 import { customModelService } from '../services/custom-model-service'
 
 class ProviderGateway {
@@ -11,40 +12,23 @@ class ProviderGateway {
   private modelToProvider: Map<string, string> = new Map()
 
   constructor() {
-    try {
-      this.registerProvider(new GeminiProvider())
-      console.log('✓ GeminiProvider registered')
-    } catch (error) {
-      console.error('Failed to register GeminiProvider:', error)
+    const providers = [
+      new GeminiProvider(),
+      new OpenAIProvider(),
+      new OpenRouterProvider(),
+      new OpenCodeProvider(),
+      new AgentRouterProvider()
+    ]
+    const ids: string[] = []
+    for (const p of providers) {
+      try {
+        this.registerProvider(p)
+        ids.push(p.id)
+      } catch (error) {
+        console.error(`Failed to register ${p.name}:`, error)
+      }
     }
-
-    try {
-      this.registerProvider(new OpenAIProvider())
-      console.log('✓ OpenAIProvider registered')
-    } catch (error) {
-      console.error('Failed to register OpenAIProvider:', error)
-    }
-
-    try {
-      this.registerProvider(new OpenRouterProvider())
-      console.log('✓ OpenRouterProvider registered')
-    } catch (error) {
-      console.error('Failed to register OpenRouterProvider:', error)
-    }
-
-    try {
-      this.registerProvider(new OpenCodeProvider())
-      console.log('✓ OpenCodeProvider registered')
-    } catch (error) {
-      console.error('Failed to register OpenCodeProvider:', error)
-    }
-
-    try {
-      this.registerProvider(new AgentRouterProvider())
-      console.log('✓ AgentRouterProvider registered')
-    } catch (error) {
-      console.error('Failed to register AgentRouterProvider:', error)
-    }
+    console.log(`[gateway] Registered ${ids.length} providers: ${ids.join(', ')}`)
   }
 
   async init(): Promise<void> {
@@ -64,9 +48,8 @@ class ProviderGateway {
     try {
       const customModels = customModelService.listCustomModels()
       customModels.forEach((m) => this.modelToProvider.set(m.model_id, m.provider))
-      console.log(`✓ Loaded ${customModels.length} custom models`)
     } catch (error) {
-      console.error('Error loading custom models:', error)
+      console.error('[gateway] Error loading custom models:', error)
     }
   }
 

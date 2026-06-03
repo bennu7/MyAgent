@@ -1,5 +1,5 @@
 import { safeStorage } from 'electron'
-import { writeFileSync, readFileSync, existsSync, statSync, mkdirSync } from 'fs'
+import { writeFileSync, readFileSync, existsSync, statSync, mkdirSync, unlinkSync } from 'fs'
 import { join } from 'path'
 import * as os from 'os'
 
@@ -11,7 +11,12 @@ function getKeyPath(keyName: string = 'gemini-api-key'): string {
 
 export function saveApiKey(key: string, keyName: string = 'gemini-api-key'): void {
   if (!key || !key.trim()) {
-    throw new Error('API key cannot be empty.')
+    // If key is empty, delete the file to effectively remove the API key
+    const keyPath = getKeyPath(keyName)
+    if (existsSync(keyPath)) {
+      unlinkSync(keyPath)
+    }
+    return
   }
   if (!safeStorage.isEncryptionAvailable()) {
     throw new Error('Encryption is not available on this system.')

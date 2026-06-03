@@ -80,8 +80,10 @@ export class OpenRouterProvider implements ModelProvider {
       })
 
       if (!response.ok) {
-        console.error(`Failed to fetch OpenRouter models: ${response.status}`)
-        return manualModels
+        const errorText = await response.text().catch(() => '')
+        throw new Error(
+          `Failed to fetch OpenRouter models: ${response.status} ${response.statusText} - ${errorText}`
+        )
       }
 
       const data = (await response.json()) as {

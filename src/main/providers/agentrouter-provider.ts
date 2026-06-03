@@ -90,8 +90,10 @@ export class AgentRouterProvider implements ModelProvider {
       })
 
       if (!response.ok) {
-        console.error(`Failed to fetch AgentRouter models: ${response.status}`)
-        return []
+        const errorText = await response.text().catch(() => '')
+        throw new Error(
+          `Failed to fetch AgentRouter models: ${response.status} ${response.statusText} - ${errorText}`
+        )
       }
 
       const data = (await response.json()) as {

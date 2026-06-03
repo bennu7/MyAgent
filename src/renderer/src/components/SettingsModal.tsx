@@ -3,28 +3,62 @@ import { useSettings } from '../hooks/useStores'
 import { useTheme } from '../hooks/useTheme'
 import ThemeSettings from './settings/ThemeSettings'
 import { Tabs, TabsList, TabsTrigger } from './ui/tabs'
+import { Trash2, Eye, EyeOff, Zap, AlertCircle, Check } from 'lucide-react'
 
 interface Props {
   onClose: () => void
 }
 
 const PROVIDERS = [
-  { id: 'opencode', name: 'OpenCode', icon: '💻' },
-  { id: 'openrouter', name: 'OpenRouter', icon: '🌐' },
-  { id: 'agentrouter', name: 'AgentRouter', icon: '🚀' },
-  { id: 'custom', name: 'Custom Models', icon: '🔧' },
-  { id: 'gemini', name: 'Google Gemini', icon: '🔵' },
-  { id: 'openai', name: 'OpenAI', icon: '⚫' }
+  { id: 'opencode', name: 'OpenCode' },
+  { id: 'openrouter', name: 'OpenRouter' },
+  { id: 'agentrouter', name: 'AgentRouter' },
+  { id: 'custom', name: 'Custom Models' },
+  { id: 'gemini', name: 'Google Gemini' },
+  { id: 'openai', name: 'OpenAI' }
 ]
+
+interface TabState {
+  newKey: string
+  saved: boolean
+  error: string
+  showKey: boolean
+  testing: boolean
+  testSuccess: boolean | null
+  testMessage: string
+}
+
+function createDefaultTabState(): TabState {
+  return {
+    newKey: '',
+    saved: false,
+    error: '',
+    showKey: false,
+    testing: false,
+    testSuccess: null,
+    testMessage: ''
+  }
+}
 
 export default function SettingsModal({ onClose }: Props): React.JSX.Element {
   const { providers, setProviderApiKey } = useSettings()
   const { theme, setTheme } = useTheme()
   const [activeMenu, setActiveMenu] = useState<'appearance' | 'providers'>('appearance')
   const [activeTab, setActiveTab] = useState('opencode')
-  const [newKey, setNewKey] = useState('')
-  const [saved, setSaved] = useState(false)
-  const [error, setError] = useState('')
+
+  // ── Per‑tab state ──────────────────────────────────────────────
+  const [tabStates, setTabStates] = useState<Record<string, TabState>>({})
+
+  const tabState = tabStates[activeTab] || createDefaultTabState()
+
+  const updateTabState = (patch: Partial<TabState>): void => {
+    setTabStates((prev) => ({
+      ...prev,
+      [activeTab]: { ...(prev[activeTab] || createDefaultTabState()), ...patch }
+    }))
+  }
+
+  // ── Custom‑model state (still global — not provider‑scoped) ────
   const [customModels, setCustomModels] = useState<
     Array<{ model_id: string; display_name: string; provider: string }>
   >([])
@@ -63,40 +97,84 @@ export default function SettingsModal({ onClose }: Props): React.JSX.Element {
   const currentProvider = activeTab === 'custom' ? null : providers[activeTab]
   const isConfigured = activeTab === 'custom' ? true : !!currentProvider?.apiKey
 
+  // ── Handlers (per‑tab) ─────────────────────────────────────────
   const handleSave = async (): Promise<void> => {
-    if (!newKey.trim()) {
-      setError('API Key cannot be empty')
+    if (!tabState.newKey.trim()) {
+      updateTabState({ error: 'API Key cannot be empty' })
       return
     }
-    setError('')
+    updateTabState({ error: '' })
     try {
-      await setProviderApiKey(activeTab, newKey.trim())
-      setNewKey('')
-      setSaved(true)
-      setTimeout(() => setSaved(false), 2000)
+      await setProviderApiKey(activeTab, tabState.newKey.trim())
+      updateTabState({ newKey: '', saved: true, testSuccess: null, testMessage: '' })
+      setTimeout(() => updateTabState({ saved: false }), 2000)
     } catch {
-      setError('Failed to save API Key')
+      updateTabState({ error: 'Failed to save API Key' })
+    }
+  }
+
+  const handleTestKey = async (): Promise<void> => {
+    const keyToTest = tabState.newKey.trim() || currentProvider?.apiKey
+    if (!keyToTest) {
+      updateTabState({ testSuccess: false, testMessage: 'API Key is required to test.' })
+      return
+    }
+    updateTabState({ testing: true, testSuccess: null, testMessage: 'Testing connection...' })
+    try {
+      const result = await window.api.settings.testApiKey(activeTab, keyToTest)
+      if (result.success) {
+        updateTabState({
+          testing: false,
+          testSuccess: true,
+          testMessage: result.message
+        })
+      } else {
+        updateTabState({
+          testing: false,
+          testSuccess: false,
+          testMessage: result.message
+        })
+      }
+    } catch (err: any) {
+      updateTabState({
+        testing: false,
+        testSuccess: false,
+        testMessage: err?.message || 'Connection failed. Please check your API key.'
+      })
+    }
+  }
+
+  const handleDeleteKey = async (): Promise<void> => {
+    try {
+      await setProviderApiKey(activeTab, '')
+      updateTabState({
+        newKey: '',
+        testSuccess: null,
+        testMessage: '',
+        error: ''
+      })
+    } catch {
+      updateTabState({ error: 'Failed to delete API Key' })
     }
   }
 
   const handleAddCustomModel = async (): Promise<void> => {
     if (!newModelId.trim() || !newModelName.trim()) {
-      setError('Model ID and display name cannot be empty')
+      updateTabState({ error: 'Model ID and display name cannot be empty' })
       return
     }
-    setError('')
+    updateTabState({ error: '' })
     try {
       await window.api.customModel.add(newModelId.trim(), newModelName.trim(), newModelProvider)
       setNewModelId('')
       setNewModelName('')
       setNewModelProvider('agentrouter')
-      setSaved(true)
-      setTimeout(() => setSaved(false), 2000)
+      updateTabState({ saved: true })
+      setTimeout(() => updateTabState({ saved: false }), 2000)
       await loadCustomModels()
-      // Notify ModelDropdown to refresh
       window.dispatchEvent(new Event('custom-models-updated'))
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to add model')
+      updateTabState({ error: err instanceof Error ? err.message : 'Failed to add model' })
     }
   }
 
@@ -104,10 +182,37 @@ export default function SettingsModal({ onClose }: Props): React.JSX.Element {
     try {
       await window.api.customModel.remove(modelId)
       await loadCustomModels()
-      // Notify ModelDropdown to refresh
       window.dispatchEvent(new Event('custom-models-updated'))
     } catch (err) {
       console.error('Failed to remove custom model:', err)
+    }
+  }
+
+  // ── Tab‑indicator helper ───────────────────────────────────────
+  const getTabConnectionState = (
+    providerId: string
+  ): 'connected' | 'error' | 'testing' | 'none' => {
+    if (providerId === 'custom') return 'none'
+    const ts = tabStates[providerId]
+    if (ts?.testing) return 'testing'
+    if (ts?.testSuccess === true) return 'connected'
+    if (ts?.testSuccess === false) return 'error'
+    if (providers[providerId]?.apiKey && !ts) return 'connected' // saved earlier, no test result
+    if (providers[providerId]?.apiKey) return 'connected'
+    return 'none'
+  }
+
+  const getTabDotClass = (providerId: string): string => {
+    const state = getTabConnectionState(providerId)
+    switch (state) {
+      case 'connected':
+        return 'bg-green-500'
+      case 'error':
+        return 'bg-red-500'
+      case 'testing':
+        return 'bg-yellow-500 animate-pulse'
+      default:
+        return 'bg-muted-foreground/30'
     }
   }
 
@@ -126,7 +231,7 @@ export default function SettingsModal({ onClose }: Props): React.JSX.Element {
           <button
             onClick={() => {
               setActiveMenu('appearance')
-              setError('')
+              updateTabState({ error: '' })
             }}
             className={`flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-medium transition-all text-left cursor-pointer ${
               activeMenu === 'appearance'
@@ -139,7 +244,7 @@ export default function SettingsModal({ onClose }: Props): React.JSX.Element {
           <button
             onClick={() => {
               setActiveMenu('providers')
-              setError('')
+              updateTabState({ error: '' })
             }}
             className={`flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-medium transition-all text-left cursor-pointer ${
               activeMenu === 'providers'
@@ -157,12 +262,10 @@ export default function SettingsModal({ onClose }: Props): React.JSX.Element {
             value={activeTab}
             onValueChange={(value) => {
               setActiveTab(value)
-              setNewKey('')
               setNewModelId('')
               setNewModelName('')
-              setError('')
             }}
-            className="flex-1 flex flex-col min-w-0"
+            className="flex-1 flex flex-col min-w-0 min-h-0"
           >
             {/* Header */}
             <div className="flex items-center justify-between px-6 py-4 border-b border-border bg-background/25 shrink-0">
@@ -186,15 +289,28 @@ export default function SettingsModal({ onClose }: Props): React.JSX.Element {
                     value={provider.id}
                     className="flex-1 min-w-[80px] px-3 py-3 text-[11px] font-medium transition-colors border-b-2 whitespace-nowrap rounded-none border-transparent data-[state=active]:border-accent data-[state=active]:text-accent data-[state=active]:bg-transparent hover:text-foreground text-muted-foreground bg-transparent shadow-none"
                   >
-                    <span className="mr-1">{provider.icon}</span>
-                    {provider.name}
+                    <span
+                      className={getTabDotClass(provider.id)}
+                      style={{
+                        width: 6,
+                        height: 6,
+                        borderRadius: '50%',
+                        display: 'inline-block',
+                        marginRight: 4,
+                        flexShrink: 0
+                      }}
+                    />
+                    <span>{provider.name}</span>
                   </TabsTrigger>
                 ))}
               </TabsList>
             )}
 
             {/* Main Content Area */}
-            <div className="p-6 overflow-y-auto flex-1 space-y-5">
+            <div
+              key={activeTab}
+              className="p-6 overflow-y-auto flex-1 space-y-5 animate-in fade-in slide-in-from-right-2 duration-150"
+            >
               {activeMenu === 'appearance' ? (
                 <ThemeSettings currentTheme={theme} onThemeChange={setTheme} />
               ) : (
@@ -244,8 +360,16 @@ export default function SettingsModal({ onClose }: Props): React.JSX.Element {
                           </select>
                         </div>
 
-                        {error && <p className="text-xs text-destructive">{error}</p>}
-                        {saved && <p className="text-xs text-accent">✓ Model added</p>}
+                        {tabState.error && (
+                          <p className="text-xs text-destructive flex items-center gap-1.5">
+                            <AlertCircle className="w-3.5 h-3.5" /> {tabState.error}
+                          </p>
+                        )}
+                        {tabState.saved && (
+                          <p className="text-xs text-green-500 flex items-center gap-1.5">
+                            <Check className="w-3.5 h-3.5" /> Model added
+                          </p>
+                        )}
 
                         <button
                           onClick={handleAddCustomModel}
@@ -262,7 +386,7 @@ export default function SettingsModal({ onClose }: Props): React.JSX.Element {
                             <p className="text-[11px] font-medium text-muted-foreground">
                               Added Models:
                             </p>
-                            <div className="grid grid-cols-1 gap-2 max-h-[200px] overflow-y-auto pr-1">
+                            <div className="grid grid-cols-1 gap-2">
                               {customModels
                                 .filter(
                                   (m) => m.provider !== 'opencode' && m.provider !== 'openrouter'
@@ -299,53 +423,127 @@ export default function SettingsModal({ onClose }: Props): React.JSX.Element {
                   ) : (
                     <>
                       <div className="space-y-4">
-                        {/* API Key Section */}
-                        <div className="p-3.5 rounded-xl bg-background border border-border flex items-center justify-between">
-                          <div className="space-y-0.5">
+                        {/* Connection Status Card */}
+                        <div className="p-4 rounded-xl bg-background border border-border flex items-center justify-between">
+                          <div className="space-y-1">
                             <span className="text-[10px] text-muted-foreground uppercase font-semibold tracking-wider">
-                              Status
+                              Connection Status
                             </span>
-                            {isConfigured ? (
-                              <p className="font-mono text-xs text-muted-foreground mt-0.5">
-                                ••••••••••••{currentProvider?.apiKey?.slice(-4)}
-                              </p>
+                            {tabState.testSuccess === true ? (
+                              <div className="flex items-center gap-2">
+                                <span className="w-2 h-2 rounded-full bg-green-500" />
+                                <p className="text-xs font-medium text-foreground">
+                                  Connected (verified)
+                                </p>
+                              </div>
+                            ) : tabState.testSuccess === false ? (
+                              <div className="flex items-center gap-2">
+                                <span className="w-2 h-2 rounded-full bg-red-500" />
+                                <p className="text-xs font-medium text-destructive">
+                                  Connection failed
+                                </p>
+                              </div>
+                            ) : isConfigured ? (
+                              <div className="flex items-center gap-2">
+                                <span className="w-2 h-2 rounded-full bg-green-500" />
+                                <p className="text-xs font-medium text-foreground">Connected</p>
+                              </div>
                             ) : (
-                              <p className="text-xs text-muted-foreground mt-0.5">Not configured</p>
+                              <div className="flex items-center gap-2">
+                                <span className="w-2 h-2 rounded-full bg-muted-foreground" />
+                                <p className="text-xs text-muted-foreground">Not configured</p>
+                              </div>
                             )}
                           </div>
-                          <span
-                            className={`text-[10px] font-semibold px-2 py-0.5 rounded-full ${
-                              isConfigured
-                                ? 'bg-accent/10 text-accent border border-accent/20'
-                                : 'bg-warning/10 text-warning border border-warning/20'
-                            }`}
-                          >
-                            {isConfigured ? 'ACTIVE' : 'INACTIVE'}
-                          </span>
+                          <div>
+                            {isConfigured && (
+                              <button
+                                onClick={handleDeleteKey}
+                                className="px-3 py-1.5 rounded-lg bg-destructive/10 text-destructive hover:bg-destructive/20 text-xs font-medium transition-colors cursor-pointer flex items-center gap-1.5"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                                Delete Key
+                              </button>
+                            )}
+                          </div>
                         </div>
 
+                        {/* API Key Input */}
                         <div className="space-y-2">
                           <label className="block text-[11px] font-medium text-muted-foreground">
                             {currentProvider?.name} API Key
                           </label>
-                          <input
-                            type="password"
-                            value={newKey}
-                            onChange={(e) => setNewKey(e.target.value)}
-                            placeholder={`Enter ${currentProvider?.name} API key here...`}
-                            className="w-full px-3 py-2 rounded-lg bg-background border border-border text-foreground placeholder-muted-foreground focus:outline-none focus:border-accent transition-colors text-xs"
-                          />
+                          <div className="relative">
+                            <input
+                              type={tabState.showKey ? 'text' : 'password'}
+                              value={tabState.newKey}
+                              onChange={(e) => updateTabState({ newKey: e.target.value })}
+                              placeholder={`Enter ${currentProvider?.name} API key...`}
+                              className="w-full px-3 py-2 pr-10 rounded-lg bg-background border border-border text-foreground placeholder-muted-foreground focus:outline-none focus:border-accent transition-colors text-xs font-mono"
+                            />
+                            <button
+                              type="button"
+                              onClick={() => updateTabState({ showKey: !tabState.showKey })}
+                              className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-muted-foreground hover:text-foreground transition-colors"
+                              title={tabState.showKey ? 'Hide' : 'Show'}
+                            >
+                              {tabState.showKey ? (
+                                <EyeOff className="w-4 h-4" />
+                              ) : (
+                                <Eye className="w-4 h-4" />
+                              )}
+                            </button>
+                          </div>
                         </div>
 
-                        {error && <p className="text-xs text-destructive">{error}</p>}
-                        {saved && <p className="text-xs text-accent">✓ API Key saved</p>}
+                        {/* Action Buttons */}
+                        <div className="flex gap-2">
+                          <button
+                            onClick={handleTestKey}
+                            disabled={
+                              tabState.testing || (!tabState.newKey.trim() && !isConfigured)
+                            }
+                            className="flex-1 px-4 py-2 rounded-lg bg-muted hover:bg-muted/80 text-foreground font-medium transition-colors text-xs cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2"
+                          >
+                            {tabState.testing ? (
+                              <span className="w-3.5 h-3.5 rounded-full border-2 border-foreground border-t-transparent animate-spin" />
+                            ) : (
+                              <Zap className="w-3.5 h-3.5" />
+                            )}
+                            Test
+                          </button>
+                          <button
+                            onClick={handleSave}
+                            disabled={!tabState.newKey.trim()}
+                            className="flex-1 px-4 py-2 rounded-lg bg-accent hover:bg-accent/80 text-accent-foreground font-medium transition-colors text-xs cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                          >
+                            Save Key
+                          </button>
+                        </div>
 
-                        <button
-                          onClick={handleSave}
-                          className="w-full px-4 py-2 rounded-lg bg-accent hover:bg-accent/80 text-accent-foreground font-medium transition-colors text-sm cursor-pointer"
-                        >
-                          Save
-                        </button>
+                        {/* Status Messages */}
+                        {tabState.error && (
+                          <p className="text-xs text-destructive flex items-center gap-1.5">
+                            <AlertCircle className="w-3.5 h-3.5" /> {tabState.error}
+                          </p>
+                        )}
+                        {tabState.saved && (
+                          <p className="text-xs text-green-500 flex items-center gap-1.5">
+                            <Check className="w-3.5 h-3.5" /> API Key saved successfully
+                          </p>
+                        )}
+                        {tabState.testSuccess !== null && (
+                          <p
+                            className={`text-xs flex items-center gap-1.5 ${tabState.testSuccess ? 'text-green-500' : 'text-destructive'}`}
+                          >
+                            {tabState.testSuccess ? (
+                              <Check className="w-3.5 h-3.5" />
+                            ) : (
+                              <AlertCircle className="w-3.5 h-3.5" />
+                            )}
+                            {tabState.testMessage}
+                          </p>
+                        )}
 
                         {/* Special Input Manual List ID AI for OpenCode */}
                         {activeTab === 'opencode' && isConfigured && (
@@ -381,10 +579,12 @@ export default function SettingsModal({ onClose }: Props): React.JSX.Element {
                               <button
                                 onClick={async () => {
                                   if (!newModelId.trim() || !newModelName.trim()) {
-                                    setError('Model ID and display name cannot be empty')
+                                    updateTabState({
+                                      error: 'Model ID and display name cannot be empty'
+                                    })
                                     return
                                   }
-                                  setError('')
+                                  updateTabState({ error: '' })
                                   try {
                                     await window.api.customModel.add(
                                       newModelId.trim(),
@@ -393,14 +593,15 @@ export default function SettingsModal({ onClose }: Props): React.JSX.Element {
                                     )
                                     setNewModelId('')
                                     setNewModelName('')
-                                    setSaved(true)
-                                    setTimeout(() => setSaved(false), 2000)
+                                    updateTabState({ saved: true })
+                                    setTimeout(() => updateTabState({ saved: false }), 2000)
                                     await loadCustomModels()
                                     window.dispatchEvent(new Event('custom-models-updated'))
                                   } catch (err) {
-                                    setError(
-                                      err instanceof Error ? err.message : 'Failed to add model'
-                                    )
+                                    updateTabState({
+                                      error:
+                                        err instanceof Error ? err.message : 'Failed to add model'
+                                    })
                                   }
                                 }}
                                 className="w-full px-3 py-1.5 rounded-lg bg-accent hover:bg-accent/80 text-accent-foreground font-medium transition-colors text-xs cursor-pointer"
@@ -415,7 +616,7 @@ export default function SettingsModal({ onClose }: Props): React.JSX.Element {
                                 <p className="text-[10px] font-semibold text-muted-foreground tracking-wider uppercase">
                                   Registered Custom Models:
                                 </p>
-                                <div className="grid grid-cols-1 gap-2 max-h-[150px] overflow-y-auto pr-1">
+                                <div className="grid grid-cols-1 gap-2">
                                   {customModels
                                     .filter((m) => m.provider === 'opencode')
                                     .map((model) => (
@@ -479,10 +680,12 @@ export default function SettingsModal({ onClose }: Props): React.JSX.Element {
                               <button
                                 onClick={async () => {
                                   if (!newModelId.trim() || !newModelName.trim()) {
-                                    setError('Model ID and display name cannot be empty')
+                                    updateTabState({
+                                      error: 'Model ID and display name cannot be empty'
+                                    })
                                     return
                                   }
-                                  setError('')
+                                  updateTabState({ error: '' })
                                   try {
                                     await window.api.customModel.add(
                                       newModelId.trim(),
@@ -491,14 +694,15 @@ export default function SettingsModal({ onClose }: Props): React.JSX.Element {
                                     )
                                     setNewModelId('')
                                     setNewModelName('')
-                                    setSaved(true)
-                                    setTimeout(() => setSaved(false), 2000)
+                                    updateTabState({ saved: true })
+                                    setTimeout(() => updateTabState({ saved: false }), 2000)
                                     await loadCustomModels()
                                     window.dispatchEvent(new Event('custom-models-updated'))
                                   } catch (err) {
-                                    setError(
-                                      err instanceof Error ? err.message : 'Failed to add model'
-                                    )
+                                    updateTabState({
+                                      error:
+                                        err instanceof Error ? err.message : 'Failed to add model'
+                                    })
                                   }
                                 }}
                                 className="w-full px-3 py-1.5 rounded-lg bg-accent hover:bg-accent/80 text-accent-foreground font-medium transition-colors text-xs cursor-pointer"
@@ -513,7 +717,7 @@ export default function SettingsModal({ onClose }: Props): React.JSX.Element {
                                 <p className="text-[10px] font-semibold text-muted-foreground tracking-wider uppercase">
                                   Registered Custom Models:
                                 </p>
-                                <div className="grid grid-cols-1 gap-2 max-h-[150px] overflow-y-auto pr-1">
+                                <div className="grid grid-cols-1 gap-2">
                                   {customModels
                                     .filter((m) => m.provider === 'openrouter')
                                     .map((model) => (

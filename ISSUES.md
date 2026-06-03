@@ -4,6 +4,28 @@
 
 ---
 
+## ISSUE-033: Implementasi Unit Testing (Vitest)
+
+**Status:** ✅ SELESAI
+
+**Deskripsi:**
+Menyiapkan infrastruktur unit testing yang cepat dan andal menggunakan Vitest, terintegrasi dengan workflow Bun dan Electron-Vite, serta menulis test suite awal untuk logic kritis (sanitasi AgentRouter dan validasi tool registry).
+
+**Detail Implementasi:**
+
+1. Menambahkan dependensi `vitest` dan `@vitest/coverage-v8` ke `devDependencies`.
+2. Membuat file konfigurasi `vitest.config.ts` yang menyelaraskan alias path (`@renderer`) dengan konfigurasi Vite yang ada.
+3. Menambahkan script `test`, `test:run`, dan `test:coverage` ke `package.json`.
+4. Memigrasikan skrip manual `scratch/test-agentrouter-sanitize.ts` menjadi test suite terstruktur di `src/main/providers/__tests__/agentrouter-sanitize.test.ts`.
+5. Menambahkan test suite untuk `ToolRegistry` di `src/main/tools/__tests__/tool-registry.test.ts` untuk memastikan penanganan error yang aman.
+
+**Verifikasi:**
+
+- `bun run test:run` berjalan sukses (23 test lulus).
+- `bun run typecheck` tidak menghasilkan error TypeScript.
+
+---
+
 ## ISSUE-032: Penanganan Error 400 Content-Blocked pada AgentRouter API
 
 **Status:** ✅ SELESAI

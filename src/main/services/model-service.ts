@@ -2,33 +2,51 @@ import { providerGateway } from '../providers/provider-gateway'
 import { getApiKey } from '../safe-storage'
 
 export class ModelService {
+  private _cachedPromise: Promise<any> | null = null
+  private _cachedAt: number = 0
+  private _cacheTtlMs = 30_000 // 30 seconds
+
   async listModels(): Promise<any> {
+    // Return cached result if fresh enough (prevents duplicate IPC calls)
+    if (this._cachedPromise && Date.now() - this._cachedAt < this._cacheTtlMs) {
+      return this._cachedPromise
+    }
+
+    this._cachedPromise = this._fetchModels()
+    this._cachedAt = Date.now()
+    return this._cachedPromise
+  }
+
+  private async _fetchModels(): Promise<any> {
     const allModels: Array<any> = []
 
-    // Only fetch from providers with active API keys
-    for (const provider of providerGateway.listProviders()) {
-      const apiKey = getApiKey(`${provider.id}-api-key`)
-      if (apiKey) {
-        try {
-          console.log(`Fetching models from ${provider.id}...`)
-          const models = await provider.listModels()
-          console.log(`Found ${models.length} models from ${provider.id}`)
-          // Add provider field to each model
-          models.forEach((m) => {
-            providerGateway.setModelProviderMapping(m.id, provider.id)
-            allModels.push({
-              ...m,
-              provider: provider.id,
-              providerName: provider.name
-            })
+    const providers = providerGateway.listProviders().filter((p) => {
+      return !!getApiKey(`${p.id}-api-key`)
+    })
+
+    const breakdown: string[] = []
+
+    for (const provider of providers) {
+      try {
+        const models = await provider.listModels()
+        breakdown.push(`${provider.id}=${models.length}`)
+        models.forEach((m) => {
+          providerGateway.setModelProviderMapping(m.id, provider.id)
+          allModels.push({
+            ...m,
+            provider: provider.id,
+            providerName: provider.name
           })
-        } catch (error) {
-          console.error(`Error fetching models from ${provider.id}:`, error)
-        }
+        })
+      } catch (error) {
+        console.error(`[models] Failed to fetch from ${provider.id}:`, error)
       }
     }
 
-    console.log(`Total models returned: ${allModels.length}`)
+    if (allModels.length > 0) {
+      console.log(`[models] Loaded ${allModels.length} models (${breakdown.join(', ')})`)
+    }
+
     return { success: true, models: allModels }
   }
 }

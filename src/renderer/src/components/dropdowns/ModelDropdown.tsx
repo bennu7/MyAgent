@@ -15,7 +15,8 @@ interface Model {
 }
 
 export default function ModelDropdown({ onOpen }: Props): React.JSX.Element {
-  const { selectedModel, availableModels, setSelectedModel, congestedModels } = useSettings()
+  const { selectedModel, availableModels, setSelectedModel, congestedModels, providers } =
+    useSettings()
   const [open, setOpen] = useState(false)
   const [customModels, setCustomModels] = useState<Model[]>([])
   const ref = useRef<HTMLDivElement>(null)
@@ -67,8 +68,15 @@ export default function ModelDropdown({ onOpen }: Props): React.JSX.Element {
     groupedModels.get(provider)!.push(m)
   })
 
-  // Filter custom models by active providers
-  const activeProviders = new Set(availableModels.map((m) => (m as any).provider))
+  // Filter custom models by active providers (must have an API key configured)
+  const activeProviders = new Set(
+    availableModels
+      .filter((m) => {
+        const providerId = (m as any).provider
+        return providers[providerId]?.apiKey // Only include if API key exists
+      })
+      .map((m) => (m as any).provider)
+  )
   const filteredCustomModels = customModels.filter((m) => activeProviders.has(m.provider))
 
   // Map custom models into their respective provider groups in groupedModels
