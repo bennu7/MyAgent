@@ -1,10 +1,12 @@
-import { useState, useEffect, useRef } from 'react'
+import { useState, useEffect, useLayoutEffect, useRef, useCallback } from 'react'
 import { useAgents, useSettings, useProjects } from '../../hooks/useStores'
 import { useChatHistory } from '../../hooks/useChatHistory'
 import { Message } from '../../types/chat'
 import ChatTopBar from './ChatTopBar'
 import ChatMessageList from './ChatMessageList'
 import ChatInputBar from './ChatInputBar'
+import ScrollToBottomButton from './ScrollToBottomButton'
+import { isNearBottom, scrollContainerToBottom } from '../../lib/chat-scroll'
 import { useSessionTokens } from '../../hooks/chat/useSessionTokens'
 import { useChatToolCalls } from '../../hooks/chat/useChatToolCalls'
 import { useAgentExecution } from '../../hooks/chat/useAgentExecution'
@@ -41,8 +43,12 @@ export default function ChatPanel({
   } | null>(null)
 
   const messagesEndRef = useRef<HTMLDivElement>(null)
-  const prevSessionIdRef = useRef<string | null>(null)
+  const scrollContainerRef = useRef<HTMLDivElement>(null)
   const prevMessageCountRef = useRef<number>(0)
+  const pendingSessionScrollRef = useRef<string | null>(null)
+  const skipPinnedScrollRef = useRef(false)
+  const scrollRafRef = useRef<number | null>(null)
+  const [showScrollButton, setShowScrollButton] = useState(false)
 
   const [showRightTerminal, setShowRightTerminal] = useState(false)
   const [embeddedSessionId, setEmbeddedSessionId] = useState<string | null>(null)
@@ -153,6 +159,7 @@ export default function ChatPanel({
     const loadChatHistory = async () => {
       if (activeSessionId) {
         const history = await loadHistory(activeSessionId)
+        pendingSessionScrollRef.current = activeSessionId
         setMessages(history)
 
         // Find last assistant message that has token info
@@ -210,25 +217,88 @@ export default function ChatPanel({
     refreshTokenBase
   })
 
+  const syncScrollButtonVisibility = useCallback(() => {
+    const el = scrollContainerRef.current
+    if (!el || messages.length === 0) {
+      setShowScrollButton(false)
+      return
+    }
+    setShowScrollButton(!isNearBottom(el))
+  }, [messages.length])
+
+  const handleMessageListScroll = useCallback(() => {
+    syncScrollButtonVisibility()
+  }, [syncScrollButtonVisibility])
+
+  const handleScrollToBottom = useCallback(() => {
+    scrollContainerToBottom(scrollContainerRef.current, 'smooth')
+    setShowScrollButton(false)
+  }, [])
+
+  const schedulePinnedScroll = useCallback(
+    (behavior: ScrollBehavior = 'auto') => {
+      if (scrollRafRef.current != null) {
+        cancelAnimationFrame(scrollRafRef.current)
+      }
+      scrollRafRef.current = requestAnimationFrame(() => {
+        scrollRafRef.current = null
+        const el = scrollContainerRef.current
+        if (!el || !isNearBottom(el)) return
+        scrollContainerToBottom(el, behavior)
+        syncScrollButtonVisibility()
+      })
+    },
+    [syncScrollButtonVisibility]
+  )
+
   useEffect(() => {
-    if (!activeSessionId) return
-
-    const isSessionChanged = prevSessionIdRef.current !== activeSessionId
-    prevSessionIdRef.current = activeSessionId
-
-    if (isSessionChanged) {
-      // Pindah sesi (atau proyek baru): Langsung posisikan scroll di bawah secara instan
-      messagesEndRef.current?.scrollIntoView({ behavior: 'auto' })
-    } else {
-      // Di dalam sesi yang sama (pesan baru dikirim atau respon AI/streaming): Gunakan smooth scroll
-      const hasNewMessages = messages.length > prevMessageCountRef.current
-      if (hasNewMessages || isLoading) {
-        messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' })
+    return () => {
+      if (scrollRafRef.current != null) {
+        cancelAnimationFrame(scrollRafRef.current)
       }
     }
+  }, [])
 
+  // Scroll to bottom after session history is loaded and painted
+  useLayoutEffect(() => {
+    if (!activeSessionId || pendingSessionScrollRef.current !== activeSessionId) return
+    scrollContainerToBottom(scrollContainerRef.current, 'auto')
+    pendingSessionScrollRef.current = null
+    skipPinnedScrollRef.current = true
     prevMessageCountRef.current = messages.length
-  }, [messages, isLoading, activeSessionId])
+    syncScrollButtonVisibility()
+  }, [messages, activeSessionId, syncScrollButtonVisibility])
+
+  // Auto-scroll within session when user is pinned to bottom
+  useLayoutEffect(() => {
+    if (!activeSessionId) return
+    if (skipPinnedScrollRef.current) {
+      skipPinnedScrollRef.current = false
+      return
+    }
+
+    const el = scrollContainerRef.current
+    if (!el || !isNearBottom(el)) {
+      prevMessageCountRef.current = messages.length
+      syncScrollButtonVisibility()
+      return
+    }
+
+    const hasNewMessages = messages.length > prevMessageCountRef.current
+    if (hasNewMessages) {
+      scrollContainerToBottom(el, 'smooth')
+    } else if (isLoading) {
+      scrollContainerToBottom(el, 'auto')
+    }
+    prevMessageCountRef.current = messages.length
+    syncScrollButtonVisibility()
+  }, [messages, isLoading, activeSessionId, syncScrollButtonVisibility])
+
+  // Follow tool-call accordion growth while pinned to bottom
+  useLayoutEffect(() => {
+    if (!activeSessionId || skipPinnedScrollRef.current) return
+    schedulePinnedScroll('auto')
+  }, [toolCallsMap, activeSessionId, schedulePinnedScroll])
 
   const handleClearHistory = async () => {
     if (activeSessionId) {
@@ -256,6 +326,7 @@ export default function ChatPanel({
       if (res.success) {
         // Load history baru yang telah diringkas
         const history = await loadHistory(activeSessionId)
+        pendingSessionScrollRef.current = activeSessionId
         setMessages(history)
         refreshTokenBase()
       } else {
@@ -390,17 +461,23 @@ export default function ChatPanel({
         <ResizablePanelGroup orientation="horizontal">
           {/* Chat Messages & Input Panel */}
           <ResizablePanel id="chat-area-panel" defaultSize="75%" minSize="40%">
-            <div className="flex-grow flex flex-col h-full min-w-0">
-              <ChatMessageList
-                messages={messages}
-                toolCallsMap={toolCallsMap}
-                isLoading={isLoading || isManualCompacting}
-                isCompressingContext={isCompressingContext || isManualCompacting}
-                hasApiKey={hasApiKey}
-                messagesEndRef={messagesEndRef}
-                onOpenSettings={onOpenSettings}
-                onEditMessage={handleEditMessage}
-              />
+            <div className="grow flex flex-col h-full min-w-0">
+              <div className="relative flex flex-1 flex-col min-h-0">
+                <ChatMessageList
+                  messages={messages}
+                  toolCallsMap={toolCallsMap}
+                  isLoading={isLoading || isManualCompacting}
+                  isCompressingContext={isCompressingContext || isManualCompacting}
+                  hasApiKey={hasApiKey}
+                  activeSessionId={activeSessionId}
+                  messagesEndRef={messagesEndRef}
+                  scrollContainerRef={scrollContainerRef}
+                  onScroll={handleMessageListScroll}
+                  onOpenSettings={onOpenSettings}
+                  onEditMessage={handleEditMessage}
+                />
+                <ScrollToBottomButton visible={showScrollButton} onClick={handleScrollToBottom} />
+              </div>
 
               <ChatInputBar
                 input={input}

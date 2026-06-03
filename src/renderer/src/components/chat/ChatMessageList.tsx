@@ -7,7 +7,10 @@ interface Props {
   isLoading: boolean
   isCompressingContext: boolean
   hasApiKey: boolean
+  activeSessionId: string | null
   messagesEndRef: React.RefObject<HTMLDivElement | null>
+  scrollContainerRef: React.RefObject<HTMLDivElement | null>
+  onScroll: () => void
   onOpenSettings: () => void
   onEditMessage: (messageId: string, newContent: string) => void
 }
@@ -18,15 +21,23 @@ export default function ChatMessageList({
   isLoading,
   isCompressingContext,
   hasApiKey,
+  activeSessionId,
   messagesEndRef,
+  scrollContainerRef,
+  onScroll,
   onOpenSettings,
   onEditMessage
 }: Props): React.JSX.Element {
   return (
-    <div className="flex-1 overflow-y-auto p-4 space-y-4">
+    <div
+      key={activeSessionId ?? 'no-session'}
+      ref={scrollContainerRef}
+      onScroll={onScroll}
+      className="flex-1 overflow-y-auto p-4 space-y-4"
+    >
       {messages.length === 0 && (
         <div className="flex flex-col items-center justify-center h-full text-center">
-          <div className="w-16 h-16 rounded-2xl bg-gradient-to-br from-accent/20 to-accent/10 flex items-center justify-center mb-4 border border-accent/10">
+          <div className="w-16 h-16 rounded-2xl bg-linear-to-br from-accent/20 to-accent/10 flex items-center justify-center mb-4 border border-accent/10">
             <span className="text-3xl">🤖</span>
           </div>
           <h2 className="text-lg font-semibold text-foreground mb-1">MyAgent</h2>

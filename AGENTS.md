@@ -689,6 +689,8 @@ Pertanyaan user yang terlihat “polos” sering **bukan** penyebab langsung —
 
    ```bash
    bun run typecheck
+   bun run format
+   bun run lint
    bun run build
    bun scratch/test-agentrouter-sanitize.ts   # jika ubah agentrouter-sanitize.ts
    ```
