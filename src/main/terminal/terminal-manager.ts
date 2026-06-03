@@ -252,7 +252,9 @@ class TerminalManager {
     const session = this.sessions.get(sessionId)
     if (session) {
       try {
-        session.ptyProcess.resize(cols, rows)
+        if (cols > 0 && rows > 0) {
+          session.ptyProcess.resize(cols, rows)
+        }
       } catch (err) {
         console.warn(`Gagal me-resize terminal ${sessionId}:`, err)
       }

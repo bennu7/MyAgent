@@ -65,12 +65,13 @@ export function useXterm(sessionId: string | null): UseXtermResult {
     fitAddonRef.current = fitAddon
 
     term.open(containerRef.current)
-    fitAddon.fit()
-
     setTerminal(term)
 
-    // Send initial size
-    window.api.terminal.resize(sessionId, term.cols, term.rows)
+    // Only fit and send size initially if dimensions are positive
+    if (containerRef.current.clientWidth > 0 && containerRef.current.clientHeight > 0) {
+      fitAddon.fit()
+      window.api.terminal.resize(sessionId, term.cols, term.rows)
+    }
 
     // Handle user input -> write to PTY
     const onDataDisposable = term.onData((data) => {
@@ -150,25 +151,41 @@ export function useXterm(sessionId: string | null): UseXtermResult {
   const resizeTimeoutRef = useRef<number | null>(null)
   const fit = () => {
     if (fitAddonRef.current && terminal && sessionId) {
-      fitAddonRef.current.fit()
+      try {
+        const container = containerRef.current
+        if (container && container.clientWidth > 0 && container.clientHeight > 0) {
+          fitAddonRef.current.fit()
 
-      if (resizeTimeoutRef.current) {
-        window.clearTimeout(resizeTimeoutRef.current)
+          if (resizeTimeoutRef.current) {
+            window.clearTimeout(resizeTimeoutRef.current)
+          }
+
+          resizeTimeoutRef.current = window.setTimeout(() => {
+            if (terminal.cols > 0 && terminal.rows > 0) {
+              window.api.terminal.resize(sessionId, terminal.cols, terminal.rows)
+            }
+          }, 150) // 150ms debounce
+        }
+      } catch (e) {
+        console.warn('Xterm fit addon failed:', e)
       }
-
-      resizeTimeoutRef.current = window.setTimeout(() => {
-        window.api.terminal.resize(sessionId, terminal.cols, terminal.rows)
-      }, 150) // 150ms debounce
     }
   }
 
-  // Handle auto-fit on window resize
+  // Handle auto-fit on container element resize (e.g. dragging panels, collapsing sidebar)
   useEffect(() => {
-    if (!sessionId) return
+    if (!containerRef.current || !terminal || !sessionId) return
 
-    window.addEventListener('resize', fit)
+    const resizeObserver = new ResizeObserver(() => {
+      fit()
+    })
+    resizeObserver.observe(containerRef.current)
+
+    // Trigger an initial fit check
+    fit()
+
     return () => {
-      window.removeEventListener('resize', fit)
+      resizeObserver.disconnect()
       if (resizeTimeoutRef.current) {
         window.clearTimeout(resizeTimeoutRef.current)
       }
