@@ -259,14 +259,32 @@ export default function ChatPanel({
     }
   }, [])
 
+  // Scroll to bottom as soon as the user switches session (before async history load)
+  useLayoutEffect(() => {
+    if (!activeSessionId) return
+    pendingSessionScrollRef.current = activeSessionId
+    skipPinnedScrollRef.current = true
+    scrollContainerToBottom(scrollContainerRef.current, 'auto')
+    prevMessageCountRef.current = 0
+    syncScrollButtonVisibility()
+  }, [activeSessionId, syncScrollButtonVisibility])
+
   // Scroll to bottom after session history is loaded and painted
   useLayoutEffect(() => {
     if (!activeSessionId || pendingSessionScrollRef.current !== activeSessionId) return
-    scrollContainerToBottom(scrollContainerRef.current, 'auto')
-    pendingSessionScrollRef.current = null
+    const el = scrollContainerRef.current
+    scrollContainerToBottom(el, 'auto')
     skipPinnedScrollRef.current = true
     prevMessageCountRef.current = messages.length
     syncScrollButtonVisibility()
+
+    const frameId = requestAnimationFrame(() => {
+      scrollContainerToBottom(el, 'auto')
+      pendingSessionScrollRef.current = null
+      syncScrollButtonVisibility()
+    })
+
+    return () => cancelAnimationFrame(frameId)
   }, [messages, activeSessionId, syncScrollButtonVisibility])
 
   // Auto-scroll within session when user is pinned to bottom
@@ -469,7 +487,7 @@ export default function ChatPanel({
                   isLoading={isLoading || isManualCompacting}
                   isCompressingContext={isCompressingContext || isManualCompacting}
                   hasApiKey={hasApiKey}
-                  activeSessionId={activeSessionId}
+                  activeProjectId={activeProject?.id ?? null}
                   messagesEndRef={messagesEndRef}
                   scrollContainerRef={scrollContainerRef}
                   onScroll={handleMessageListScroll}

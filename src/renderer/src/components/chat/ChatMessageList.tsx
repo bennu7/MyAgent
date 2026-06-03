@@ -7,7 +7,7 @@ interface Props {
   isLoading: boolean
   isCompressingContext: boolean
   hasApiKey: boolean
-  activeSessionId: string | null
+  activeProjectId: string | null
   messagesEndRef: React.RefObject<HTMLDivElement | null>
   scrollContainerRef: React.RefObject<HTMLDivElement | null>
   onScroll: () => void
@@ -21,7 +21,7 @@ export default function ChatMessageList({
   isLoading,
   isCompressingContext,
   hasApiKey,
-  activeSessionId,
+  activeProjectId,
   messagesEndRef,
   scrollContainerRef,
   onScroll,
@@ -30,7 +30,7 @@ export default function ChatMessageList({
 }: Props): React.JSX.Element {
   return (
     <div
-      key={activeSessionId ?? 'no-session'}
+      key={activeProjectId ?? 'no-project'}
       ref={scrollContainerRef}
       onScroll={onScroll}
       className="flex-1 overflow-y-auto p-4 space-y-4"
