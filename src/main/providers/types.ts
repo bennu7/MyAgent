@@ -29,11 +29,19 @@ export interface ToolResult {
   result: Record<string, unknown>
 }
 
+export interface StreamChunk {
+  text?: string
+  toolCallStart?: { id: string; name: string }
+  toolCallArgs?: { id: string; args: string }
+  toolCallEnd?: { id: string }
+}
+
 export interface GenerateRequest {
   model: string
   system?: string
   messages: Message[]
   tools?: ToolDefinition[]
+  onChunk?: (chunk: StreamChunk) => void
 }
 
 export interface GenerateResult {

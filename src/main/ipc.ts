@@ -658,6 +658,13 @@ export function registerIpcHandlers(): void {
       // Track this execution
       activeExecutions.set(messageId, { cancelled: false })
 
+      // Create streaming callback for real-time chunk emission
+      const onChunk = (chunk: { text?: string }) => {
+        if (chunk.text) {
+          event.sender.send('agent:stream', { chunk: chunk.text, messageId })
+        }
+      }
+
       try {
         const selectedModel = model
         const provider = providerGateway.getProviderForModel(selectedModel)
@@ -723,7 +730,8 @@ export function registerIpcHandlers(): void {
           model: selectedModel,
           system: systemPrompt,
           messages,
-          tools: tools.length > 0 ? tools : undefined
+          tools: tools.length > 0 ? tools : undefined,
+          onChunk
         })
         const totalUsage = {
           inputTokens: response.usage?.inputTokens || 0,
@@ -956,7 +964,8 @@ export function registerIpcHandlers(): void {
             model: selectedModel,
             system: systemPrompt,
             messages,
-            tools: tools.length > 0 ? tools : undefined
+            tools: tools.length > 0 ? tools : undefined,
+            onChunk
           })
           totalUsage.inputTokens += response.usage?.inputTokens || 0
           totalUsage.outputTokens += response.usage?.outputTokens || 0
@@ -973,7 +982,8 @@ export function registerIpcHandlers(): void {
 
         const needsFinalSynthesis =
           stoppedReason === 'max_steps' ||
-          (Boolean(response.toolCalls?.length) && !response.text?.trim())
+          (Boolean(response.toolCalls?.length) && !response.text?.trim()) ||
+          (steps > 0 && !response.text?.trim() && !response.toolCalls?.length)
 
         if (needsFinalSynthesis) {
           if (response.toolCalls?.length) {
@@ -984,9 +994,14 @@ export function registerIpcHandlers(): void {
             })
           }
 
+          const isEmptyResponse = !response.text?.trim() && !response.toolCalls?.length
           messages.push({
             role: 'user',
-            content: buildMaxStepsWrapUpMessage(useEnglishPrompt, maxSteps)
+            content: isEmptyResponse
+              ? useEnglishPrompt
+                ? 'Summarize your findings and provide recommendations in Indonesian.'
+                : 'Ringkas temuanmu dan berikan rekomendasi dalam bahasa Indonesia.'
+              : buildMaxStepsWrapUpMessage(useEnglishPrompt, maxSteps)
           })
 
           const contextLimit = tokenManager.getModelContextLimit(selectedModel, availableModels)
@@ -1004,7 +1019,8 @@ export function registerIpcHandlers(): void {
             model: selectedModel,
             system: systemPrompt,
             messages,
-            tools: undefined
+            tools: undefined,
+            onChunk
           })
           totalUsage.inputTokens += finalResponse.usage?.inputTokens || 0
           totalUsage.outputTokens += finalResponse.usage?.outputTokens || 0
@@ -1021,16 +1037,7 @@ export function registerIpcHandlers(): void {
         }
         const executionDuration = Date.now() - executionStartTime
 
-        // ── 6. Stream response ───────────────────────────────────
-        const parts = fullResponse.split(/(?<!\b\d+)(?<!\b[a-zA-Z])(?<=[.!?])(\s+)/)
-        for (const part of parts) {
-          if (part) {
-            event.sender.send('agent:stream', { chunk: part, messageId })
-            await new Promise((resolve) => setTimeout(resolve, part.trim() ? 50 : 5))
-          }
-        }
-
-        // ── 7. Save assistant response ───────────────────────────
+        // ── 6. Save assistant response ───────────────────────────
         let assistantId = ''
         if (projectId && sessionId) {
           assistantId = conversationService.saveMessage(
