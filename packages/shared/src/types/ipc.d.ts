@@ -76,7 +76,9 @@ export interface IpcApi {
       model?: string,
       options?: { projectId?: string; messageId?: string; sessionId?: string; maxSteps?: number }
     ) => Promise<unknown>
-    onStream: (callback: (data: { chunk: string; messageId: string }) => void) => () => void
+    onStream: (
+      callback: (data: { chunk: string; messageId: string; sessionId?: string }) => void
+    ) => () => void
     onStreamEnd: (
       callback: (data: {
         messageId: string
@@ -86,6 +88,7 @@ export interface IpcApi {
         stoppedReason?: 'completed' | 'max_steps'
         steps?: number
         maxSteps?: number
+        sessionId?: string
       }) => void
     ) => () => void
     onCompressing: (
@@ -94,6 +97,7 @@ export interface IpcApi {
         status: 'started'
         contextLimit: number
         reserve: number
+        sessionId?: string
       }) => void
     ) => () => void
     onCompressed: (
@@ -102,6 +106,7 @@ export interface IpcApi {
         status: 'completed'
         estimatedTokens: number
         contextLimit: number
+        sessionId?: string
       }) => void
     ) => () => void
     onToolCall: (
@@ -111,6 +116,7 @@ export interface IpcApi {
         toolArgs: Record<string, unknown>
         messageId: string
         status: 'executing'
+        sessionId?: string
       }) => void
     ) => () => void
     onToolCallComplete: (
@@ -121,6 +127,7 @@ export interface IpcApi {
         messageId: string
         status: 'completed'
         result: unknown
+        sessionId?: string
       }) => void
     ) => () => void
     stop: (agentId: string) => Promise<void>

@@ -369,7 +369,8 @@ async function prepareMessagesWithinBudget({
     messageId,
     status: 'started',
     contextLimit,
-    reserve: OUTPUT_TOKEN_RESERVE
+    reserve: OUTPUT_TOKEN_RESERVE,
+    sessionId
   })
 
   if (projectId && sessionId) {
@@ -415,7 +416,8 @@ async function prepareMessagesWithinBudget({
       messages: finalMessages,
       tools
     }),
-    contextLimit
+    contextLimit,
+    sessionId
   })
 
   return finalMessages
@@ -711,6 +713,9 @@ export function registerIpcHandlers(): void {
         const toolCallsToSave: any[] = []
 
         logAgentRequest(agentId, selectedModel, prompt, systemPrompt, toolRegistry.list().length)
+        if (activeExecutions.get(messageId)?.cancelled) {
+          throw new Error('Agent execution cancelled by user')
+        }
         logProviderAPICall(
           provider.id,
           selectedModel,
@@ -725,6 +730,9 @@ export function registerIpcHandlers(): void {
           messages,
           tools: tools.length > 0 ? tools : undefined
         })
+        if (activeExecutions.get(messageId)?.cancelled) {
+          throw new Error('Agent execution cancelled by user')
+        }
         const totalUsage = {
           inputTokens: response.usage?.inputTokens || 0,
           outputTokens: response.usage?.outputTokens || 0
@@ -757,6 +765,10 @@ export function registerIpcHandlers(): void {
           // Execute tools
           const toolResults: any[] = []
           for (const tc of response.toolCalls) {
+            if (activeExecutions.get(messageId)?.cancelled) {
+              console.log(`Agent execution cancelled before tool call ${tc.name}`)
+              throw new Error('Agent execution cancelled by user')
+            }
             console.log(`Tool call [step ${steps + 1}]: ${tc.name}`)
             logToolCall(agentId, steps + 1, tc.name, tc.args)
 
@@ -765,7 +777,8 @@ export function registerIpcHandlers(): void {
               toolName: tc.name,
               toolArgs: tc.args,
               messageId,
-              status: 'executing'
+              status: 'executing',
+              sessionId
             })
 
             let result: any
@@ -905,7 +918,8 @@ export function registerIpcHandlers(): void {
               toolArgs: tc.args,
               messageId,
               status: 'completed',
-              result
+              result,
+              sessionId
             })
 
             toolResults.push({
@@ -945,6 +959,10 @@ export function registerIpcHandlers(): void {
           )
 
           // Continue conversation
+          if (activeExecutions.get(messageId)?.cancelled) {
+            console.log(`Agent execution cancelled before model generate`)
+            throw new Error('Agent execution cancelled by user')
+          }
           logProviderAPICall(
             provider.id,
             selectedModel,
@@ -958,6 +976,9 @@ export function registerIpcHandlers(): void {
             messages,
             tools: tools.length > 0 ? tools : undefined
           })
+          if (activeExecutions.get(messageId)?.cancelled) {
+            throw new Error('Agent execution cancelled by user')
+          }
           totalUsage.inputTokens += response.usage?.inputTokens || 0
           totalUsage.outputTokens += response.usage?.outputTokens || 0
           logProviderAPIResponse(provider.id, selectedModel, 0, response.finishReason, {
@@ -969,6 +990,10 @@ export function registerIpcHandlers(): void {
           logAIResponse(agentId, steps + 1, callCount > 0 ? 'mixed' : 'text', textLength, callCount)
 
           steps++
+        }
+
+        if (activeExecutions.get(messageId)?.cancelled) {
+          throw new Error('Agent execution cancelled by user')
         }
 
         const needsFinalSynthesis =
@@ -997,6 +1022,9 @@ export function registerIpcHandlers(): void {
             tokenManager.getTokenBudget(contextLimit)
           )
 
+          if (activeExecutions.get(messageId)?.cancelled) {
+            throw new Error('Agent execution cancelled by user')
+          }
           logProviderAPICall(provider.id, selectedModel, JSON.stringify(messages).length, 0, {
             verbose: VERBOSE_API
           })
@@ -1006,12 +1034,19 @@ export function registerIpcHandlers(): void {
             messages,
             tools: undefined
           })
+          if (activeExecutions.get(messageId)?.cancelled) {
+            throw new Error('Agent execution cancelled by user')
+          }
           totalUsage.inputTokens += finalResponse.usage?.inputTokens || 0
           totalUsage.outputTokens += finalResponse.usage?.outputTokens || 0
           logProviderAPIResponse(provider.id, selectedModel, 0, finalResponse.finishReason, {
             verbose: VERBOSE_API
           })
           response = finalResponse
+        }
+
+        if (activeExecutions.get(messageId)?.cancelled) {
+          throw new Error('Agent execution cancelled by user')
         }
 
         fullResponse =
@@ -1024,8 +1059,11 @@ export function registerIpcHandlers(): void {
         // ── 6. Stream response ───────────────────────────────────
         const parts = fullResponse.split(/(?<!\b\d+)(?<!\b[a-zA-Z])(?<=[.!?])(\s+)/)
         for (const part of parts) {
+          if (activeExecutions.get(messageId)?.cancelled) {
+            throw new Error('Agent execution cancelled by user')
+          }
           if (part) {
-            event.sender.send('agent:stream', { chunk: part, messageId })
+            event.sender.send('agent:stream', { chunk: part, messageId, sessionId })
             await new Promise((resolve) => setTimeout(resolve, part.trim() ? 50 : 5))
           }
         }
@@ -1075,7 +1113,8 @@ export function registerIpcHandlers(): void {
           durationMs: executionDuration,
           stoppedReason,
           steps,
-          maxSteps
+          maxSteps,
+          sessionId
         })
 
         logAgentCompletion(agentId, steps, fullResponse.length, executionDuration)

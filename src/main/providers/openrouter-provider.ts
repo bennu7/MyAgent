@@ -10,34 +10,47 @@ import type {
 import { toolRegistry } from '../tools/tool-registry'
 import { customModelService } from '../services/custom-model-service'
 
-function messageToOpenRouterMessage(msg: Message): Record<string, unknown> {
+function messageToOpenRouterMessages(msg: Message): Record<string, unknown>[] {
   if (msg.role === 'tool') {
-    return {
-      role: 'tool',
-      content: msg.content,
-      tool_call_id: msg.toolResults?.[0]?.callId || ''
+    if (msg.toolResults && msg.toolResults.length > 0) {
+      return msg.toolResults.map((tr) => ({
+        role: 'tool',
+        content: typeof tr.result === 'string' ? tr.result : JSON.stringify(tr.result),
+        tool_call_id: tr.callId
+      }))
     }
+    return [
+      {
+        role: 'tool',
+        content: msg.content,
+        tool_call_id: ''
+      }
+    ]
   }
 
   if (msg.toolCalls) {
-    return {
-      role: 'assistant',
-      content: msg.content,
-      tool_calls: msg.toolCalls.map((tc) => ({
-        id: tc.id,
-        type: 'function',
-        function: {
-          name: tc.name,
-          arguments: JSON.stringify(tc.args)
-        }
-      }))
-    }
+    return [
+      {
+        role: 'assistant',
+        content: msg.content,
+        tool_calls: msg.toolCalls.map((tc) => ({
+          id: tc.id,
+          type: 'function',
+          function: {
+            name: tc.name,
+            arguments: JSON.stringify(tc.args)
+          }
+        }))
+      }
+    ]
   }
 
-  return {
-    role: msg.role === 'assistant' ? 'assistant' : 'user',
-    content: msg.content
-  }
+  return [
+    {
+      role: msg.role === 'assistant' ? 'assistant' : 'user',
+      content: msg.content
+    }
+  ]
 }
 
 export class OpenRouterProvider implements ModelProvider {
@@ -135,7 +148,7 @@ export class OpenRouterProvider implements ModelProvider {
       messages.push({ role: 'system', content: req.system })
     }
 
-    messages.push(...req.messages.map((msg) => messageToOpenRouterMessage(msg)))
+    messages.push(...req.messages.flatMap((msg) => messageToOpenRouterMessages(msg)))
 
     const tools = req.tools && req.tools.length > 0 ? toolRegistry.toOpenAIFormat() : undefined
 

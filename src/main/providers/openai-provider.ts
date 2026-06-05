@@ -12,34 +12,47 @@ import { toolRegistry } from '../tools/tool-registry'
 
 const CURATED_MODELS = ['gpt-4o', 'gpt-4o-mini', 'o3-mini', 'o1-mini']
 
-function messageToOpenAIMessage(msg: Message): OpenAI.ChatCompletionMessageParam {
+function messageToOpenAIMessages(msg: Message): OpenAI.ChatCompletionMessageParam[] {
   if (msg.role === 'tool') {
-    return {
-      role: 'tool',
-      content: msg.content,
-      tool_call_id: msg.toolResults?.[0]?.callId || ''
+    if (msg.toolResults && msg.toolResults.length > 0) {
+      return msg.toolResults.map((tr) => ({
+        role: 'tool' as const,
+        content: typeof tr.result === 'string' ? tr.result : JSON.stringify(tr.result),
+        tool_call_id: tr.callId
+      }))
     }
+    return [
+      {
+        role: 'tool' as const,
+        content: msg.content,
+        tool_call_id: ''
+      }
+    ]
   }
 
   if (msg.toolCalls) {
-    return {
-      role: 'assistant',
-      content: msg.content,
-      tool_calls: msg.toolCalls.map((tc) => ({
-        id: tc.id,
-        type: 'function',
-        function: {
-          name: tc.name,
-          arguments: JSON.stringify(tc.args)
-        }
-      }))
-    }
+    return [
+      {
+        role: 'assistant' as const,
+        content: msg.content,
+        tool_calls: msg.toolCalls.map((tc) => ({
+          id: tc.id,
+          type: 'function' as const,
+          function: {
+            name: tc.name,
+            arguments: JSON.stringify(tc.args)
+          }
+        }))
+      }
+    ]
   }
 
-  return {
-    role: msg.role === 'assistant' ? 'assistant' : 'user',
-    content: msg.content
-  }
+  return [
+    {
+      role: msg.role === 'assistant' ? ('assistant' as const) : ('user' as const),
+      content: msg.content
+    }
+  ]
 }
 
 export class OpenAIProvider implements ModelProvider {
@@ -88,7 +101,7 @@ export class OpenAIProvider implements ModelProvider {
       messages.push({ role: 'system', content: req.system })
     }
 
-    messages.push(...req.messages.map((msg) => messageToOpenAIMessage(msg)))
+    messages.push(...req.messages.flatMap((msg) => messageToOpenAIMessages(msg)))
 
     const tools = req.tools && req.tools.length > 0 ? toolRegistry.toOpenAIFormat() : undefined
 

@@ -1,4 +1,5 @@
 import { create } from 'zustand'
+import { Message } from '../types/chat'
 
 export interface ChatSession {
   id: string
@@ -14,17 +15,24 @@ interface ChatSessionState {
   sessions: ChatSession[]
   activeSessionId: string | null
   isLoaded: boolean
+  runningSessionIds: Record<string, boolean>
+  messagesBySession: Record<string, Message[]>
   loadSessions: (projectId: string) => Promise<void>
   setActiveSessionId: (id: string | null) => void
   createSession: (projectId: string, title?: string) => Promise<ChatSession>
   deleteSession: (id: string, projectId: string) => Promise<void>
   renameSession: (id: string, title: string) => Promise<void>
+  setSessionRunning: (sessionId: string, running: boolean) => void
+  setSessionMessages: (sessionId: string, messages: Message[]) => void
+  updateSessionMessages: (sessionId: string, updater: (prev: Message[]) => Message[]) => void
 }
 
 export const useChatSessionStore = create<ChatSessionState>((set, get) => ({
   sessions: [],
   activeSessionId: null,
   isLoaded: false,
+  runningSessionIds: {},
+  messagesBySession: {},
 
   loadSessions: async (projectId: string) => {
     set({ isLoaded: false })
@@ -83,5 +91,36 @@ export const useChatSessionStore = create<ChatSessionState>((set, get) => ({
       sessions: state.sessions.map((s) => (s.id === id ? { ...s, title } : s))
     }))
     await window.api.chatSession.rename(id, title)
+  },
+
+  setSessionRunning: (sessionId, running) => {
+    set((state) => ({
+      runningSessionIds: {
+        ...state.runningSessionIds,
+        [sessionId]: running
+      }
+    }))
+  },
+
+  setSessionMessages: (sessionId, messages) => {
+    set((state) => ({
+      messagesBySession: {
+        ...state.messagesBySession,
+        [sessionId]: messages
+      }
+    }))
+  },
+
+  updateSessionMessages: (sessionId, updater) => {
+    set((state) => {
+      const prevMessages = state.messagesBySession[sessionId] || []
+      const updatedMessages = updater(prevMessages)
+      return {
+        messagesBySession: {
+          ...state.messagesBySession,
+          [sessionId]: updatedMessages
+        }
+      }
+    })
   }
 }))

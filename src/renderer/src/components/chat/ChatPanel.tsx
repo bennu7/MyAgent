@@ -40,9 +40,19 @@ export default function ChatPanel({
   const { activeProject } = useProjects()
   const { loadHistory, clearHistory } = useChatHistory()
 
-  const { sessions, activeSessionId } = useChatSessionStore()
+  const { sessions, activeSessionId, messagesBySession } = useChatSessionStore()
+  const messages = activeSessionId ? messagesBySession[activeSessionId] || [] : []
 
-  const [messages, setMessages] = useState<Message[]>([])
+  const setMessages = useCallback(
+    (updater: React.SetStateAction<Message[]>) => {
+      if (!activeSessionId) return
+      useChatSessionStore.getState().updateSessionMessages(activeSessionId, (prev) => {
+        return typeof updater === 'function' ? (updater as any)(prev) : updater
+      })
+    },
+    [activeSessionId]
+  )
+
   const [openDropdown, setOpenDropdown] = useState<'agent' | 'model' | null>(null)
   const [lastTokenUsage, setLastTokenUsage] = useState<{
     inputTokens: number
@@ -562,7 +572,7 @@ export default function ChatPanel({
                 availableModels={availableModels}
                 onInputChange={setInput}
                 onSend={handleSendMessage}
-                onCancel={handleCancel}
+                onCancel={() => handleCancel()}
                 setOpenDropdown={setOpenDropdown}
               />
             </div>

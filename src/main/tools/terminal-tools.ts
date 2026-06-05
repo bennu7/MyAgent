@@ -8,6 +8,8 @@ import { join } from 'path'
 
 const ANSI_ESCAPE_PATTERN = /\u001b\[[0-9;?]*[ -/]*[@-~]/g
 const ZSH_AUTOCOMPLETE_NOISE = /^(?:\(%?\)|%|>\s*$|\(\)\s*$|cmdand\s+cmdand\s+cmdand)/
+const INTERACTIVE_PROMPT_REGEX =
+  /(?:mysql|mariadb|sqlite\d*|postgres)>\s*$|[\w.-]+(?:=>|=\#)\s*$|>>>\s*$|^\s*>\s*$/i
 
 function cleanTerminalOutputLines(lines: string[]): string[] {
   return lines
@@ -306,14 +308,23 @@ async function handleTerminalExec(
         })
       }, timeoutMs)
 
+      const currentCleanHistory = cleanTerminalOutputText(maskSecrets(session.buffer.join('')))
+      const historyLines = currentCleanHistory.split('\n')
+      const lastHistoryLine = historyLines[historyLines.length - 1] || ''
+      const isInteractive = INTERACTIVE_PROMPT_REGEX.test(lastHistoryLine.trim())
+
       const initialBufferLength = session.buffer.length
       let lastCheckedIndex = initialBufferLength
 
-      // We'll write the command followed by the exit code echo sentinel
-      const sentinel = `__CMD_FINISHED_CODE_${Math.random().toString(36).slice(2)}__`
+      let fullCommand = ''
+      let sentinel = ''
 
-      // Send the command and command status echo
-      const fullCommand = `(${command}); echo ""; echo "${sentinel}_$?"\r`
+      if (isInteractive) {
+        fullCommand = `${command}\r`
+      } else {
+        sentinel = `__CMD_FINISHED_CODE_${Math.random().toString(36).slice(2)}__`
+        fullCommand = `(${command}); echo ""; echo "${sentinel}_$?"\r`
+      }
 
       terminalManager.write(sessionId, fullCommand)
 
@@ -330,34 +341,65 @@ async function handleTerminalExec(
           outputBuffer += newData
           lastCheckedIndex = currentBuffer.length
 
-          // Check if sentinel is in output
-          const match = outputBuffer.match(new RegExp(`${sentinel}_(\\d+)`))
-          if (match) {
-            clearTimeout(timeoutTimer)
-            clearInterval(intervalTimer)
-            cleanup()
+          if (isInteractive) {
+            const cleanOutput = cleanTerminalOutputText(maskSecrets(outputBuffer))
+            const lines = cleanOutput.split('\n')
+            const lastLine = lines[lines.length - 1] || ''
 
-            const exitCode = parseInt(match[1], 10)
-            const cleanOutput = cleanTerminalOutputText(
-              maskSecrets(
-                outputBuffer.replace(new RegExp(`\\r?\\n?${sentinel}_\\d+\\r?\\n?`), '').trim()
+            if (
+              INTERACTIVE_PROMPT_REGEX.test(lastLine.trim()) &&
+              outputBuffer.length > command.length
+            ) {
+              clearTimeout(timeoutTimer)
+              clearInterval(intervalTimer)
+              cleanup()
+
+              const logPath = saveLogFile(cleanOutput)
+              updateCommandDb(0, false, cleanOutput, logPath)
+
+              resolvePromise({
+                success: true,
+                sessionId,
+                commandId,
+                command,
+                exitCode: 0,
+                timedOut: false,
+                output: cleanOutput,
+                outputTruncated: false,
+                startedAt,
+                endedAt: new Date().toISOString()
+              })
+            }
+          } else {
+            // Check if sentinel is in output
+            const match = outputBuffer.match(new RegExp(`${sentinel}_(\\d+)`))
+            if (match) {
+              clearTimeout(timeoutTimer)
+              clearInterval(intervalTimer)
+              cleanup()
+
+              const exitCode = parseInt(match[1], 10)
+              const cleanOutput = cleanTerminalOutputText(
+                maskSecrets(
+                  outputBuffer.replace(new RegExp(`\\r?\\n?${sentinel}_\\d+\\r?\\n?`), '').trim()
+                )
               )
-            )
-            const logPath = saveLogFile(cleanOutput)
-            updateCommandDb(exitCode, false, cleanOutput, logPath)
+              const logPath = saveLogFile(cleanOutput)
+              updateCommandDb(exitCode, false, cleanOutput, logPath)
 
-            resolvePromise({
-              success: exitCode === 0,
-              sessionId,
-              commandId,
-              command,
-              exitCode,
-              timedOut: false,
-              output: cleanOutput,
-              outputTruncated: false,
-              startedAt,
-              endedAt: new Date().toISOString()
-            })
+              resolvePromise({
+                success: exitCode === 0,
+                sessionId,
+                commandId,
+                command,
+                exitCode,
+                timedOut: false,
+                output: cleanOutput,
+                outputTruncated: false,
+                startedAt,
+                endedAt: new Date().toISOString()
+              })
+            }
           }
         }
 

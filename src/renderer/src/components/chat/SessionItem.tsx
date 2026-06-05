@@ -3,6 +3,7 @@ import { Button } from '../ui/button'
 import { Input } from '../ui/input'
 import { Tooltip, TooltipContent, TooltipTrigger } from '../ui/tooltip'
 import { Pencil, Archive } from 'lucide-react'
+import { useChatSessionStore } from '../../stores/chat-session-store'
 
 export interface SessionItemProps {
   session: any
@@ -22,6 +23,9 @@ export default function SessionItem({
   const [isEditing, setIsEditing] = useState(false)
   const [editTitle, setEditTitle] = useState(session.title)
   const inputRef = useRef<HTMLInputElement>(null)
+
+  const runningSessionIds = useChatSessionStore((state) => state.runningSessionIds)
+  const isSessionLoading = !!runningSessionIds[session.id]
 
   useEffect(() => {
     if (isEditing) {
@@ -59,7 +63,7 @@ export default function SessionItem({
           : 'text-muted-foreground hover:bg-muted/40 hover:text-foreground'
       }`}
     >
-      <div className="flex-1 min-w-0 mr-1.5">
+      <div className="flex-1 min-w-0 mr-1.5 flex items-center gap-1.5">
         {isEditing ? (
           <Input
             ref={inputRef}
@@ -72,7 +76,15 @@ export default function SessionItem({
             onClick={(e) => e.stopPropagation()}
           />
         ) : (
-          <span className="truncate select-none py-1 block w-full">{session.title}</span>
+          <>
+            <span className="truncate select-none py-1 block w-full">{session.title}</span>
+            {isSessionLoading && (
+              <span
+                className="w-1.5 h-1.5 rounded-full bg-accent animate-pulse shrink-0"
+                title="Running agent..."
+              />
+            )}
+          </>
         )}
       </div>
 

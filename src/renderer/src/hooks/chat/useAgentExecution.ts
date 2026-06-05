@@ -26,7 +26,6 @@ export function useAgentExecution({
   activeSessionId,
   selectedModel,
   providers,
-  setMessages,
   setLastTokenUsage,
   setLiveToolCalls,
   replacePersistedToolCalls,
@@ -35,21 +34,209 @@ export function useAgentExecution({
   onOpenSettings,
   refreshTokenBase
 }: AgentExecutionOptions) {
-  const [isLoading, setIsLoading] = useState(false)
-  const [isCompressingContext, setIsCompressingContext] = useState(false)
-  const [currentExecutionMessageId, setCurrentExecutionMessageId] = useState<string | null>(null)
+  const { runningSessionIds, setSessionRunning, updateSessionMessages } = useChatSessionStore()
 
-  const unsubscribersRef = useRef<Array<() => void>>([])
+  const isLoading = activeSessionId ? !!runningSessionIds[activeSessionId] : false
+  const [compressingSessions, setCompressingSessions] = useState<Record<string, boolean>>({})
+  const isCompressingContext = activeSessionId ? !!compressingSessions[activeSessionId] : false
 
-  const cleanupListeners = () => {
-    unsubscribersRef.current.forEach((fn) => fn())
-    unsubscribersRef.current = []
-  }
+  const activeAssistantMsgIdsRef = useRef<Record<string, string>>({})
+  const currentExecutionMessageIdsRef = useRef<Record<string, string>>({})
+  const responseStartedTimesRef = useRef<Record<string, number>>({})
+  const toolCallsRef = useRef<Record<string, Record<string, ToolCall>>>({})
 
-  // Cleanup listeners on unmount
+  // Setup streaming listeners once on mount (context-aware based on data.sessionId)
   useEffect(() => {
-    return () => cleanupListeners()
-  }, [])
+    const unsubscribeStream = window.api.agent.onStream(
+      (data: { chunk: string; messageId: string; sessionId?: string }) => {
+        const sid = data.sessionId || activeSessionId
+        if (!sid) return
+        const assistantMsgId = activeAssistantMsgIdsRef.current[sid]
+        if (assistantMsgId) {
+          updateSessionMessages(sid, (prev) =>
+            prev.map((msg) =>
+              msg.id === assistantMsgId ? { ...msg, content: msg.content + data.chunk } : msg
+            )
+          )
+        }
+      }
+    )
+
+    const unsubscribeToolCall = window.api.agent.onToolCall(
+      (data: {
+        step: number
+        toolName: string
+        toolArgs: Record<string, unknown>
+        messageId: string
+        status: 'executing'
+        sessionId?: string
+      }) => {
+        const sid = data.sessionId || activeSessionId
+        if (!sid) return
+        const assistantMsgId = activeAssistantMsgIdsRef.current[sid]
+        if (!assistantMsgId) return
+
+        const sessionToolCalls = toolCallsRef.current[sid] || {}
+        const toolCallId = `tool-${data.step}-${data.toolName}`
+        sessionToolCalls[toolCallId] = {
+          id: toolCallId,
+          step: data.step,
+          toolName: data.toolName,
+          toolArgs: data.toolArgs,
+          status: 'executing'
+        }
+        toolCallsRef.current[sid] = sessionToolCalls
+        setLiveToolCalls(assistantMsgId, Object.values(sessionToolCalls))
+      }
+    )
+
+    const unsubscribeToolCallComplete = window.api.agent.onToolCallComplete(
+      (data: {
+        step: number
+        toolName: string
+        toolArgs: Record<string, unknown>
+        messageId: string
+        status: 'completed'
+        result: unknown
+        sessionId?: string
+      }) => {
+        const sid = data.sessionId || activeSessionId
+        if (!sid) return
+        const assistantMsgId = activeAssistantMsgIdsRef.current[sid]
+        if (!assistantMsgId) return
+
+        const sessionToolCalls = toolCallsRef.current[sid] || {}
+        const toolCallId = `tool-${data.step}-${data.toolName}`
+        if (sessionToolCalls[toolCallId]) {
+          sessionToolCalls[toolCallId].status = 'completed'
+          sessionToolCalls[toolCallId].toolResult = data.result
+          setLiveToolCalls(assistantMsgId, Object.values(sessionToolCalls))
+        }
+      }
+    )
+
+    const unsubscribeCompressing = window.api.agent.onCompressing(
+      (data: { messageId: string; status: 'started'; sessionId?: string }) => {
+        const sid = data.sessionId || activeSessionId
+        if (sid) {
+          setCompressingSessions((prev) => ({ ...prev, [sid]: true }))
+        }
+      }
+    )
+
+    const unsubscribeCompressed = window.api.agent.onCompressed(
+      (data: { messageId: string; status: 'completed'; sessionId?: string }) => {
+        const sid = data.sessionId || activeSessionId
+        if (sid) {
+          setCompressingSessions((prev) => ({ ...prev, [sid]: false }))
+          refreshTokenBase?.()
+        }
+      }
+    )
+
+    const unsubscribeStreamEnd = window.api.agent.onStreamEnd(
+      async (data: {
+        messageId: string
+        assistantId?: string
+        usage?: { inputTokens: number; outputTokens: number }
+        durationMs?: number
+        stoppedReason?: 'completed' | 'max_steps'
+        steps?: number
+        maxSteps?: number
+        sessionId?: string
+      }) => {
+        const sid = data.sessionId || activeSessionId
+        if (!sid) return
+
+        setSessionRunning(sid, false)
+        setCompressingSessions((prev) => ({ ...prev, [sid]: false }))
+
+        const responseStartedAt = responseStartedTimesRef.current[sid] || Date.now()
+        const responseDurationMs = data.durationMs ?? Date.now() - responseStartedAt
+        const assistantMsgId = activeAssistantMsgIdsRef.current[sid]
+
+        if (assistantMsgId) {
+          clearModelCongestion(selectedModel)
+
+          if (data.usage) {
+            setLastTokenUsage({
+              inputTokens: data.usage.inputTokens,
+              outputTokens: data.usage.outputTokens
+            })
+          }
+
+          const newAssistantId = data.assistantId
+          updateSessionMessages(sid, (prev) =>
+            prev.map((msg) =>
+              msg.id === assistantMsgId
+                ? {
+                    ...msg,
+                    id: newAssistantId || msg.id,
+                    timestamp: new Date(),
+                    responseDurationMs
+                  }
+                : msg
+            )
+          )
+
+          if (data.assistantId && activeProject?.id) {
+            const persistedAssistantId = data.assistantId
+            try {
+              const toolCalls = (await window.electron.ipcRenderer.invoke('tool-call:list', {
+                conversationId: persistedAssistantId,
+                projectId: activeProject.id
+              })) as any[]
+
+              if (toolCalls && Array.isArray(toolCalls) && toolCalls.length > 0) {
+                const formattedToolCalls = toolCalls.map((tc: any) => ({
+                  id: tc.id,
+                  step: tc.step,
+                  toolName: tc.tool_name,
+                  toolArgs:
+                    typeof tc.tool_args === 'string' ? JSON.parse(tc.tool_args) : tc.tool_args,
+                  toolResult: tc.tool_result
+                    ? typeof tc.tool_result === 'string'
+                      ? JSON.parse(tc.tool_result)
+                      : tc.tool_result
+                    : undefined,
+                  status: tc.status
+                }))
+
+                replacePersistedToolCalls(persistedAssistantId, formattedToolCalls)
+              }
+            } catch (error) {
+              console.error('Failed to load tool calls:', error)
+            }
+          }
+        }
+
+        // Clean up references for this session
+        delete currentExecutionMessageIdsRef.current[sid]
+        delete activeAssistantMsgIdsRef.current[sid]
+        delete responseStartedTimesRef.current[sid]
+        delete toolCallsRef.current[sid]
+        refreshTokenBase?.()
+      }
+    )
+
+    return () => {
+      unsubscribeStream()
+      unsubscribeToolCall()
+      unsubscribeToolCallComplete()
+      unsubscribeCompressing()
+      unsubscribeCompressed()
+      unsubscribeStreamEnd()
+    }
+  }, [
+    activeSessionId,
+    activeProject?.id,
+    selectedModel,
+    setLastTokenUsage,
+    setLiveToolCalls,
+    replacePersistedToolCalls,
+    clearModelCongestion,
+    refreshTokenBase
+  ])
 
   const handleSend = async (inputVal: string, clearInput: () => void): Promise<void> => {
     if (!inputVal.trim() || isLoading || !activeSessionId) return
@@ -68,7 +255,6 @@ export function useAgentExecution({
       const firstMessage = inputVal.trim()
       const rawTitle =
         firstMessage.length > 50 ? firstMessage.substring(0, 50) + '...' : firstMessage
-      // Bersihkan karakter baris baru agar judul tetap rapi satu baris
       const cleanTitle = rawTitle.replace(/\r?\n|\r/g, ' ')
       useChatSessionStore.getState().renameSession(activeSessionId, cleanTitle)
     }
@@ -79,14 +265,17 @@ export function useAgentExecution({
       content: inputVal.trim(),
       timestamp: new Date()
     }
-    setMessages((prev) => [...prev, userMsg])
+    updateSessionMessages(activeSessionId, (prev) => [...prev, userMsg])
     clearInput()
-    setIsLoading(true)
-    setCurrentExecutionMessageId(userMsg.id)
-    const responseStartedAt = Date.now()
+    setSessionRunning(activeSessionId, true)
+
+    currentExecutionMessageIdsRef.current[activeSessionId] = userMsg.id
+    responseStartedTimesRef.current[activeSessionId] = Date.now()
 
     // Create assistant message placeholder untuk streaming
     const assistantMsgId = crypto.randomUUID()
+    activeAssistantMsgIdsRef.current[activeSessionId] = assistantMsgId
+
     const assistantMsg: Message = {
       id: assistantMsgId,
       role: 'assistant',
@@ -94,175 +283,13 @@ export function useAgentExecution({
       agentName: activeAgent?.name || 'Executor',
       timestamp: new Date()
     }
-    setMessages((prev) => [...prev, assistantMsg])
+    updateSessionMessages(activeSessionId, (prev) => [...prev, assistantMsg])
 
     try {
       const agentId = activeAgent?.id || 'executor-agent'
 
-      // Setup streaming listeners
-      const unsubscribeStream = window.api.agent.onStream(
-        (data: { chunk: string; messageId: string }) => {
-          if (data.messageId === userMsg.id) {
-            setMessages((prev) =>
-              prev.map((msg) =>
-                msg.id === assistantMsgId ? { ...msg, content: msg.content + data.chunk } : msg
-              )
-            )
-          }
-        }
-      )
-
-      // Track tool calls during execution
-      const toolCallsDuringExecution: Record<string, ToolCall> = {}
-
-      const unsubscribeToolCall = window.api.agent.onToolCall(
-        (data: {
-          step: number
-          toolName: string
-          toolArgs: Record<string, unknown>
-          messageId: string
-          status: 'executing'
-        }) => {
-          if (data.messageId === userMsg.id) {
-            const toolCallId = `tool-${data.step}-${data.toolName}`
-            toolCallsDuringExecution[toolCallId] = {
-              id: toolCallId,
-              step: data.step,
-              toolName: data.toolName,
-              toolArgs: data.toolArgs,
-              status: 'executing'
-            }
-            // Update tool calls map to show executing state
-            setLiveToolCalls(assistantMsgId, Object.values(toolCallsDuringExecution))
-          }
-        }
-      )
-
-      const unsubscribeToolCallComplete = window.api.agent.onToolCallComplete(
-        (data: {
-          step: number
-          toolName: string
-          toolArgs: Record<string, unknown>
-          messageId: string
-          status: 'completed'
-          result: unknown
-        }) => {
-          if (data.messageId === userMsg.id) {
-            const toolCallId = `tool-${data.step}-${data.toolName}`
-            if (toolCallsDuringExecution[toolCallId]) {
-              toolCallsDuringExecution[toolCallId].status = 'completed'
-              toolCallsDuringExecution[toolCallId].toolResult = data.result
-              // Update tool calls map to show completed state
-              setLiveToolCalls(assistantMsgId, Object.values(toolCallsDuringExecution))
-            }
-          }
-        }
-      )
-
-      const unsubscribeCompressing = window.api.agent.onCompressing(
-        (data: { messageId: string; status: 'started' }) => {
-          if (data.messageId === userMsg.id) {
-            setIsCompressingContext(true)
-          }
-        }
-      )
-
-      const unsubscribeCompressed = window.api.agent.onCompressed(
-        (data: { messageId: string; status: 'completed' }) => {
-          if (data.messageId === userMsg.id) {
-            setIsCompressingContext(false)
-            refreshTokenBase?.()
-          }
-        }
-      )
-
-      const unsubscribeStreamEnd = window.api.agent.onStreamEnd(
-        async (data: {
-          messageId: string
-          assistantId?: string
-          usage?: { inputTokens: number; outputTokens: number }
-          durationMs?: number
-          stoppedReason?: 'completed' | 'max_steps'
-          steps?: number
-          maxSteps?: number
-        }) => {
-          if (data.messageId === userMsg.id) {
-            cleanupListeners()
-            setIsCompressingContext(false)
-
-            // Clear model congestion since stream successfully completed
-            clearModelCongestion(selectedModel)
-
-            if (data.usage) {
-              setLastTokenUsage({
-                inputTokens: data.usage.inputTokens,
-                outputTokens: data.usage.outputTokens
-              })
-            }
-
-            // Update assistant message ID and response duration
-            const responseDurationMs = data.durationMs ?? Date.now() - responseStartedAt
-            const newAssistantId = data.assistantId
-            setMessages((prev) =>
-              prev.map((msg) =>
-                msg.id === assistantMsgId
-                  ? {
-                      ...msg,
-                      id: newAssistantId || msg.id,
-                      timestamp: new Date(),
-                      responseDurationMs
-                    }
-                  : msg
-              )
-            )
-
-            if (data.assistantId) {
-              const persistedAssistantId = data.assistantId
-              // Load tool calls from database for the assistant message to get final state
-              if (activeProject?.id) {
-                try {
-                  const toolCalls = (await window.electron.ipcRenderer.invoke('tool-call:list', {
-                    conversationId: persistedAssistantId,
-                    projectId: activeProject.id
-                  })) as any[]
-
-                  if (toolCalls && Array.isArray(toolCalls) && toolCalls.length > 0) {
-                    const formattedToolCalls = toolCalls.map((tc: any) => ({
-                      id: tc.id,
-                      step: tc.step,
-                      toolName: tc.tool_name,
-                      toolArgs:
-                        typeof tc.tool_args === 'string' ? JSON.parse(tc.tool_args) : tc.tool_args,
-                      toolResult: tc.tool_result
-                        ? typeof tc.tool_result === 'string'
-                          ? JSON.parse(tc.tool_result)
-                          : tc.tool_result
-                        : undefined,
-                      status: tc.status
-                    }))
-
-                    // Update with database version (authoritative source)
-                    replacePersistedToolCalls(persistedAssistantId, formattedToolCalls)
-                  }
-                } catch (error) {
-                  console.error('Failed to load tool calls:', error)
-                }
-              }
-            }
-
-            refreshTokenBase?.()
-          }
-        }
-      )
-
-      unsubscribersRef.current = [
-        unsubscribeStream,
-        unsubscribeToolCall,
-        unsubscribeToolCallComplete,
-        unsubscribeCompressing,
-        unsubscribeCompressed,
-        unsubscribeStreamEnd
-      ]
+      // Initialize tool calls ref for this session
+      toolCallsRef.current[activeSessionId] = {}
 
       // Execute agent
       await window.api.agent.execute(agentId, userMsg.content, selectedModel, {
@@ -271,9 +298,21 @@ export function useAgentExecution({
         sessionId: activeSessionId
       })
     } catch (err) {
-      cleanupListeners()
+      setSessionRunning(activeSessionId, false)
       const errMsg = err instanceof Error ? err.message : 'Unknown error'
-      // Check for rate limit keywords to mark model as congested
+
+      // Ignore user-initiated cancellation errors
+      if (
+        errMsg.toLowerCase().includes('cancelled by user') ||
+        errMsg.toLowerCase().includes('cancelled')
+      ) {
+        // Remove placeholder and exit early
+        updateSessionMessages(activeSessionId, (prev) =>
+          prev.filter((msg) => msg.id !== assistantMsgId)
+        )
+        return
+      }
+
       if (
         errMsg.includes('429') ||
         errMsg.toLowerCase().includes('rate-limit') ||
@@ -284,7 +323,9 @@ export function useAgentExecution({
       }
 
       // Remove placeholder dan add error message
-      setMessages((prev) => prev.filter((msg) => msg.id !== assistantMsgId))
+      updateSessionMessages(activeSessionId, (prev) =>
+        prev.filter((msg) => msg.id !== assistantMsgId)
+      )
       const errorMsg: Message = {
         id: crypto.randomUUID(),
         role: 'assistant',
@@ -292,7 +333,7 @@ export function useAgentExecution({
         agentName: 'System',
         timestamp: new Date()
       }
-      setMessages((prev) => [...prev, errorMsg])
+      updateSessionMessages(activeSessionId, (prev) => [...prev, errorMsg])
 
       // Simpan error message ke SQLite agar persisten saat restart
       if (activeProject?.id && activeAgent?.id && activeSessionId) {
@@ -309,26 +350,52 @@ export function useAgentExecution({
             console.error('Failed to save error response to SQLite:', saveErr)
           })
       }
-    } finally {
-      setIsLoading(false)
-      setCurrentExecutionMessageId(null)
-      setIsCompressingContext(false)
+
+      delete currentExecutionMessageIdsRef.current[activeSessionId]
+      delete activeAssistantMsgIdsRef.current[activeSessionId]
+      delete responseStartedTimesRef.current[activeSessionId]
+      delete toolCallsRef.current[activeSessionId]
     }
   }
 
-  const handleCancel = async (): Promise<void> => {
-    if (!currentExecutionMessageId) return
+  const handleCancel = async (sessionId?: string | any): Promise<void> => {
+    console.log('[DEBUG handleCancel] Called with sessionId argument:', sessionId)
+    const targetSessionId = (typeof sessionId === 'string' && sessionId) ? sessionId : activeSessionId
+    console.log('[DEBUG handleCancel] targetSessionId resolved to:', targetSessionId)
+    if (!targetSessionId) {
+      console.warn('[DEBUG handleCancel] targetSessionId is empty/null, returning.')
+      return
+    }
+
+    const messageId = currentExecutionMessageIdsRef.current[targetSessionId]
+    console.log('[DEBUG handleCancel] messageId from ref is:', messageId)
+    console.log('[DEBUG handleCancel] All current execution message IDs in ref:', currentExecutionMessageIdsRef.current)
+    if (!messageId) {
+      console.warn('[DEBUG handleCancel] messageId is empty/null, returning.')
+      return
+    }
 
     try {
-      cleanupListeners()
-      await window.api.agent.stop(currentExecutionMessageId)
+      console.log('[DEBUG handleCancel] Calling window.api.agent.stop for messageId:', messageId)
+      await window.api.agent.stop(messageId)
+      setSessionRunning(targetSessionId, false)
+      setCompressingSessions((prev) => ({ ...prev, [targetSessionId]: false }))
+
       // Remove placeholder assistant message
-      setMessages((prev) => prev.filter((msg) => msg.role !== 'assistant' || msg.content !== ''))
+      const assistantMsgId = activeAssistantMsgIdsRef.current[targetSessionId]
+      console.log('[DEBUG handleCancel] assistantMsgId is:', assistantMsgId)
+      if (assistantMsgId) {
+        updateSessionMessages(targetSessionId, (prev) =>
+          prev.filter((msg) => msg.id !== assistantMsgId)
+        )
+      }
     } catch (err) {
       console.error('Failed to cancel execution:', err)
     } finally {
-      setIsLoading(false)
-      setCurrentExecutionMessageId(null)
+      delete currentExecutionMessageIdsRef.current[targetSessionId]
+      delete activeAssistantMsgIdsRef.current[targetSessionId]
+      delete responseStartedTimesRef.current[targetSessionId]
+      delete toolCallsRef.current[targetSessionId]
     }
   }
 

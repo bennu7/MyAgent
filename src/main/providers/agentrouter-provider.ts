@@ -15,46 +15,69 @@ import {
   sanitizeToolsForAgentRouter
 } from './agentrouter-sanitize'
 
-function messageToAgentRouterMessage(msg: Message): Record<string, unknown> {
+function messageToAgentRouterMessages(msg: Message): Record<string, unknown>[] {
   if (msg.role === 'tool') {
-    let content = sanitizeForAgentRouter(msg.content)
-    if (content.length > AGENTROUTER_MAX_TOOL_MESSAGE_CHARS) {
-      content =
-        content.slice(0, AGENTROUTER_MAX_TOOL_MESSAGE_CHARS) +
-        '\n...[tool output truncated for API gateway]'
-    }
-    return {
-      role: 'tool',
-      content,
-      tool_call_id: msg.toolResults?.[0]?.callId || ''
+    if (msg.toolResults && msg.toolResults.length > 0) {
+      return msg.toolResults.map((tr) => {
+        let content = typeof tr.result === 'string' ? tr.result : JSON.stringify(tr.result)
+        content = sanitizeForAgentRouter(content)
+        if (content.length > AGENTROUTER_MAX_TOOL_MESSAGE_CHARS) {
+          content =
+            content.slice(0, AGENTROUTER_MAX_TOOL_MESSAGE_CHARS) +
+            '\n...[tool output truncated for API gateway]'
+        }
+        return {
+          role: 'tool',
+          content,
+          tool_call_id: tr.callId
+        }
+      })
+    } else {
+      let content = sanitizeForAgentRouter(msg.content)
+      if (content.length > AGENTROUTER_MAX_TOOL_MESSAGE_CHARS) {
+        content =
+          content.slice(0, AGENTROUTER_MAX_TOOL_MESSAGE_CHARS) +
+          '\n...[tool output truncated for API gateway]'
+      }
+      return [
+        {
+          role: 'tool',
+          content,
+          tool_call_id: ''
+        }
+      ]
     }
   }
 
   if (msg.toolCalls) {
-    return {
-      role: 'assistant',
-      content: sanitizeForAgentRouter(msg.content || ''),
-      tool_calls: msg.toolCalls.map((tc) => ({
-        id: tc.id,
-        type: 'function',
-        function: {
-          name: tc.name,
-          arguments: sanitizeForAgentRouter(JSON.stringify(tc.args))
-        }
-      }))
-    }
+    return [
+      {
+        role: 'assistant',
+        content: sanitizeForAgentRouter(msg.content || ''),
+        tool_calls: msg.toolCalls.map((tc) => ({
+          id: tc.id,
+          type: 'function',
+          function: {
+            name: tc.name,
+            arguments: sanitizeForAgentRouter(JSON.stringify(tc.args))
+          }
+        }))
+      }
+    ]
   }
 
   const sanitized = sanitizeForAgentRouter(msg.content || '')
   const hasIndonesianRequest =
     msg.role === 'user' && /[a-z]/i.test(msg.content || '') && msg.content !== sanitized
 
-  return {
-    role: msg.role === 'assistant' ? 'assistant' : 'user',
-    content: hasIndonesianRequest
-      ? `${sanitized} (please use Indonesian language for your response)`
-      : sanitized
-  }
+  return [
+    {
+      role: msg.role === 'assistant' ? 'assistant' : 'user',
+      content: hasIndonesianRequest
+        ? `${sanitized} (please use Indonesian language for your response)`
+        : sanitized
+    }
+  ]
 }
 
 const AGENTROUTER_MODEL_REGISTRY: Record<string, { contextWindow: number }> = {
@@ -62,6 +85,8 @@ const AGENTROUTER_MODEL_REGISTRY: Record<string, { contextWindow: number }> = {
   'deepseek-v4-flash': { contextWindow: 1000000 },
   'deepseek-v4-pro': { contextWindow: 1000000 },
   'claude-opus-4-6': { contextWindow: 200000 },
+  'claude-opus-4-7': { contextWindow: 200000 },
+  'claude-opus-4-8': { contextWindow: 200000 },
   'claude-haiku-4-5-20251001': { contextWindow: 200000 }
 }
 
@@ -133,7 +158,7 @@ export class AgentRouterProvider implements ModelProvider {
       messages.push({ role: 'system', content: sanitizeForAgentRouter(req.system) })
     }
 
-    messages.push(...req.messages.map((msg) => messageToAgentRouterMessage(msg)))
+    messages.push(...req.messages.flatMap((msg) => messageToAgentRouterMessages(msg)))
     const cappedMessages = capAgentRouterMessages(messages)
 
     const rawTools = req.tools && req.tools.length > 0 ? toolRegistry.toOpenAIFormat() : undefined
