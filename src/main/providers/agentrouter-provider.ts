@@ -15,6 +15,10 @@ import {
   sanitizeToolsForAgentRouter
 } from './agentrouter-sanitize'
 
+const MAX_GENERATE_RETRIES = 1
+const DEFAULT_RATE_LIMIT_RETRY_MS = 3000
+const MAX_RATE_LIMIT_RETRY_MS = 15000
+
 function messageToAgentRouterMessages(msg: Message): Record<string, unknown>[] {
   if (msg.role === 'tool') {
     if (msg.toolResults && msg.toolResults.length > 0) {
@@ -88,6 +92,49 @@ const AGENTROUTER_MODEL_REGISTRY: Record<string, { contextWindow: number }> = {
   'claude-opus-4-7': { contextWindow: 200000 },
   'claude-opus-4-8': { contextWindow: 200000 },
   'claude-haiku-4-5-20251001': { contextWindow: 200000 }
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms))
+}
+
+function parseRetryAfterMs(headers: Headers): number | null {
+  const value = headers.get('retry-after')
+  if (!value) return null
+
+  const seconds = Number(value)
+  if (Number.isFinite(seconds) && seconds > 0) {
+    return Math.min(MAX_RATE_LIMIT_RETRY_MS, Math.floor(seconds * 1000))
+  }
+
+  const dateMs = Date.parse(value)
+  if (Number.isFinite(dateMs)) {
+    const delta = dateMs - Date.now()
+    if (delta > 0) {
+      return Math.min(MAX_RATE_LIMIT_RETRY_MS, delta)
+    }
+  }
+
+  return null
+}
+
+function summarizeApiError(raw: string): string {
+  const compact = raw.trim()
+  if (!compact) return 'Unknown API error'
+
+  try {
+    const parsed = JSON.parse(compact) as {
+      error?: { message?: string; code?: string; type?: string }
+      message?: string
+    }
+
+    const message = parsed.error?.message || parsed.message
+    if (message) return String(message)
+  } catch {
+    // fall through
+  }
+
+  return compact.length > 400 ? `${compact.slice(0, 400)}...` : compact
 }
 
 export class AgentRouterProvider implements ModelProvider {
@@ -166,29 +213,51 @@ export class AgentRouterProvider implements ModelProvider {
 
     const requestBody = { model: req.model, messages: cappedMessages, tools }
 
-    const response = await fetch('https://agentrouter.org/v1/chat/completions', {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${apiKey}`,
-        'Content-Type': 'application/json',
-        Originator: 'codex_cli_rs',
-        'User-Agent': 'codex_cli_rs/0.101.0 (Mac OS 26.0.1; arm64) Apple_Terminal/464',
-        Version: '0.101.0'
-      },
-      body: JSON.stringify(requestBody)
-    })
+    let response: Response | null = null
+    let lastErrorText = ''
 
-    if (!response.ok) {
-      const error = await response.text()
+    for (let attempt = 0; attempt <= MAX_GENERATE_RETRIES; attempt++) {
+      response = await fetch('https://agentrouter.org/v1/chat/completions', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${apiKey}`,
+          'Content-Type': 'application/json',
+          Originator: 'codex_cli_rs',
+          'User-Agent': 'codex_cli_rs/0.101.0 (Mac OS 26.0.1; arm64) Apple_Terminal/464',
+          Version: '0.101.0'
+        },
+        body: JSON.stringify(requestBody)
+      })
+
+      if (response.ok) break
+
+      lastErrorText = await response.text().catch(() => '')
+
+      if (response.status === 429 && attempt < MAX_GENERATE_RETRIES) {
+        const retryAfterMs = parseRetryAfterMs(response.headers) || DEFAULT_RATE_LIMIT_RETRY_MS
+        await sleep(retryAfterMs)
+        continue
+      }
+
+      break
+    }
+
+    if (!response || !response.ok) {
+      const status = response?.status || 0
       const isWafBlock =
-        response.status === 405 ||
-        /<html|<meta|errors\.aliyun|your request has been blocked/i.test(error)
+        status === 405 ||
+        /<html|<meta|errors\.aliyun|your request has been blocked/i.test(lastErrorText)
+
+      if (status === 429) {
+        throw new Error(
+          'AgentRouter API error: 429 - Rate limit reached (max 20 requests/min). Please wait 30-60 seconds, then retry or switch provider/model for now.'
+        )
+      }
+
       const detail = isWafBlock
         ? 'request blocked by gateway WAF (try again or shorten chat before /compact)'
-        : error.length > 400
-          ? `${error.slice(0, 400)}...`
-          : error
-      throw new Error(`AgentRouter API error: ${response.status} - ${detail}`)
+        : summarizeApiError(lastErrorText)
+      throw new Error(`AgentRouter API error: ${status} - ${detail}`)
     }
 
     const data = (await response.json()) as {

@@ -14,6 +14,7 @@ import {
 } from './services/token-manager'
 import { registerFilesystemTools } from './tools/filesystem-tools'
 import { registerGitTools } from './tools/git-tools'
+import { registerWebTools } from './tools/web-tools'
 
 // Manual trigger for verbose API logging (set MYAGENT_VERBOSE_API=1 to enable full payload logs)
 const VERBOSE_API = process.env.MYAGENT_VERBOSE_API === '1'
@@ -47,8 +48,25 @@ import { classifyCommand } from './terminal/terminal-safety'
 const DEFAULT_MAX_AGENT_STEPS = 50
 const MIN_MAX_AGENT_STEPS = 1
 const MAX_MAX_AGENT_STEPS = 100
+const WEB_RESEARCH_ROUND_LIMIT = 2
+const WEB_TOOL_NAMES = new Set(['webResearch', 'webFetch'])
 
-type AgentStoppedReason = 'completed' | 'max_steps'
+type AgentStoppedReason = 'completed' | 'max_steps' | 'web_limit'
+
+interface WebExecutionBudget {
+  rounds: number
+  seenQueries: Set<string>
+  seenUrls: Set<string>
+}
+
+interface WebSourceEvidence {
+  title?: string
+  finalUrl?: string
+  url?: string
+  excerpt?: string
+  snippet?: string
+  facts?: Record<string, string>
+}
 
 function resolveMaxAgentSteps(value: unknown): number {
   const parsed = Number(value)
@@ -69,6 +87,118 @@ function buildMaxStepsWrapUpMessage(useEnglish: boolean, maxSteps: number): stri
   )
 }
 
+function buildWebLimitWrapUpMessage(useEnglish: boolean): string {
+  if (useEnglish) {
+    return (
+      'The web research budget has been exhausted for this turn. ' +
+      'Answer the user with the evidence you already collected. Do not request any more web tools.'
+    )
+  }
+  return (
+    'Budget riset web untuk turn ini sudah habis. ' +
+    'Jawab user memakai bukti yang sudah terkumpul. Jangan minta tool web lagi.'
+  )
+}
+
+function buildWebSynthesisWrapUpMessage(useEnglish: boolean): string {
+  if (useEnglish) {
+    return (
+      'Use the web evidence you already collected and answer the user directly. ' +
+      'Do not request any more tools.'
+    )
+  }
+  return (
+    'Gunakan bukti web yang sudah terkumpul lalu jawab user secara langsung. ' +
+    'Jangan minta tool lagi.'
+  )
+}
+
+function extractContextWindowFromText(text: string): string | null {
+  const patterns = [
+    /max context window(?:\s*\(context length\))?[:\s]+([0-9][0-9.,]*\s*[KMB]?\s*tokens?)/i,
+    /context length[:\s]+([0-9][0-9.,]*\s*[KMB]?\s*tokens?)/i,
+    /context window[:\s]+([0-9][0-9.,]*\s*[KMB]?\s*tokens?)/i,
+    /([0-9][0-9.,]*\s*[KMB]?\s*tokens?)\s*(?:max )?context window/i
+  ]
+
+  for (const pattern of patterns) {
+    const match = text.match(pattern)
+    if (match?.[1]) {
+      return match[1].replace(/\s+/g, ' ').trim()
+    }
+  }
+
+  return null
+}
+
+function buildWebResearchFallbackAnswer(
+  toolResults: Array<{ name: string; result: Record<string, unknown> }>,
+  useEnglish: boolean
+): string | null {
+  const evidence: WebSourceEvidence[] = []
+
+  for (const toolResult of toolResults) {
+    if (toolResult.name === 'webResearch') {
+      const sources = Array.isArray(toolResult.result.sources)
+        ? (toolResult.result.sources as WebSourceEvidence[])
+        : []
+      evidence.push(...sources)
+    } else if (toolResult.name === 'webFetch') {
+      evidence.push(toolResult.result as WebSourceEvidence)
+    }
+  }
+
+  if (evidence.length === 0) return null
+
+  const contextWindowFromFacts = evidence.find((item) => item.facts?.contextWindow)?.facts
+    ?.contextWindow
+  const maxOutputFromFacts = evidence.find((item) => item.facts?.maximumOutputTokens)?.facts
+    ?.maximumOutputTokens
+  const combinedText = evidence
+    .map((item) => [item.title, item.excerpt, item.snippet].filter(Boolean).join(' '))
+    .join('\n')
+  const contextWindow = contextWindowFromFacts || extractContextWindowFromText(combinedText)
+  const primarySource = evidence.find((item) => item.finalUrl || item.url)
+  const sourceUrl = primarySource?.finalUrl || primarySource?.url
+  const sourceTitle = primarySource?.title || 'official source'
+
+  if (contextWindow) {
+    if (useEnglish) {
+      return [
+        `The official material indicates the max context window is ${contextWindow}.`,
+        maxOutputFromFacts ? `Maximum output tokens: ${maxOutputFromFacts}.` : null,
+        sourceUrl ? `Source: ${sourceTitle} - ${sourceUrl}` : null
+      ]
+        .filter(Boolean)
+        .join('\n\n')
+    }
+
+    return [
+      `Dokumentasi resmi yang berhasil diambil menunjukkan max context window-nya adalah ${contextWindow}.`,
+      maxOutputFromFacts ? `Maximum output tokens: ${maxOutputFromFacts}.` : null,
+      sourceUrl ? `Sumber: ${sourceTitle} - ${sourceUrl}` : null
+    ]
+      .filter(Boolean)
+      .join('\n\n')
+  }
+
+  if (useEnglish) {
+    return [
+      'Web research succeeded, but I could not reliably extract the exact context-window value from the fetched source.',
+      sourceUrl ? `Best source found: ${sourceTitle} - ${sourceUrl}` : null
+    ]
+      .filter(Boolean)
+      .join('\n\n')
+  }
+
+  return [
+    'Riset web berhasil, tetapi saya belum bisa mengekstrak angka context window yang pasti dari sumber yang terambil.',
+    sourceUrl ? `Sumber terbaik yang ditemukan: ${sourceTitle} - ${sourceUrl}` : null
+  ]
+    .filter(Boolean)
+    .join('\n\n')
+}
+
 function buildEmptyResponseFallback(
   stoppedReason: AgentStoppedReason,
   steps: number,
@@ -77,12 +207,96 @@ function buildEmptyResponseFallback(
   if (stoppedReason === 'max_steps') {
     return `Reached maximum tool steps (${steps}/${maxSteps}). The agent was interrupted before finishing.`
   }
+  if (stoppedReason === 'web_limit') {
+    return 'The web research budget was exhausted before the agent produced a final answer.'
+  }
   return 'The agent finished without a text response.'
+}
+
+function isWebToolName(name: string): boolean {
+  return WEB_TOOL_NAMES.has(name)
+}
+
+function normalizeWebBudgetQuery(value: unknown): string | null {
+  const query = String(value ?? '')
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, ' ')
+  return query || null
+}
+
+function normalizeWebBudgetUrl(value: unknown): string | null {
+  const rawUrl = String(value ?? '').trim()
+  if (!rawUrl) return null
+  try {
+    const parsed = new URL(rawUrl)
+    parsed.hash = ''
+    return parsed.toString()
+  } catch {
+    return null
+  }
+}
+
+function buildWebBudgetResult(
+  useEnglish: boolean,
+  detail: 'duplicate_query' | 'duplicate_url' | 'round_limit'
+) {
+  if (useEnglish) {
+    if (detail === 'duplicate_query') {
+      return {
+        error: 'Duplicate web research query skipped. Synthesize the answer from existing sources.'
+      }
+    }
+    if (detail === 'duplicate_url') {
+      return { error: 'Duplicate web source skipped. Synthesize the answer from existing sources.' }
+    }
+    return {
+      error: 'Web research round limit reached. Synthesize the answer from existing sources.'
+    }
+  }
+
+  if (detail === 'duplicate_query') {
+    return { error: 'Query web yang sama dilewati. Susun jawaban dari sumber yang sudah ada.' }
+  }
+  if (detail === 'duplicate_url') {
+    return { error: 'URL web yang sama dilewati. Susun jawaban dari sumber yang sudah ada.' }
+  }
+  return { error: 'Batas ronde riset web tercapai. Susun jawaban dari sumber yang sudah ada.' }
+}
+
+function dedupeToolCallsInResponse<T extends { name: string; args: Record<string, unknown> }>(
+  toolCalls: T[]
+): T[] {
+  const accepted: T[] = []
+  let handledWebResearch = false
+  const seenWebFetchUrls = new Set<string>()
+
+  for (const toolCall of toolCalls) {
+    if (toolCall.name === 'webResearch') {
+      if (handledWebResearch) continue
+      handledWebResearch = true
+      accepted.push(toolCall)
+      continue
+    }
+
+    if (toolCall.name === 'webFetch') {
+      const normalizedUrl = normalizeWebBudgetUrl(toolCall.args?.url)
+      if (normalizedUrl && seenWebFetchUrls.has(normalizedUrl)) continue
+      if (normalizedUrl) {
+        seenWebFetchUrls.add(normalizedUrl)
+      }
+    }
+
+    accepted.push(toolCall)
+  }
+
+  return accepted
 }
 
 // Initialize tools
 registerFilesystemTools()
 registerGitTools()
+registerWebTools()
 registerTerminalTools()
 
 // Clean up any active sessions from previous runs/crashes
@@ -163,6 +377,9 @@ function buildSystemPrompt(
           'Prefer readFile and searchCode over shell commands such as cat or grep.',
           'Use terminal tools only when a shell is truly required; avoid interactive back-and-forth.',
           'After terminal_exec, read output once instead of repeatedly calling terminal_read_output or terminal_send_input.',
+          'If the user asks for current/public information, official documentation, release notes, pricing, or version-specific facts, use webResearch first and use webFetch only when an exact URL is already known.',
+          'Prefer official vendor domains when the user asks for official documentation, then cite source URLs in your final answer.',
+          'Do not claim internet is unavailable unless web tools fail; if they fail, state the exact failure briefly.',
           'Respond in the same language the user uses.',
           'When asked which LLM you use, say only that you run the model configured for this session. Do not name vendors, routing hosts, or edition strings.'
         ].join('\n')
@@ -170,7 +387,10 @@ function buildSystemPrompt(
           'Gunakan tools yang tersedia untuk membaca file dan menjelajahi struktur project sesuai kebutuhan.',
           'Utamakan readFile dan searchCode daripada perintah shell seperti cat atau grep.',
           'Gunakan terminal tools hanya jika shell benar-benar diperlukan; hindari interaksi bolak-balik.',
-          'Setelah terminal_exec, baca output sekali saja alih-alih berulang kali memanggil terminal_read_output atau terminal_send_input.'
+          'Setelah terminal_exec, baca output sekali saja alih-alih berulang kali memanggil terminal_read_output atau terminal_send_input.',
+          'Jika user meminta informasi publik/terkini, dokumentasi resmi, release notes, pricing, atau fakta spesifik versi, gunakan webResearch terlebih dulu dan gunakan webFetch hanya jika URL-nya sudah pasti.',
+          'Untuk permintaan dokumentasi resmi, prioritaskan domain vendor resmi lalu sertakan URL sumber di jawaban akhir.',
+          'Jangan mengklaim internet tidak tersedia kecuali web tools gagal; jika gagal, jelaskan error singkatnya.'
         ].join('\n')
 
     systemPrompt += `${toolGuidance}\n`
@@ -457,6 +677,10 @@ export function registerIpcHandlers(): void {
           url: 'https://api.openai.com/v1/chat/completions',
           model: 'gpt-4o-mini'
         },
+        exa: {
+          url: 'https://api.exa.ai/search',
+          model: 'search'
+        },
         opencode: {
           url: 'https://opencode.ai/zen/v1/chat/completions',
           model: '__from_db__'
@@ -500,20 +724,24 @@ export function registerIpcHandlers(): void {
       // Gemini uses query param, others use Bearer
       let url = conf.url
       const isGemini = providerId === 'gemini'
+      const isExa = providerId === 'exa'
       if (isGemini) {
         url = `${conf.url}?key=${encodeURIComponent(key)}`
       } else {
         headers['Authorization'] = `Bearer ${key}`
+        headers['x-api-key'] = key
       }
 
       // Build request body
       const body: Record<string, unknown> = isGemini
         ? { contents: [{ parts: [{ text: 'p' }] }] }
-        : {
-            model,
-            messages: [{ role: 'user', content: 'p' }],
-            max_tokens: 1
-          }
+        : isExa
+          ? { query: 'test connection', numResults: 1 }
+          : {
+              model,
+              messages: [{ role: 'user', content: 'p' }],
+              max_tokens: 1
+            }
 
       const response = await fetch(url, {
         method: 'POST',
@@ -711,25 +939,57 @@ export function registerIpcHandlers(): void {
         let stoppedReason: AgentStoppedReason = 'completed'
         let fullResponse = ''
         const toolCallsToSave: any[] = []
+        const webBudget: WebExecutionBudget = {
+          rounds: 0,
+          seenQueries: new Set<string>(),
+          seenUrls: new Set<string>()
+        }
+        let lastToolResultsForFallback: Array<{ name: string; result: Record<string, unknown> }> =
+          []
 
         logAgentRequest(agentId, selectedModel, prompt, systemPrompt, toolRegistry.list().length)
         if (activeExecutions.get(messageId)?.cancelled) {
           throw new Error('Agent execution cancelled by user')
         }
-        logProviderAPICall(
-          provider.id,
-          selectedModel,
-          JSON.stringify(messages).length,
-          tools.length,
-          { verbose: VERBOSE_API }
-        )
+        const generateWithLogging = async (
+          requestMessages: Message[],
+          requestTools?: typeof tools
+        ) => {
+          const toolCount = requestTools?.length || 0
+          const contentLength = JSON.stringify(requestMessages).length
+          logProviderAPICall(provider.id, selectedModel, contentLength, toolCount, {
+            verbose: VERBOSE_API
+          })
+          const providerStartedAt = Date.now()
+          try {
+            const providerResponse = await provider.generate({
+              model: selectedModel,
+              system: systemPrompt,
+              messages: requestMessages,
+              tools: requestTools && requestTools.length > 0 ? requestTools : undefined
+            })
+            logProviderAPIResponse(
+              provider.id,
+              selectedModel,
+              Date.now() - providerStartedAt,
+              providerResponse.finishReason,
+              { verbose: VERBOSE_API }
+            )
+            return providerResponse
+          } catch (error) {
+            logProviderAPIResponse(
+              provider.id,
+              selectedModel,
+              Date.now() - providerStartedAt,
+              error instanceof Error ? error.message : 'provider_error',
+              { verbose: VERBOSE_API, isError: true }
+            )
+            throw error
+          }
+        }
 
-        let response = await provider.generate({
-          model: selectedModel,
-          system: systemPrompt,
-          messages,
-          tools: tools.length > 0 ? tools : undefined
-        })
+        let response = await generateWithLogging(messages, tools)
+        let forcedFinalSynthesis = false
         if (activeExecutions.get(messageId)?.cancelled) {
           throw new Error('Agent execution cancelled by user')
         }
@@ -737,10 +997,6 @@ export function registerIpcHandlers(): void {
           inputTokens: response.usage?.inputTokens || 0,
           outputTokens: response.usage?.outputTokens || 0
         }
-
-        logProviderAPIResponse(provider.id, selectedModel, 0, response.finishReason, {
-          verbose: VERBOSE_API
-        })
 
         while (response.toolCalls && response.toolCalls.length > 0) {
           // Check if execution was cancelled
@@ -755,6 +1011,15 @@ export function registerIpcHandlers(): void {
             break
           }
 
+          const responseToolCalls = response.toolCalls ?? []
+          const executableToolCalls = dedupeToolCallsInResponse(responseToolCalls)
+          if (executableToolCalls.length !== responseToolCalls.length) {
+            response = {
+              ...response,
+              toolCalls: executableToolCalls
+            }
+          }
+
           // Add model response to history
           messages.push({
             role: 'assistant',
@@ -762,9 +1027,22 @@ export function registerIpcHandlers(): void {
             toolCalls: response.toolCalls
           })
 
+          const currentToolCalls = response.toolCalls ?? executableToolCalls
+          const hasWebToolCall = currentToolCalls.some((tc) => isWebToolName(tc.name))
+          if (hasWebToolCall) {
+            if (webBudget.rounds >= WEB_RESEARCH_ROUND_LIMIT) {
+              stoppedReason = 'web_limit'
+              break
+            }
+            webBudget.rounds += 1
+          }
+
           // Execute tools
           const toolResults: any[] = []
-          for (const tc of response.toolCalls) {
+          let forceWebSynthesis = false
+          let forcedSynthesisByWebResearch = false
+          let handledWebResearchInRound = false
+          for (const tc of currentToolCalls) {
             if (activeExecutions.get(messageId)?.cancelled) {
               console.log(`Agent execution cancelled before tool call ${tc.name}`)
               throw new Error('Agent execution cancelled by user')
@@ -784,6 +1062,7 @@ export function registerIpcHandlers(): void {
             let result: any
             let isBlockedOrDenied = false
             const isTerminalTool = tc.name.startsWith('terminal_')
+            const isWebTool = isWebToolName(tc.name)
 
             // 1. Get agent configuration
             const agentRow = db
@@ -895,6 +1174,36 @@ export function registerIpcHandlers(): void {
               }
             }
 
+            if (!isBlockedOrDenied && isWebTool) {
+              if (tc.name === 'webResearch' && handledWebResearchInRound) {
+                result = buildWebBudgetResult(useEnglishPrompt, 'round_limit')
+                isBlockedOrDenied = true
+                forceWebSynthesis = true
+              }
+
+              if (tc.name === 'webResearch') {
+                const normalizedQuery = normalizeWebBudgetQuery(tc.args.query)
+                if (normalizedQuery && webBudget.seenQueries.has(normalizedQuery)) {
+                  result = buildWebBudgetResult(useEnglishPrompt, 'duplicate_query')
+                  isBlockedOrDenied = true
+                  forceWebSynthesis = true
+                } else if (normalizedQuery) {
+                  webBudget.seenQueries.add(normalizedQuery)
+                }
+              }
+
+              if (!isBlockedOrDenied && tc.name === 'webFetch') {
+                const normalizedUrl = normalizeWebBudgetUrl(tc.args.url)
+                if (normalizedUrl && webBudget.seenUrls.has(normalizedUrl)) {
+                  result = buildWebBudgetResult(useEnglishPrompt, 'duplicate_url')
+                  isBlockedOrDenied = true
+                  forceWebSynthesis = true
+                } else if (normalizedUrl) {
+                  webBudget.seenUrls.add(normalizedUrl)
+                }
+              }
+            }
+
             const toolStartTime = Date.now()
             if (!isBlockedOrDenied) {
               result = await toolRegistry.execute(tc.name, tc.args, {
@@ -905,6 +1214,37 @@ export function registerIpcHandlers(): void {
                 toolCallId: tc.id
               })
             }
+
+            if (isWebTool && !isBlockedOrDenied) {
+              if (tc.name === 'webResearch') {
+                handledWebResearchInRound = true
+              }
+
+              if (tc.name === 'webFetch') {
+                const fetchedUrl =
+                  normalizeWebBudgetUrl(result?.url) || normalizeWebBudgetUrl(result?.finalUrl)
+                if (fetchedUrl) {
+                  webBudget.seenUrls.add(fetchedUrl)
+                }
+              }
+
+              if (tc.name === 'webResearch' && Array.isArray(result?.sources)) {
+                for (const source of result.sources) {
+                  const sourceUrl =
+                    normalizeWebBudgetUrl((source as Record<string, unknown>).url) ||
+                    normalizeWebBudgetUrl((source as Record<string, unknown>).finalUrl)
+                  if (sourceUrl) {
+                    webBudget.seenUrls.add(sourceUrl)
+                  }
+                }
+              }
+
+              if (tc.name === 'webResearch') {
+                forceWebSynthesis = true
+                forcedSynthesisByWebResearch = true
+              }
+            }
+
             const resultForContext =
               provider.id === 'agentrouter'
                 ? trimToolResultForAgentRouter(result)
@@ -926,6 +1266,10 @@ export function registerIpcHandlers(): void {
               callId: tc.id,
               name: tc.name,
               result: resultForContext
+            })
+            lastToolResultsForFallback.push({
+              name: tc.name,
+              result: result as Record<string, unknown>
             })
 
             if (projectId) {
@@ -958,32 +1302,26 @@ export function registerIpcHandlers(): void {
             tokenManager.getTokenBudget(contextLimit)
           )
 
+          if (forceWebSynthesis) {
+            steps++
+            forcedFinalSynthesis = true
+            if (!forcedSynthesisByWebResearch) {
+              stoppedReason = 'web_limit'
+            }
+            break
+          }
+
           // Continue conversation
           if (activeExecutions.get(messageId)?.cancelled) {
             console.log(`Agent execution cancelled before model generate`)
             throw new Error('Agent execution cancelled by user')
           }
-          logProviderAPICall(
-            provider.id,
-            selectedModel,
-            JSON.stringify(messages).length,
-            tools.length,
-            { verbose: VERBOSE_API }
-          )
-          response = await provider.generate({
-            model: selectedModel,
-            system: systemPrompt,
-            messages,
-            tools: tools.length > 0 ? tools : undefined
-          })
+          response = await generateWithLogging(messages, tools)
           if (activeExecutions.get(messageId)?.cancelled) {
             throw new Error('Agent execution cancelled by user')
           }
           totalUsage.inputTokens += response.usage?.inputTokens || 0
           totalUsage.outputTokens += response.usage?.outputTokens || 0
-          logProviderAPIResponse(provider.id, selectedModel, 0, response.finishReason, {
-            verbose: VERBOSE_API
-          })
 
           const textLength = response.text.length
           const callCount = response.toolCalls?.length || 0
@@ -997,7 +1335,9 @@ export function registerIpcHandlers(): void {
         }
 
         const needsFinalSynthesis =
+          forcedFinalSynthesis ||
           stoppedReason === 'max_steps' ||
+          stoppedReason === 'web_limit' ||
           (Boolean(response.toolCalls?.length) && !response.text?.trim())
 
         if (needsFinalSynthesis) {
@@ -1011,7 +1351,12 @@ export function registerIpcHandlers(): void {
 
           messages.push({
             role: 'user',
-            content: buildMaxStepsWrapUpMessage(useEnglishPrompt, maxSteps)
+            content:
+              stoppedReason === 'web_limit'
+                ? buildWebLimitWrapUpMessage(useEnglishPrompt)
+                : Boolean(lastToolResultsForFallback.find((entry) => entry.name === 'webResearch'))
+                  ? buildWebSynthesisWrapUpMessage(useEnglishPrompt)
+                  : buildMaxStepsWrapUpMessage(useEnglishPrompt, maxSteps)
           })
 
           const contextLimit = tokenManager.getModelContextLimit(selectedModel, availableModels)
@@ -1025,23 +1370,12 @@ export function registerIpcHandlers(): void {
           if (activeExecutions.get(messageId)?.cancelled) {
             throw new Error('Agent execution cancelled by user')
           }
-          logProviderAPICall(provider.id, selectedModel, JSON.stringify(messages).length, 0, {
-            verbose: VERBOSE_API
-          })
-          const finalResponse = await provider.generate({
-            model: selectedModel,
-            system: systemPrompt,
-            messages,
-            tools: undefined
-          })
+          const finalResponse = await generateWithLogging(messages, undefined)
           if (activeExecutions.get(messageId)?.cancelled) {
             throw new Error('Agent execution cancelled by user')
           }
           totalUsage.inputTokens += finalResponse.usage?.inputTokens || 0
           totalUsage.outputTokens += finalResponse.usage?.outputTokens || 0
-          logProviderAPIResponse(provider.id, selectedModel, 0, finalResponse.finishReason, {
-            verbose: VERBOSE_API
-          })
           response = finalResponse
         }
 
@@ -1051,6 +1385,15 @@ export function registerIpcHandlers(): void {
 
         fullResponse =
           response.text?.trim() || buildEmptyResponseFallback(stoppedReason, steps, maxSteps)
+        if (!response.text?.trim()) {
+          const fallbackFromResearch = buildWebResearchFallbackAnswer(
+            lastToolResultsForFallback,
+            useEnglishPrompt
+          )
+          if (fallbackFromResearch) {
+            fullResponse = fallbackFromResearch
+          }
+        }
         if (stoppedReason === 'max_steps') {
           fullResponse += `\n\n---\n*Reached maximum tool steps (${steps}/${maxSteps}).*`
         }

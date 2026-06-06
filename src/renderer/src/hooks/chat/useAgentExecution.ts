@@ -140,7 +140,7 @@ export function useAgentExecution({
         assistantId?: string
         usage?: { inputTokens: number; outputTokens: number }
         durationMs?: number
-        stoppedReason?: 'completed' | 'max_steps'
+        stoppedReason?: 'completed' | 'max_steps' | 'web_limit'
         steps?: number
         maxSteps?: number
         sessionId?: string
@@ -360,7 +360,7 @@ export function useAgentExecution({
 
   const handleCancel = async (sessionId?: string | any): Promise<void> => {
     console.log('[DEBUG handleCancel] Called with sessionId argument:', sessionId)
-    const targetSessionId = (typeof sessionId === 'string' && sessionId) ? sessionId : activeSessionId
+    const targetSessionId = typeof sessionId === 'string' && sessionId ? sessionId : activeSessionId
     console.log('[DEBUG handleCancel] targetSessionId resolved to:', targetSessionId)
     if (!targetSessionId) {
       console.warn('[DEBUG handleCancel] targetSessionId is empty/null, returning.')
@@ -369,7 +369,10 @@ export function useAgentExecution({
 
     const messageId = currentExecutionMessageIdsRef.current[targetSessionId]
     console.log('[DEBUG handleCancel] messageId from ref is:', messageId)
-    console.log('[DEBUG handleCancel] All current execution message IDs in ref:', currentExecutionMessageIdsRef.current)
+    console.log(
+      '[DEBUG handleCancel] All current execution message IDs in ref:',
+      currentExecutionMessageIdsRef.current
+    )
     if (!messageId) {
       console.warn('[DEBUG handleCancel] messageId is empty/null, returning.')
       return

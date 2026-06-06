@@ -20,6 +20,7 @@ interface ProviderConfig {
   id: string
   name: string
   apiKey: string | null
+  kind: 'llm' | 'search'
 }
 
 import type { Theme } from '../lib/theme/theme-types'
@@ -51,11 +52,12 @@ interface SettingsState {
 }
 
 const DEFAULT_PROVIDERS: Record<string, ProviderConfig> = {
-  gemini: { id: 'gemini', name: 'Google Gemini', apiKey: null },
-  openai: { id: 'openai', name: 'OpenAI', apiKey: null },
-  openrouter: { id: 'openrouter', name: 'OpenRouter', apiKey: null },
-  agentrouter: { id: 'agentrouter', name: 'AgentRouter', apiKey: null },
-  opencode: { id: 'opencode', name: 'OpenCode', apiKey: null }
+  gemini: { id: 'gemini', name: 'Google Gemini', apiKey: null, kind: 'llm' },
+  openai: { id: 'openai', name: 'OpenAI', apiKey: null, kind: 'llm' },
+  openrouter: { id: 'openrouter', name: 'OpenRouter', apiKey: null, kind: 'llm' },
+  agentrouter: { id: 'agentrouter', name: 'AgentRouter', apiKey: null, kind: 'llm' },
+  opencode: { id: 'opencode', name: 'OpenCode', apiKey: null, kind: 'llm' },
+  exa: { id: 'exa', name: 'Exa Search', apiKey: null, kind: 'search' }
 }
 
 export const useSettingsStore = create<SettingsState>()(
@@ -121,7 +123,7 @@ export const useSettingsStore = create<SettingsState>()(
             })
 
             // Load models if any provider has API key
-            const hasAnyApiKey = Object.values(providers).some((p) => p.apiKey)
+            const hasAnyApiKey = Object.values(providers).some((p) => p.kind === 'llm' && p.apiKey)
             if (hasAnyApiKey) {
               await get().loadModels()
             }

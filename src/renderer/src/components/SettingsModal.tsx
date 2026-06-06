@@ -10,6 +10,7 @@ interface Props {
 }
 
 const PROVIDERS = [
+  { id: 'exa', name: 'Exa Search' },
   { id: 'opencode', name: 'OpenCode' },
   { id: 'openrouter', name: 'OpenRouter' },
   { id: 'agentrouter', name: 'AgentRouter' },
@@ -543,6 +544,19 @@ export default function SettingsModal({ onClose }: Props): React.JSX.Element {
                             )}
                             {tabState.testMessage}
                           </p>
+                        )}
+
+                        {activeTab === 'exa' && (
+                          <div className="rounded-xl border border-border bg-background p-3 text-xs text-muted-foreground space-y-1">
+                            <p className="text-foreground font-medium">
+                              Primary backend for web research
+                            </p>
+                            <p>
+                              `webResearch` will use Exa search and extracted page content first,
+                              then fall back to public search when no Exa key is configured or Exa
+                              fails.
+                            </p>
+                          </div>
                         )}
 
                         {/* Special Input Manual List ID AI for OpenCode */}

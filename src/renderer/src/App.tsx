@@ -112,7 +112,7 @@ function App(): React.JSX.Element {
     )
   }
 
-  const hasApiKey = Object.values(providers).some((p) => p.apiKey)
+  const hasApiKey = Object.values(providers).some((p) => p.kind === 'llm' && p.apiKey)
 
   return (
     <TooltipProvider>

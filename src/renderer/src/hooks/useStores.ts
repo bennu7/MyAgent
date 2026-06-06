@@ -66,7 +66,10 @@ export function useSettings(): {
   ) => void
   setModelsError: (error: string | null) => void
   loadModels: () => Promise<void>
-  providers: Record<string, { id: string; name: string; apiKey: string | null }>
+  providers: Record<
+    string,
+    { id: string; name: string; apiKey: string | null; kind: 'llm' | 'search' }
+  >
   setProviderApiKey: (provider: string, key: string) => Promise<void>
   getProviderApiKey: (provider: string) => string | null
   congestedModels: Record<string, { timestamp: number; message: string }>
