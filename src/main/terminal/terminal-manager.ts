@@ -70,7 +70,8 @@ class TerminalManager {
     const env = {
       ...process.env,
       TERM: 'xterm-256color',
-      COLORTERM: 'truecolor'
+      COLORTERM: 'truecolor',
+      PAGER: 'cat'
     }
 
     const sessionId = randomUUID()
