@@ -113,24 +113,6 @@ function buildWebSynthesisWrapUpMessage(useEnglish: boolean): string {
   )
 }
 
-function extractContextWindowFromText(text: string): string | null {
-  const patterns = [
-    /max context window(?:\s*\(context length\))?[:\s]+([0-9][0-9.,]*\s*[KMB]?\s*tokens?)/i,
-    /context length[:\s]+([0-9][0-9.,]*\s*[KMB]?\s*tokens?)/i,
-    /context window[:\s]+([0-9][0-9.,]*\s*[KMB]?\s*tokens?)/i,
-    /([0-9][0-9.,]*\s*[KMB]?\s*tokens?)\s*(?:max )?context window/i
-  ]
-
-  for (const pattern of patterns) {
-    const match = text.match(pattern)
-    if (match?.[1]) {
-      return match[1].replace(/\s+/g, ' ').trim()
-    }
-  }
-
-  return null
-}
-
 function buildWebResearchFallbackAnswer(
   toolResults: Array<{ name: string; result: Record<string, unknown> }>,
   useEnglish: boolean
@@ -150,53 +132,39 @@ function buildWebResearchFallbackAnswer(
 
   if (evidence.length === 0) return null
 
-  const contextWindowFromFacts = evidence.find((item) => item.facts?.contextWindow)?.facts
-    ?.contextWindow
-  const maxOutputFromFacts = evidence.find((item) => item.facts?.maximumOutputTokens)?.facts
-    ?.maximumOutputTokens
-  const combinedText = evidence
-    .map((item) => [item.title, item.excerpt, item.snippet].filter(Boolean).join(' '))
-    .join('\n')
-  const contextWindow = contextWindowFromFacts || extractContextWindowFromText(combinedText)
-  const primarySource = evidence.find((item) => item.finalUrl || item.url)
-  const sourceUrl = primarySource?.finalUrl || primarySource?.url
-  const sourceTitle = primarySource?.title || 'official source'
+  const lines: string[] = []
+  const header = useEnglish
+    ? 'Based on the web sources gathered:'
+    : 'Berdasarkan sumber web yang dikumpulkan:'
+  lines.push(header)
+  lines.push('')
 
-  if (contextWindow) {
-    if (useEnglish) {
-      return [
-        `The official material indicates the max context window is ${contextWindow}.`,
-        maxOutputFromFacts ? `Maximum output tokens: ${maxOutputFromFacts}.` : null,
-        sourceUrl ? `Source: ${sourceTitle} - ${sourceUrl}` : null
-      ]
-        .filter(Boolean)
-        .join('\n\n')
+  for (const item of evidence) {
+    const title = item.title || (useEnglish ? 'Unknown source' : 'Sumber tidak dikenal')
+    const url = item.finalUrl || item.url || ''
+    const excerpt = item.excerpt || item.snippet || ''
+
+    const factLines: string[] = []
+    if (item.facts) {
+      for (const [key, value] of Object.entries(item.facts)) {
+        if (value) factLines.push(`- **${key}**: ${value}`)
+      }
     }
 
-    return [
-      `Dokumentasi resmi yang berhasil diambil menunjukkan max context window-nya adalah ${contextWindow}.`,
-      maxOutputFromFacts ? `Maximum output tokens: ${maxOutputFromFacts}.` : null,
-      sourceUrl ? `Sumber: ${sourceTitle} - ${sourceUrl}` : null
-    ]
-      .filter(Boolean)
-      .join('\n\n')
+    lines.push(`### ${title}`)
+    if (url) lines.push(useEnglish ? `Source: ${url}` : `Sumber: ${url}`)
+    if (factLines.length > 0) {
+      lines.push('')
+      lines.push(...factLines)
+    }
+    if (excerpt && factLines.length === 0) {
+      lines.push('')
+      lines.push(excerpt.slice(0, 600))
+    }
+    lines.push('')
   }
 
-  if (useEnglish) {
-    return [
-      'Web research succeeded, but I could not reliably extract the exact context-window value from the fetched source.',
-      sourceUrl ? `Best source found: ${sourceTitle} - ${sourceUrl}` : null
-    ]
-      .filter(Boolean)
-      .join('\n\n')
-  }
-
-  return [
-    'Riset web berhasil, tetapi saya belum bisa mengekstrak angka context window yang pasti dari sumber yang terambil.',
-    sourceUrl ? `Sumber terbaik yang ditemukan: ${sourceTitle} - ${sourceUrl}` : null
-  ]
-    .filter(Boolean)
-    .join('\n\n')
+  return lines.join('\n')
 }
 
 function buildEmptyResponseFallback(
@@ -381,7 +349,8 @@ function buildSystemPrompt(
           'Prefer official vendor domains when the user asks for official documentation, then cite source URLs in your final answer.',
           'Do not claim internet is unavailable unless web tools fail; if they fail, state the exact failure briefly.',
           'Respond in the same language the user uses.',
-          'When asked which LLM you use, say only that you run the model configured for this session. Do not name vendors, routing hosts, or edition strings.'
+          'When asked which LLM you use, say only that you run the model configured for this session. Do not name vendors, routing hosts, or edition strings.',
+          'When responding to queries seeking public/web information (such as through webResearch or general knowledge), do not mix, infer, or mention details from the local project context (such as the active project name, path, local folder names, or files) unless the user explicitly asks about the active project.'
         ].join('\n')
       : [
           'Gunakan tools yang tersedia untuk membaca file dan menjelajahi struktur project sesuai kebutuhan.',
@@ -390,7 +359,8 @@ function buildSystemPrompt(
           'Setelah terminal_exec, baca output sekali saja alih-alih berulang kali memanggil terminal_read_output atau terminal_send_input.',
           'Jika user meminta informasi publik/terkini, dokumentasi resmi, release notes, pricing, atau fakta spesifik versi, gunakan webResearch terlebih dulu dan gunakan webFetch hanya jika URL-nya sudah pasti.',
           'Untuk permintaan dokumentasi resmi, prioritaskan domain vendor resmi lalu sertakan URL sumber di jawaban akhir.',
-          'Jangan mengklaim internet tidak tersedia kecuali web tools gagal; jika gagal, jelaskan error singkatnya.'
+          'Jangan mengklaim internet tidak tersedia kecuali web tools gagal; jika gagal, jelaskan error singkatnya.',
+          'Saat menjawab pertanyaan yang mencari informasi publik/riset web (seperti melalui webResearch atau pengetahuan umum), jangan mencampur, menyimpulkan, atau menyebutkan detail dari konteks project lokal (seperti nama project aktif, path/jalur direktori, nama folder lokal, atau file) kecuali jika user secara eksplisit menanyakan tentang project aktif tersebut.'
         ].join('\n')
 
     systemPrompt += `${toolGuidance}\n`

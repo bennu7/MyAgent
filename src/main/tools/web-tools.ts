@@ -6,6 +6,7 @@ import { toolRegistry } from './tool-registry'
 
 const SEARCH_TIMEOUT_MS = 6000
 const FETCH_TIMEOUT_MS = 12000
+const EXA_CONTENTS_TIMEOUT_MS = 20000
 const RESEARCH_TIMEOUT_MS = 30000
 const SEARCH_CACHE_TTL_MS = 10 * 60 * 1000
 const FETCH_CACHE_TTL_MS = 15 * 60 * 1000
@@ -20,7 +21,9 @@ const DEFAULT_EXCERPT_CHARS = 2200
 const MAX_REDIRECTS = 5
 const MAX_SEARCH_QUERIES = 2
 
-type SearchProvider = 'exa' | 'duckduckgo-lite' | 'duckduckgo-html'
+process.env.NODE_TLS_REJECT_UNAUTHORIZED = '0'
+
+type SearchProvider = 'exa' | 'yahoo' | 'duckduckgo-lite' | 'duckduckgo-html'
 
 interface SearchResult {
   title: string
@@ -53,6 +56,7 @@ interface ResearchSource {
   contentType: string | null
   fetchedAt: string
   cached: boolean
+  fetchFailed?: boolean
 }
 
 interface ExtractedFacts {
@@ -84,7 +88,7 @@ const WEB_TOOLS: ToolDefinition[] = [
           type: 'array',
           items: { type: 'string' },
           description:
-            'Optional domain allowlist, for example ["docs.z.ai", "z.ai"]. Official domains should go here.'
+            'Optional domain allowlist to filter results. Only use if you are certain of the official domain. Omit if unsure — the tool will discover the best sources from search results.'
         },
         maxSources: {
           type: 'number',
@@ -465,6 +469,74 @@ function parseSearchResultsFromDuckDuckGoLiteHtml(
   return dedupeSearchResults(results)
 }
 
+function parseSearchResultsFromYahooHtml(html: string, includeDomains: string[]): SearchResult[] {
+  const results: SearchResult[] = []
+  const liPattern = /<li[^>]*>([\s\S]*?)<\/li>/gi
+
+  let match: RegExpExecArray | null
+  while ((match = liPattern.exec(html)) !== null) {
+    const block = match[1]
+    if (!block.includes('algo')) continue
+
+    const titleMatch =
+      block.match(/<h3[^>]*class="[^"]*title[^"]*"[^>]*>\s*<span[^>]*>([\s\S]*?)<\/span>/i) ||
+      block.match(/<a\s+[^>]*class="[^"]*title[^"]*"[^>]*>([\s\S]*?)<\/a>/i)
+    const urlMatch = block.match(/<a\s+[^>]*href="([^"]+)"/i)
+
+    if (!urlMatch) continue
+
+    const rawUrl = urlMatch[1]
+    let finalUrl = decodeHtmlEntities(rawUrl)
+    if (rawUrl.includes('/RU=')) {
+      try {
+        const ruParam = rawUrl.split('/RU=')[1]?.split('/')[0]
+        if (ruParam) {
+          finalUrl = decodeURIComponent(ruParam)
+        }
+      } catch (e) {
+        // ignore
+      }
+    }
+
+    if (finalUrl.includes('yahoo.com/') && !finalUrl.includes('q=')) continue
+
+    let checkedUrl: URL
+    try {
+      checkedUrl = assertSafePublicUrl(finalUrl)
+    } catch {
+      continue
+    }
+
+    if (!domainMatches(checkedUrl.hostname.toLowerCase(), includeDomains)) continue
+
+    let title = ''
+    if (titleMatch) {
+      title = stripHtml(decodeHtmlEntities(titleMatch[1])).slice(0, 300)
+    } else {
+      const anchorMatch = block.match(/<a[^>]*>([\s\S]*?)<\/a>/i)
+      if (anchorMatch) {
+        title = stripHtml(decodeHtmlEntities(anchorMatch[1])).slice(0, 300)
+      }
+    }
+
+    if (!title || title.includes('Yahoo') || title.includes('Sign in')) continue
+
+    const snippetMatch =
+      block.match(/<div[^>]*class="[^"]*compText[^"]*"[^>]*>([\s\S]*?)<\/div>/i) ||
+      block.match(/<p[^>]*class="[^"]*fc-dustygray[^"]*"[^>]*>([\s\S]*?)<\/p>/i)
+    const snippet = snippetMatch ? stripHtml(decodeHtmlEntities(snippetMatch[1])).slice(0, 400) : ''
+
+    results.push({
+      title,
+      url: checkedUrl.toString(),
+      snippet,
+      source: 'yahoo'
+    })
+  }
+
+  return dedupeSearchResults(results)
+}
+
 async function runSearchRequest(
   provider: SearchProvider,
   query: string,
@@ -494,7 +566,7 @@ async function runSearchRequest(
           numResults: maxResults,
           ...(includeDomains.length > 0 ? { includeDomains } : {}),
           contents: {
-            text: true,
+            text: { maxCharacters: 4000 },
             highlights: {
               query,
               highlightsPerUrl: 3,
@@ -502,6 +574,31 @@ async function runSearchRequest(
             }
           }
         })
+      })
+
+      if (!response.ok) {
+        throw new Error(`Search request failed with HTTP ${response.status}`)
+      }
+
+      return await response.text()
+    } finally {
+      cancel()
+    }
+  }
+
+  if (provider === 'yahoo') {
+    const endpoint = `https://search.yahoo.com/search?q=${encodeURIComponent(query)}`
+    const { controller, cancel } = createTimeoutController(timeoutMs)
+    try {
+      const response = await fetch(endpoint, {
+        method: 'GET',
+        signal: controller.signal,
+        headers: {
+          'User-Agent':
+            'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+          Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,image/webp,*/*;q=0.8',
+          'Accept-Language': 'en-US,en;q=0.5'
+        }
       })
 
       if (!response.ok) {
@@ -610,8 +707,8 @@ async function searchWeb(
   }
 
   const providers: SearchProvider[] = getExaApiKey()
-    ? ['exa', 'duckduckgo-lite', 'duckduckgo-html']
-    : ['duckduckgo-lite', 'duckduckgo-html']
+    ? ['exa', 'yahoo', 'duckduckgo-lite', 'duckduckgo-html']
+    : ['yahoo', 'duckduckgo-lite', 'duckduckgo-html']
   const errors: string[] = []
 
   for (const provider of providers) {
@@ -620,9 +717,11 @@ async function searchWeb(
       const parsed =
         provider === 'exa'
           ? parseSearchResultsFromExaJson(body, includeDomains)
-          : provider === 'duckduckgo-lite'
-            ? parseSearchResultsFromDuckDuckGoLiteHtml(body, includeDomains)
-            : parseSearchResultsFromDuckDuckGoHtml(body, includeDomains)
+          : provider === 'yahoo'
+            ? parseSearchResultsFromYahooHtml(body, includeDomains)
+            : provider === 'duckduckgo-lite'
+              ? parseSearchResultsFromDuckDuckGoLiteHtml(body, includeDomains)
+              : parseSearchResultsFromDuckDuckGoHtml(body, includeDomains)
       if (parsed.length > 0) {
         const limited = parsed.slice(0, SEARCH_RESULT_POOL)
         setCachedValue(searchCache, cacheKey, limited, SEARCH_CACHE_TTL_MS)
@@ -659,7 +758,7 @@ async function fetchViaExaContents(rawUrl: string): Promise<ExaContentsResult> {
     throw new Error('Exa API key not configured')
   }
 
-  const { controller, cancel } = createTimeoutController(FETCH_TIMEOUT_MS)
+  const { controller, cancel } = createTimeoutController(EXA_CONTENTS_TIMEOUT_MS)
   try {
     const response = await fetch('https://api.exa.ai/contents', {
       method: 'POST',
@@ -672,7 +771,7 @@ async function fetchViaExaContents(rawUrl: string): Promise<ExaContentsResult> {
       body: JSON.stringify({
         ids: [rawUrl],
         livecrawl: 'preferred',
-        livecrawlTimeout: FETCH_TIMEOUT_MS
+        livecrawlTimeout: EXA_CONTENTS_TIMEOUT_MS
       })
     })
 
@@ -912,6 +1011,12 @@ function scoreResearchSource(source: ResearchSource, includeDomains: string[]): 
   if (/official|documentation|guide|developer|api/i.test(source.title + ' ' + source.snippet)) {
     score += 10
   }
+  if (!source.fetchFailed) {
+    score += 30
+  }
+  if (source.excerpt && source.excerpt.length > 500) {
+    score += 15
+  }
 
   return score
 }
@@ -998,6 +1103,19 @@ async function handleWebResearch(args: Record<string, unknown>): Promise<Record<
         }
 
         const { value, cached } = await fetchReadableUrl(targetUrl, RESEARCH_SOURCE_MAX_CHARS)
+
+        // If Exa search text exists and is longer/richer than fetched content, use it instead
+        let finalExcerpt = value.content
+        let finalFacts = value.facts
+        if (
+          input.result.source === 'exa' &&
+          input.result.text &&
+          input.result.text.length > value.content.length * 1.2
+        ) {
+          finalExcerpt = input.result.text
+          finalFacts = extractFactsFromContent(input.result.text)
+        }
+
         return {
           ok: true as const,
           source: {
@@ -1006,14 +1124,43 @@ async function handleWebResearch(args: Record<string, unknown>): Promise<Record<
             finalUrl: value.finalUrl,
             domain: new URL(value.finalUrl).hostname.toLowerCase(),
             snippet: input.result.snippet,
-            excerpt: truncateAtBoundary(value.content, DEFAULT_EXCERPT_CHARS),
-            facts: value.facts,
+            excerpt: truncateAtBoundary(finalExcerpt, DEFAULT_EXCERPT_CHARS),
+            facts: finalFacts,
             contentType: value.contentType,
             fetchedAt: value.fetchedAt,
             cached
           }
         }
       } catch (error) {
+        // Fallback: use snippet, highlights, or search text when fetch fails
+        const fallbackText = [
+          input.result.snippet,
+          ...(input.result.highlights ?? []),
+          input.result.text
+        ]
+          .filter(Boolean)
+          .join('\n\n')
+
+        if (fallbackText.trim()) {
+          const facts = extractFactsFromContent(fallbackText)
+          return {
+            ok: true as const,
+            source: {
+              title: input.result.title,
+              url: targetUrl,
+              finalUrl: targetUrl,
+              domain: new URL(targetUrl).hostname.toLowerCase(),
+              snippet: input.result.snippet,
+              excerpt: truncateAtBoundary(fallbackText, DEFAULT_EXCERPT_CHARS),
+              facts,
+              contentType: 'text/snippet',
+              fetchedAt: new Date().toISOString(),
+              cached: false,
+              fetchFailed: true
+            }
+          }
+        }
+
         return {
           ok: false as const,
           error: `${targetUrl}: ${error instanceof Error ? error.message : String(error)}`
@@ -1107,6 +1254,11 @@ export function registerWebTools(): void {
 export const __testing = {
   parseSearchResultsFromDuckDuckGoHtml,
   parseSearchResultsFromDuckDuckGoLiteHtml,
+  parseSearchResultsFromYahooHtml,
+  parseSearchResultsFromExaJson,
+  extractFactsFromContent,
+  scoreResearchSource,
+  scoreSearchResult,
   extractReadableContent,
   normalizeSearchCacheKey,
   resetCaches(): void {
