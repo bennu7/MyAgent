@@ -1,0 +1,191 @@
+import { ipcMain } from 'electron'
+import { buildCompactSummaryContent } from '../../../packages/shared/src/compact-summary'
+import { conversationService, type ConversationRow } from '../services/conversation-service'
+import { MANUAL_COMPACT_MIN_USAGE_RATIO, tokenManager } from '../services/token-manager'
+import { providerGateway } from '../providers/provider-gateway'
+import { toolRegistry } from '../tools/tool-registry'
+import type { Message } from '../providers/types'
+
+interface RegisterConversationIpcHandlersDeps {
+  buildSystemPrompt: (
+    projectId?: string,
+    providerId?: string
+  ) => {
+    systemPrompt: string
+    projectPath: string | null
+  }
+  rehydrateHistory: (history: ConversationRow[]) => Message[]
+  loadAvailableModels: () => Promise<any[]>
+  summarizeRows: (
+    rows: ConversationRow[],
+    selectedModel: string
+  ) => Promise<{ summary: string | null; lastError?: string }>
+}
+
+export function registerConversationIpcHandlers(deps: RegisterConversationIpcHandlersDeps): void {
+  const { buildSystemPrompt, rehydrateHistory, loadAvailableModels, summarizeRows } = deps
+
+  ipcMain.handle('conversation:list', async (_, { sessionId, limit = 100 }) => {
+    if (!sessionId) return []
+    return conversationService.listConversations(sessionId, limit)
+  })
+
+  ipcMain.handle(
+    'conversation:save',
+    async (_, { id, sessionId, projectId, agentId, role, content }) => {
+      conversationService.saveMessage(
+        sessionId,
+        projectId,
+        agentId,
+        role,
+        content,
+        undefined,
+        undefined,
+        false,
+        undefined,
+        id
+      )
+      return { success: true }
+    }
+  )
+
+  ipcMain.handle('conversation:clear', async (_, { sessionId }) => {
+    if (!sessionId) return { success: false }
+    conversationService.clearHistory(sessionId)
+    return { success: true }
+  })
+
+  ipcMain.handle('conversation:edit-and-truncate', async (_, { sessionId, messageId }) => {
+    try {
+      if (!sessionId || !messageId) {
+        return { success: false, error: 'sessionId and messageId are required' }
+      }
+      const { archivedIds } = conversationService.editAndTruncate(sessionId, messageId)
+      return { success: true, archivedIds }
+    } catch (error: unknown) {
+      const message = error instanceof Error ? error.message : 'Failed to edit and truncate'
+      console.error('conversation:edit-and-truncate error:', error)
+      return { success: false, error: message }
+    }
+  })
+
+  ipcMain.handle(
+    'conversation:compact',
+    async (_, { sessionId, projectId, agentId, selectedModel }) => {
+      try {
+        if (!sessionId || !projectId || !agentId || !selectedModel) {
+          throw new Error('Parameter tidak lengkap untuk melakukan kompresi.')
+        }
+
+        const history = conversationService.loadHistory(sessionId, 1000)
+
+        const providerId = providerGateway.getProviderIdForModel(selectedModel)
+        const { systemPrompt } = buildSystemPrompt(projectId, providerId ?? undefined)
+        const tools = toolRegistry.list()
+        const availableModels = await loadAvailableModels()
+        const contextLimit = tokenManager.getModelContextLimit(selectedModel, availableModels)
+        const baseTokens = tokenManager.estimateRequestTokens({
+          system: systemPrompt,
+          messages: rehydrateHistory(history),
+          tools
+        })
+        const usageRatio = contextLimit > 0 ? baseTokens / contextLimit : 0
+        const minPct = Math.round(MANUAL_COMPACT_MIN_USAGE_RATIO * 100)
+
+        if (usageRatio < MANUAL_COMPACT_MIN_USAGE_RATIO) {
+          return {
+            success: false,
+            error: `Context usage is ${(usageRatio * 100).toFixed(1)}%. Manual compact requires at least ${minPct}% of the context window (~${Math.ceil(contextLimit * MANUAL_COMPACT_MIN_USAGE_RATIO).toLocaleString('en-US')} tokens for this model).`
+          }
+        }
+
+        const compressible = history.filter((row) => row.is_summary !== 1 && row.role !== 'tool')
+        const keepRecentOptions = [6, 4, 2, 1]
+        const MIN_EFFECTIVE_REDUCTION_RATIO = 0.1
+        let candidates: ConversationRow[] = []
+        let projectedTokens = baseTokens
+
+        for (const keepRecent of keepRecentOptions) {
+          const currentCandidates = compressible.slice(
+            0,
+            Math.max(0, compressible.length - keepRecent)
+          )
+          if (currentCandidates.length === 0) continue
+
+          const archivedSet = new Set(currentCandidates.map((row) => row.id))
+          const simulatedHistory = history.filter((row) => !archivedSet.has(row.id))
+          const simulatedTokens = tokenManager.estimateRequestTokens({
+            system: systemPrompt,
+            messages: rehydrateHistory(simulatedHistory),
+            tools
+          })
+
+          if (!candidates.length || simulatedTokens < projectedTokens) {
+            candidates = currentCandidates
+            projectedTokens = simulatedTokens
+          }
+        }
+
+        if (candidates.length === 0) {
+          return {
+            success: false,
+            error: `Not enough older messages to compress. Add more conversation history or wait until context usage exceeds ${minPct}%.`
+          }
+        }
+
+        const projectedReduction = Math.max(0, baseTokens - projectedTokens)
+        const projectedReductionRatio = baseTokens > 0 ? projectedReduction / baseTokens : 0
+        if (projectedReduction <= 0 || projectedReductionRatio < MIN_EFFECTIVE_REDUCTION_RATIO) {
+          return {
+            success: false,
+            error: `Compact is not effective yet. Estimated reduction is ${(projectedReductionRatio * 100).toFixed(1)}% of current context; minimum effective reduction is ${(MIN_EFFECTIVE_REDUCTION_RATIO * 100).toFixed(0)}%.`
+          }
+        }
+
+        const { summary, lastError } = await summarizeRows(candidates, selectedModel)
+        if (!summary) {
+          return {
+            success: false,
+            error: lastError
+              ? `Failed to generate conversation summary: ${lastError}`
+              : 'Failed to generate conversation summary.'
+          }
+        }
+
+        conversationService.saveMessage(
+          sessionId,
+          projectId,
+          agentId,
+          'assistant',
+          buildCompactSummaryContent(summary, candidates.length),
+          undefined,
+          undefined,
+          true
+        )
+
+        conversationService.archiveMessages(candidates.map((row) => row.id))
+        const refreshedHistory = conversationService.loadHistory(sessionId, 1000)
+        const postCompactTokens = tokenManager.estimateRequestTokens({
+          system: systemPrompt,
+          messages: rehydrateHistory(refreshedHistory),
+          tools
+        })
+        const reductionTokens = Math.max(0, baseTokens - postCompactTokens)
+        const reductionPercent = baseTokens > 0 ? (reductionTokens / baseTokens) * 100 : 0
+
+        return {
+          success: true,
+          summary,
+          preCompactTokens: baseTokens,
+          postCompactTokens,
+          reductionTokens,
+          reductionPercent,
+          archivedCount: candidates.length
+        }
+      } catch (error: any) {
+        console.error('Compact error:', error)
+        return { success: false, error: error.message || 'Terjadi kesalahan saat kompresi.' }
+      }
+    }
+  )
+}

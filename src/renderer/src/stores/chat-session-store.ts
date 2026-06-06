@@ -9,6 +9,7 @@ export interface ChatSession {
   created_at: string
   updated_at: string
   archived_at?: string | null
+  selected_model?: string | null
 }
 
 interface ChatSessionState {
@@ -25,6 +26,7 @@ interface ChatSessionState {
   setSessionRunning: (sessionId: string, running: boolean) => void
   setSessionMessages: (sessionId: string, messages: Message[]) => void
   updateSessionMessages: (sessionId: string, updater: (prev: Message[]) => Message[]) => void
+  updateSessionModel: (id: string, model: string | null) => Promise<void>
 }
 
 export const useChatSessionStore = create<ChatSessionState>((set, get) => ({
@@ -122,5 +124,13 @@ export const useChatSessionStore = create<ChatSessionState>((set, get) => ({
         }
       }
     })
+  },
+
+  updateSessionModel: async (id, model) => {
+    // Optimistic UI update
+    set((state) => ({
+      sessions: state.sessions.map((s) => (s.id === id ? { ...s, selected_model: model } : s))
+    }))
+    await window.api.chatSession.updateModel(id, model)
   }
 }))

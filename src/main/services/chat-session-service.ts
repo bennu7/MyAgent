@@ -9,6 +9,7 @@ export interface ChatSessionRow {
   created_at: string
   updated_at: string
   archived_at?: string | null
+  selected_model?: string | null
 }
 
 export class ChatSessionService {
@@ -63,6 +64,12 @@ export class ChatSessionService {
     db.prepare('UPDATE chat_sessions SET updated_at = CURRENT_TIMESTAMP WHERE id = ?').run(
       sessionId
     )
+  }
+
+  updateSessionModel(sessionId: string, model: string | null): void {
+    db.prepare(
+      'UPDATE chat_sessions SET selected_model = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?'
+    ).run(model, sessionId)
   }
 }
 

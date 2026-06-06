@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { useSettings } from '../../hooks/useStores'
+import { useChatSessionStore } from '../../stores/chat-session-store'
 
 interface Props {
   onOpen?: () => void
@@ -135,6 +136,10 @@ export default function ModelDropdown({ onOpen }: Props): React.JSX.Element {
 
   const handleSelect = (modelName: string) => {
     setSelectedModel(modelName)
+    const activeSessionId = useChatSessionStore.getState().activeSessionId
+    if (activeSessionId) {
+      useChatSessionStore.getState().updateSessionModel(activeSessionId, modelName)
+    }
     setOpen(false)
   }
 

@@ -1,0 +1,153 @@
+export type TaskType =
+  | 'simple_question'
+  | 'targeted_edit'
+  | 'debugging'
+  | 'codebase_analysis'
+  | 'large_refactor'
+  | 'explicit_audit'
+
+export const SEARCH_READ_QUOTA_BY_TASK: Record<TaskType, number> = {
+  simple_question: 4,
+  targeted_edit: 8,
+  debugging: 10,
+  codebase_analysis: 15,
+  large_refactor: 20,
+  explicit_audit: 25
+}
+
+export const MAX_SEARCH_READ_HARD_CAP = 25
+
+export function classifyTaskIntent(prompt: string): TaskType {
+  const p = prompt.toLowerCase()
+
+  // 1. explicit_audit
+  // Kombinasi atau istilah kuat terkait security audit
+  if (
+    p.includes('audit security') ||
+    p.includes('security audit') ||
+    p.includes('review security') ||
+    p.includes('vulnerability') ||
+    p.includes('kerentanan') ||
+    p.includes('celah keamanan') ||
+    p.includes('scan security')
+  ) {
+    return 'explicit_audit'
+  }
+
+  // 2. large_refactor
+  if (
+    p.includes('refactor') ||
+    p.includes('restructure') ||
+    p.includes('pecah') ||
+    p.includes('modularize') ||
+    p.includes('modularisasi')
+  ) {
+    return 'large_refactor'
+  }
+
+  // 3. debugging
+  if (
+    p.includes('debug') ||
+    p.includes('error') ||
+    p.includes('bug') ||
+    p.includes('fail') ||
+    p.includes('stacktrace') ||
+    p.includes('exception') ||
+    p.includes('crash')
+  ) {
+    return 'debugging'
+  }
+
+  // 4. targeted_edit
+  if (
+    p.includes('edit') ||
+    p.includes('modify') ||
+    p.includes('update') ||
+    p.includes('ubah') ||
+    p.includes('perbaiki') ||
+    p.includes('tambah') ||
+    p.includes('tulis')
+  ) {
+    return 'targeted_edit'
+  }
+
+  // 5. codebase_analysis
+  // jelaskan standalone tidak otomatis, harus berpasangan dengan codebase/project/architecture/struktur/alur
+  if (
+    p.includes('explore') ||
+    p.includes('analyze') ||
+    p.includes('analisis') ||
+    p.includes('review') ||
+    p.includes('architecture') ||
+    p.includes('struktur') ||
+    p.includes('codebase') ||
+    p.includes('alur kerja') ||
+    (p.includes('jelaskan') &&
+      (p.includes('arsitektur') ||
+        p.includes('project') ||
+        p.includes('struktur') ||
+        p.includes('codebase') ||
+        p.includes('alur')))
+  ) {
+    return 'codebase_analysis'
+  }
+
+  // 6. simple_question (default)
+  return 'simple_question'
+}
+
+export function resolveSearchReadQuota(input: {
+  prompt: string
+  maxSteps: number
+  model?: string
+  contextLimit?: number
+}): {
+  taskType: TaskType
+  quota: number
+  hardCap: number
+  reason: string
+} {
+  const taskType = classifyTaskIntent(input.prompt)
+  const quotaForTask = SEARCH_READ_QUOTA_BY_TASK[taskType]
+
+  // Batas kuota tidak boleh melebihi maxSteps dan MAX_SEARCH_READ_HARD_CAP
+  const resolvedQuota = Math.min(quotaForTask, input.maxSteps, MAX_SEARCH_READ_HARD_CAP)
+
+  let reason = `Task classified as "${taskType}" based on intent heuristics.`
+  if (resolvedQuota === input.maxSteps) {
+    reason += ` Capped by maxSteps (${input.maxSteps}).`
+  } else if (resolvedQuota === MAX_SEARCH_READ_HARD_CAP) {
+    reason += ` Capped by global hard cap (${MAX_SEARCH_READ_HARD_CAP}).`
+  }
+
+  return {
+    taskType,
+    quota: resolvedQuota,
+    hardCap: MAX_SEARCH_READ_HARD_CAP,
+    reason
+  }
+}
+
+/**
+ * Deterministic JSON stringify helper for object normalization
+ * to ensure key ordering does not affect duplicate detection.
+ */
+export function stableStringify(obj: any): string {
+  if (obj === null || obj === undefined) return String(obj)
+  if (Array.isArray(obj)) {
+    return '[' + obj.map(stableStringify).join(',') + ']'
+  }
+  if (typeof obj === 'object') {
+    const keys = Object.keys(obj).sort()
+    return (
+      '{' +
+      keys
+        .map((k) => {
+          return JSON.stringify(k) + ':' + stableStringify(obj[k])
+        })
+        .join(',') +
+      '}'
+    )
+  }
+  return JSON.stringify(obj)
+}

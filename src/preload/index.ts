@@ -162,7 +162,9 @@ const api = {
     create: (params: { projectId: string; title?: string }) =>
       ipcRenderer.invoke('chat-session:create', params),
     delete: (id: string) => ipcRenderer.invoke('chat-session:delete', { id }),
-    rename: (id: string, title: string) => ipcRenderer.invoke('chat-session:rename', { id, title })
+    rename: (id: string, title: string) => ipcRenderer.invoke('chat-session:rename', { id, title }),
+    updateModel: (id: string, model: string | null) =>
+      ipcRenderer.invoke('chat-session:update-model', { id, model })
   },
   toolCall: {
     save: (data: {

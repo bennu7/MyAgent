@@ -239,6 +239,12 @@ export function initDb(): void {
         CREATE INDEX IF NOT EXISTS idx_chat_sessions_project ON chat_sessions(project_id, is_archived, updated_at);
         CREATE INDEX IF NOT EXISTS idx_conversations_session ON conversations(session_id, created_at);
       `
+    },
+    {
+      name: '012_add_selected_model_to_chat_sessions',
+      sql: `
+        ALTER TABLE chat_sessions ADD COLUMN selected_model TEXT;
+      `
     }
   ]
 

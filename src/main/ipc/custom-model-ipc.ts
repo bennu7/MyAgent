@@ -1,0 +1,39 @@
+import { ipcMain } from 'electron'
+import { customModelService } from '../services/custom-model-service'
+import { providerGateway } from '../providers/provider-gateway'
+
+export function registerCustomModelIpcHandlers(): void {
+  ipcMain.handle(
+    'custom-model:add',
+    async (_, { modelId, displayName, provider = 'provider-not-set' }) => {
+      try {
+        const model = customModelService.addCustomModel(modelId, displayName, provider)
+        providerGateway.setModelProviderMapping(modelId, provider)
+        return { success: true, model }
+      } catch (error: unknown) {
+        console.error('Add custom model error:', error)
+        throw error
+      }
+    }
+  )
+
+  ipcMain.handle('custom-model:remove', async (_, { modelId }) => {
+    try {
+      const success = customModelService.removeCustomModel(modelId)
+      return { success }
+    } catch (error: unknown) {
+      console.error('Remove custom model error:', error)
+      throw error
+    }
+  })
+
+  ipcMain.handle('custom-model:list', async () => {
+    try {
+      const models = customModelService.listCustomModels()
+      return { success: true, models }
+    } catch (error: unknown) {
+      console.error('List custom models error:', error)
+      throw error
+    }
+  })
+}

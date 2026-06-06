@@ -11,6 +11,7 @@ import { useSessionTokens } from '../../hooks/chat/useSessionTokens'
 import { useChatToolCalls } from '../../hooks/chat/useChatToolCalls'
 import { useAgentExecution } from '../../hooks/chat/useAgentExecution'
 import { useChatSessionStore } from '../../stores/chat-session-store'
+import { useSettingsStore } from '../../stores/settings-store'
 import TerminalPane from '../terminal/TerminalPane'
 import SelectTerminalModal from './SelectTerminalModal'
 
@@ -223,6 +224,41 @@ export default function ChatPanel({
   useEffect(() => {
     const loadChatHistory = async () => {
       if (activeSessionId) {
+        // Sync active session's model to settings store if configured
+        const currentSession = useChatSessionStore
+          .getState()
+          .sessions.find((s) => s.id === activeSessionId)
+        if (currentSession && currentSession.selected_model) {
+          const { setSelectedModel } = useSettingsStore.getState()
+          setSelectedModel(currentSession.selected_model)
+        }
+
+        // ISSUE-042 Protection: If background session is still running, do not overwrite Zustand messages cache with outdated SQLite data
+        const isRunning = !!useChatSessionStore.getState().runningSessionIds[activeSessionId]
+        const cachedMsgs = useChatSessionStore.getState().messagesBySession[activeSessionId] || []
+        const hasCachedMessages = cachedMsgs.length > 0
+
+        if (isRunning && hasCachedMessages) {
+          // Set last token usage based on cached assistant messages
+          const lastAssistantMsg = [...cachedMsgs]
+            .reverse()
+            .find(
+              (msg) =>
+                msg.role === 'assistant' &&
+                msg.inputTokens !== undefined &&
+                msg.outputTokens !== undefined
+            )
+          if (lastAssistantMsg) {
+            setLastTokenUsage({
+              inputTokens: lastAssistantMsg.inputTokens!,
+              outputTokens: lastAssistantMsg.outputTokens!
+            })
+          } else {
+            setLastTokenUsage(null)
+          }
+          return
+        }
+
         const history = await loadHistory(activeSessionId)
         pendingSessionScrollRef.current = activeSessionId
         setMessages(history)
