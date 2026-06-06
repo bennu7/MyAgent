@@ -1,4 +1,4 @@
-# AGENTS.md — Panduan Pengembangan MyAgent
+# GEMINI.md — Panduan Pengembangan MyAgent
 
 > **How to develop** — pola kode, commit, debugging, dan provider-specific notes.
 > **What to build** — lihat [`PRD.md`](./PRD.md). **Task tracking** — `ISSUES.md` (local).
@@ -11,14 +11,13 @@
 
 File-file berikut adalah **LOCAL ONLY** dan **TIDAK BOLEH** di-commit ke git:
 
-- `ISSUES.md` — Development task tracking (referensi lokal)
 - `.kiro/settings/mcp.json` — MCP server configuration dengan API credentials
 
 File-file ini sudah ada di `.gitignore` dan akan diabaikan oleh git. Jika tidak sengaja di-commit, akan dihapus di commit cleanup berikutnya.
 
 ### File yang HARUS Di-Push
 
-- `AGENTS.md` — **HARUS** di-push ke repository sebagai dokumentasi team development
+- `GEMINI.md` — **HARUS** di-push ke repository sebagai dokumentasi team development
 
 ---
 
@@ -178,6 +177,156 @@ Jangan duplikasi status fase di file ini — update `PRD.md` / `ISSUES.md` saat 
 
 ## 🔧 Detail Implementasi Kunci
 
+### Source Code Documentation & Function Signature Rules
+
+Gunakan dokumentasi source code secara selektif untuk bagian yang krusial. Tujuannya bukan membuat komentar sebanyak mungkin, tetapi memastikan developer berikutnya memahami **intent**, **kontrak input/output**, dan **edge case** pada kode penting.
+
+#### Kapan wajib menambahkan dokumentasi
+
+Tambahkan dokumentasi berbahasa Inggris untuk function/class/module yang:
+
+- Menangani logic krusial: agent runtime, tool execution, approval flow, token budgeting, prompt building, provider gateway, sanitasi AgentRouter, database migration, safe storage, filesystem security, terminal safety.
+- Memiliki side effect penting: menulis database, menulis file, menjalankan terminal command, mengirim IPC event, memanggil API eksternal, atau mengubah state global.
+- Memiliki aturan keamanan, fallback, retry, quota, rate limit, atau behavior provider-specific.
+- Dipakai lintas module atau menjadi public API internal.
+- Tidak langsung jelas dari nama function dan tipe parameternya.
+
+Tidak perlu dokumentasi panjang untuk component UI kecil, helper trivial, atau wrapper yang sudah jelas dari namanya.
+
+#### Bahasa dokumentasi
+
+- Semua komentar source code dan JSDoc baru harus menggunakan **Bahasa Inggris profesional**.
+- Penjelasan boleh singkat, tetapi harus menjawab “why/contract”, bukan mengulang “what” yang sudah jelas dari kode.
+- Hindari komentar yang hanya menerjemahkan kode.
+
+```ts
+// ❌ Bad — repeats the code
+// Increment count by one
+count += 1
+
+// ✅ Good — explains intent/constraint
+// Keep one slot reserved for the final synthesis response.
+const usableBudget = contextLimit - OUTPUT_TOKEN_RESERVE
+```
+
+#### Format JSDoc untuk function krusial
+
+Gunakan JSDoc untuk function krusial, terutama jika memiliki parameter object, optional fields, return contract, atau error/fallback behavior.
+
+```ts
+interface ResolveSearchReadQuotaInput {
+  prompt: string
+  maxSteps: number
+  model?: string
+  contextLimit?: number
+}
+
+interface ResolveSearchReadQuotaResult {
+  taskType: TaskType
+  quota: number
+  hardCap: number
+  reason: string
+}
+
+/**
+ * Resolves the per-turn search/read budget for an agent run.
+ *
+ * The quota is intentionally adaptive: simple prompts stay cheap, while
+ * codebase analysis and large refactors get enough room to inspect multiple
+ * files without disabling loop protection.
+ */
+export function resolveSearchReadQuota({
+  prompt,
+  maxSteps,
+  model,
+  contextLimit
+}: ResolveSearchReadQuotaInput): ResolveSearchReadQuotaResult {
+  // ...
+}
+```
+
+#### Parameter object rule
+
+Jika function menerima **lebih dari 2 parameter**, gunakan **single object parameter**. Ini wajib terutama jika ada parameter opsional, boolean flag, atau beberapa parameter dengan tipe sama.
+
+```ts
+// ❌ Avoid — hard to read, easy to swap, optional args become confusing
+function saveMessage(
+  sessionId: string,
+  projectId: string,
+  agentId: string,
+  role: string,
+  content: string,
+  inputTokens?: number,
+  outputTokens?: number,
+  isSummary?: boolean
+) {}
+
+// ✅ Prefer — self-documenting and safer for optional fields
+interface SaveMessageInput {
+  sessionId: string
+  projectId: string
+  agentId: string
+  role: 'user' | 'assistant' | 'tool'
+  content: string
+  inputTokens?: number
+  outputTokens?: number
+  isSummary?: boolean
+}
+
+function saveMessage({
+  sessionId,
+  projectId,
+  agentId,
+  role,
+  content,
+  inputTokens,
+  outputTokens,
+  isSummary = false
+}: SaveMessageInput) {}
+```
+
+#### Boolean and optional parameter rules
+
+- Hindari boolean positional seperti `saveMessage(..., true, false)` karena sulit dibaca.
+- Gunakan named option object seperti `{ isSummary: true, shouldArchive: false }`.
+- Optional parameter sebaiknya berada dalam object parameter, bukan berderet di akhir signature.
+- Jika function sudah existing dan dipakai banyak tempat, refactor signature secara bertahap dan jangan ubah behavior dalam commit yang sama kecuali diperlukan.
+
+#### Type and naming conventions
+
+- Buat `Input`, `Options`, atau `Result` type/interface untuk function krusial.
+  - `CreateProjectInput`
+  - `ResolveSearchReadQuotaInput`
+  - `AgentRuntimeRunOptions`
+  - `ToolExecutionResult`
+- Gunakan nama field yang menjelaskan domain, bukan singkatan ambigu.
+- Return object lebih disukai untuk hasil multi-field agar mudah ditambah tanpa breaking call sites.
+- Untuk public internal helper, export type bersama function agar test dan caller bisa memakai kontrak yang sama.
+
+#### Error handling documentation
+
+Jika function bisa throw, mengembalikan fallback, atau sengaja menelan error, dokumentasikan kontraknya.
+
+```ts
+/**
+ * Loads persisted conversation history for the given session.
+ *
+ * Returns an empty array when the session has no messages. Database errors are
+ * not swallowed because callers need to surface load failures to the renderer.
+ */
+function loadHistory({ sessionId, limit = 100 }: LoadHistoryInput): ConversationRow[] {
+  // ...
+}
+```
+
+#### Refactor policy untuk signature lama
+
+- Jangan refactor semua function lama hanya demi style jika tidak terkait task.
+- Saat menyentuh function lama yang punya lebih dari 2 parameter, pertimbangkan migrasi ke object parameter jika risiko rendah.
+- Untuk function dengan banyak call site, buat wrapper kompatibilitas sementara atau lakukan refactor dalam commit khusus.
+- Update tests/call sites bersamaan dengan perubahan signature.
+
 ### IPC Handler Pattern
 
 Saat menambah IPC handler baru, ikuti pola ini:
@@ -222,12 +371,43 @@ const MY_TOOL: ToolDefinition = {
 }
 
 // 2. Handler + register
-toolRegistry.register(MY_TOOL, async (args, context) => {
+toolRegistry.register(MY_TOOL, async (args) => {
   const param1 = String(args.param1 ?? '')
   if (!param1) return { error: 'Parameter "param1" is required' }
-  return { success: true, result: await doSomething(param1, context.projectRoot) }
+  return { success: true, result: await doSomething(param1) }
 })
+
+// 3. Register in ipc.ts initialization
+import { registerMyTools } from './tools/my-tools'
+registerMyTools() // Add to tools initialization section
 ```
+
+#### Available Tools
+
+**Filesystem Tools** (`readFile`, `listFiles`, `searchCode`)
+
+- Read files, explore project structure, search code patterns
+
+**Git Tools** (`gitStatus`, `gitLog`, `gitDiff`, `gitBranch`, `gitRemote`)
+
+- Query repository state, view commit history, check differences
+
+**Terminal Tools** (`terminalExec`, `terminalListSessions`, `terminalSendInput`, etc.)
+
+- Execute terminal commands, manage PTY sessions, capture output
+
+**Search & Web Tools** (via MCP — NO API KEY REQUIRED)
+
+- `web_search_exa`: Search the web for current information, news, facts, articles
+  - Returns clean, ready-to-use content from top results
+  - Natural language queries (e.g., "blog post comparing React and Vue performance")
+  - Optional categories: `category:people`, `category:company` for LinkedIn profiles/companies
+- `web_fetch_exa`: Extract full content from specific URLs as clean markdown
+  - Perfect for reading full documentation pages, blog posts, API references
+  - Batch multiple URLs in one call
+  - Configurable max characters per page
+
+**Note:** Search tools are MCP-based and don't require any API keys. They're automatically available through the Exa MCP server integration.
 
 ### Database Query Pattern
 
@@ -321,6 +501,254 @@ Aturan ownership:
 
 ---
 
+### UI & Component Best Practices — shadcn/ui + Semantic Design Tokens
+
+#### Filosofi shadcn/ui
+
+shadcn/ui adalah **open-code component library** (bukan npm package). Setiap component adalah code yang Anda kerjakan, bukan black box. Principles:
+
+- **Open Code**: Full transparency, modifiable, AI-friendly
+- **Composition**: Consistent, composable interface
+- **Beautiful Defaults**: Carefully chosen defaults yang already look good
+- **Semantic Design**: Components align dengan design tokens, bukan hardcoded colors
+
+Referensi: [https://ui.shadcn.com/docs](https://ui.shadcn.com/docs)
+
+#### shadcn/ui Component Usage
+
+##### Button Component
+
+```tsx
+// ✅ Prefer shadcn Button
+import { Button } from "@/components/ui/button"
+
+// Variants
+<Button variant="default">Default</Button>
+<Button variant="outline">Outline</Button>
+<Button variant="secondary">Secondary</Button>
+<Button variant="ghost">Ghost</Button>
+<Button variant="destructive">Delete</Button>
+<Button variant="link">Link</Button>
+
+// Sizes
+<Button size="default">Default</Button>
+<Button size="sm">Small</Button>
+<Button size="lg">Large</Button>
+<Button size="icon">Icon Only</Button>
+<Button size="icon-sm"><IconName /></Button>
+
+// Loading state
+<Button disabled>
+  <Spinner data-icon="inline-start" />
+  Loading
+</Button>
+
+// Icon + text
+import { PlusIcon } from "lucide-react"
+<Button variant="outline" size="sm">
+  <PlusIcon data-icon="inline-start" />
+  New Project
+</Button>
+```
+
+##### Form Components (Input, Textarea, Select)
+
+```tsx
+// ✅ Gunakan shadcn form jika available
+import { Input } from "@/components/ui/input"
+import { Button } from "@/components/ui/button"
+
+<div className="flex flex-col gap-2">
+  <label className="text-sm font-medium text-foreground">Project Name</label>
+  <Input
+    placeholder="My Project"
+    className="bg-muted border-border text-foreground"
+  />
+  <p className="text-xs text-muted-foreground">Give your project a name</p>
+</div>
+
+// Textarea dengan keyboard support
+<textarea
+  onKeyDown={(e) => {
+    if (e.key === 'Enter' && !e.shiftKey) {
+      e.preventDefault()
+      handleSubmit()
+    }
+  }}
+  className="w-full px-3 py-2 bg-background border border-border rounded-lg text-foreground"
+/>
+```
+
+##### Popover & Dropdown
+
+```tsx
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger
+} from '@/components/ui/dropdown-menu'
+import { Button } from '@/components/ui/button'
+;<DropdownMenu>
+  <DropdownMenuTrigger asChild>
+    <Button variant="outline" size="icon">
+      ⋮
+    </Button>
+  </DropdownMenuTrigger>
+  <DropdownMenuContent align="end" className="w-40">
+    <DropdownMenuItem>Edit</DropdownMenuItem>
+    <DropdownMenuItem variant="destructive">Delete</DropdownMenuItem>
+  </DropdownMenuContent>
+</DropdownMenu>
+```
+
+##### Accordion (Expandable content)
+
+```tsx
+import {
+  Accordion,
+  AccordionItem,
+  AccordionTrigger,
+  AccordionContent
+} from '@/components/ui/accordion'
+;<Accordion type="single" collapsible>
+  <AccordionItem value="item-1">
+    <AccordionTrigger>Is this collapsed by default?</AccordionTrigger>
+    <AccordionContent>Yes, use `defaultValue={undefined}` to collapse all</AccordionContent>
+  </AccordionItem>
+</Accordion>
+```
+
+#### Component Composition Patterns
+
+##### Cards & Containers
+
+```tsx
+// ✅ BENAR — semantic tokens + consistent spacing
+<div className="bg-panel rounded-lg border border-border p-4">
+  <h3 className="text-sm font-semibold text-foreground mb-2">Title</h3>
+  <p className="text-xs text-muted-foreground">Description</p>
+</div>
+
+// ❌ SALAH — inline hardcoded colors
+<div className="bg-gray-800 text-gray-200 p-4">Content</div>
+```
+
+##### Message Bubbles (Chat)
+
+```tsx
+// User message (right-aligned)
+<div className="flex justify-end">
+  <div className="max-w-[80%] px-4 py-3 rounded-2xl rounded-br-md bg-accent/20 text-accent-foreground border border-accent/20">
+    <p className="whitespace-pre-wrap">{msg.content}</p>
+    <div className="flex items-center justify-between gap-2 mt-2 text-xs text-muted-foreground">
+      <span>{formatTime(msg.timestamp)}</span>
+    </div>
+  </div>
+</div>
+
+// Assistant message (left-aligned)
+<div className="flex justify-start">
+  <div className="max-w-[80%] px-4 py-3 rounded-2xl rounded-bl-md bg-muted/80 border border-border/50">
+    <div className="prose prose-sm text-muted-foreground">
+      <MarkdownResponse content={msg.content} />
+    </div>
+    <div className="flex items-center justify-between gap-2 mt-2 text-xs text-muted-foreground">
+      <span>{formatTime(msg.timestamp)}</span>
+    </div>
+  </div>
+</div>
+```
+
+##### Action Buttons (Hover state)
+
+```tsx
+// ✅ Group-based hover reveal (chat actions)
+<div className="group flex items-start gap-2">
+  <div className="flex-1">Bubble content</div>
+  <div className="flex items-center gap-1">
+    <button className="p-1.5 rounded-lg border border-border text-muted-foreground opacity-0 group-hover:opacity-100 hover:text-foreground hover:bg-muted transition-all">
+      <CopyIcon className="w-3.5 h-3.5" />
+    </button>
+    <button className="p-1.5 rounded-lg border border-border text-muted-foreground opacity-0 group-hover:opacity-100 hover:text-foreground hover:bg-muted transition-all">
+      <EditIcon className="w-3.5 h-3.5" />
+    </button>
+  </div>
+</div>
+```
+
+#### Icons & lucide-react
+
+```tsx
+import { Copy, Check, Edit, Trash2, ChevronDown, Plus } from "lucide-react"
+
+// ✅ Icons dari lucide-react dengan semantic colors
+<Copy className="w-3.5 h-3.5 text-muted-foreground" />
+<Check className="w-3.5 h-3.5 text-green-500" />
+<Trash2 className="w-3.5 h-3.5 text-destructive" />
+
+// Dengan hover effect
+<button className="hover:text-foreground">
+  <Edit className="w-4 h-4" />
+</button>
+```
+
+#### Spacing & Layout Consistency
+
+```tsx
+// ✅ Consistent spacing scale
+<div className="flex flex-col gap-2">
+  <div className="text-sm font-semibold">Label</div>
+  <div className="flex gap-2">
+    <Button size="sm">Action 1</Button>
+    <Button size="sm" variant="outline">
+      Action 2
+    </Button>
+  </div>
+</div>
+
+// Gap scale: gap-1 (0.25rem), gap-2 (0.5rem), gap-3 (0.75rem), gap-4 (1rem), gap-6 (1.5rem)
+```
+
+#### Accessibility
+
+```tsx
+// ✅ Always include aria labels
+<button
+  onClick={handleCopy}
+  aria-label="Copy message"
+  title="Copy message"
+  className="..."
+>
+  <Copy className="w-3.5 h-3.5" />
+</button>
+
+// ✅ Semantic HTML
+<button type="button">Cancel</button>
+<button type="submit">Submit</button>
+
+// ✅ Disabled state feedback
+<Button disabled>Can't use this</Button>
+```
+
+#### Referensi & Resources
+
+- **Official shadcn/ui Docs**: [https://ui.shadcn.com/docs](https://ui.shadcn.com/docs)
+- **shadcn/ui Components**: Button, Input, Textarea, Select, Dropdown, Accordion, Dialog, Sheet, Popover, etc.
+- **lucide-react Icons**: [https://lucide.dev](https://lucide.dev) (1000+ open-source icons)
+- **Tailwind CSS v4**: [https://tailwindcss.com](https://tailwindcss.com) (Utility-first CSS)
+- **Radix UI**: [https://www.radix-ui.com](https://www.radix-ui.com) (Unstyled, accessible primitives)
+
+**Workflow untuk UI improvement:**
+
+1. Lihat existing component di `src/renderer/src/components/ui/` — sudah ada Button, Input, Dropdown, Accordion, Sheet, Dialog
+2. Identifikasi bagian UI yang bisa direfactor: replace custom styled divs dengan shadcn components
+3. Update className ke semantic tokens: `bg-background`, `text-foreground`, `border-border`, dll.
+4. Test di semua theme mode (light, dark, dim) dengan `bun run dev`
+5. Commit dengan `refactor: improve UI with shadcn components and semantic tokens`
+
+---
+
 ### AgentRouter — Error `400 content-blocked` (WAF)
 
 AgentRouter.org memfilter **seluruh body request** (system prompt, history, tool definitions, tool results, bukan hanya pesan user terakhir). Filter ini ada di **gateway**, jadi semua model (DeepSeek, GLM, Claude, dll.) bisa kena error yang sama.
@@ -411,6 +839,8 @@ Pertanyaan user yang terlihat “polos” sering **bukan** penyebab langsung —
 
    ```bash
    bun run typecheck
+   bun run format
+   bun run lint
    bun run build
    bun scratch/test-agentrouter-sanitize.ts   # jika ubah agentrouter-sanitize.ts
    ```
@@ -654,4 +1084,4 @@ Saat menemukan pattern implementasi baru (bukan status fase — itu di PRD):
 2. Untuk trigger WAF AgentRouter baru → update section AgentRouter + test di `scratch/`
 3. Keep file ini fokus pada **how to develop**, bukan **what to build**
 
-**Last Updated:** 2026-06-02 (AgentRouter WAF playbook; trim duplikasi PRD)
+**Last Updated:** 2026-06-07 (Added source code documentation and function signature rules)

@@ -177,6 +177,156 @@ Jangan duplikasi status fase di file ini — update `PRD.md` / `ISSUES.md` saat 
 
 ## 🔧 Detail Implementasi Kunci
 
+### Source Code Documentation & Function Signature Rules
+
+Gunakan dokumentasi source code secara selektif untuk bagian yang krusial. Tujuannya bukan membuat komentar sebanyak mungkin, tetapi memastikan developer berikutnya memahami **intent**, **kontrak input/output**, dan **edge case** pada kode penting.
+
+#### Kapan wajib menambahkan dokumentasi
+
+Tambahkan dokumentasi berbahasa Inggris untuk function/class/module yang:
+
+- Menangani logic krusial: agent runtime, tool execution, approval flow, token budgeting, prompt building, provider gateway, sanitasi AgentRouter, database migration, safe storage, filesystem security, terminal safety.
+- Memiliki side effect penting: menulis database, menulis file, menjalankan terminal command, mengirim IPC event, memanggil API eksternal, atau mengubah state global.
+- Memiliki aturan keamanan, fallback, retry, quota, rate limit, atau behavior provider-specific.
+- Dipakai lintas module atau menjadi public API internal.
+- Tidak langsung jelas dari nama function dan tipe parameternya.
+
+Tidak perlu dokumentasi panjang untuk component UI kecil, helper trivial, atau wrapper yang sudah jelas dari namanya.
+
+#### Bahasa dokumentasi
+
+- Semua komentar source code dan JSDoc baru harus menggunakan **Bahasa Inggris profesional**.
+- Penjelasan boleh singkat, tetapi harus menjawab “why/contract”, bukan mengulang “what” yang sudah jelas dari kode.
+- Hindari komentar yang hanya menerjemahkan kode.
+
+```ts
+// ❌ Bad — repeats the code
+// Increment count by one
+count += 1
+
+// ✅ Good — explains intent/constraint
+// Keep one slot reserved for the final synthesis response.
+const usableBudget = contextLimit - OUTPUT_TOKEN_RESERVE
+```
+
+#### Format JSDoc untuk function krusial
+
+Gunakan JSDoc untuk function krusial, terutama jika memiliki parameter object, optional fields, return contract, atau error/fallback behavior.
+
+```ts
+interface ResolveSearchReadQuotaInput {
+  prompt: string
+  maxSteps: number
+  model?: string
+  contextLimit?: number
+}
+
+interface ResolveSearchReadQuotaResult {
+  taskType: TaskType
+  quota: number
+  hardCap: number
+  reason: string
+}
+
+/**
+ * Resolves the per-turn search/read budget for an agent run.
+ *
+ * The quota is intentionally adaptive: simple prompts stay cheap, while
+ * codebase analysis and large refactors get enough room to inspect multiple
+ * files without disabling loop protection.
+ */
+export function resolveSearchReadQuota({
+  prompt,
+  maxSteps,
+  model,
+  contextLimit
+}: ResolveSearchReadQuotaInput): ResolveSearchReadQuotaResult {
+  // ...
+}
+```
+
+#### Parameter object rule
+
+Jika function menerima **lebih dari 2 parameter**, gunakan **single object parameter**. Ini wajib terutama jika ada parameter opsional, boolean flag, atau beberapa parameter dengan tipe sama.
+
+```ts
+// ❌ Avoid — hard to read, easy to swap, optional args become confusing
+function saveMessage(
+  sessionId: string,
+  projectId: string,
+  agentId: string,
+  role: string,
+  content: string,
+  inputTokens?: number,
+  outputTokens?: number,
+  isSummary?: boolean
+) {}
+
+// ✅ Prefer — self-documenting and safer for optional fields
+interface SaveMessageInput {
+  sessionId: string
+  projectId: string
+  agentId: string
+  role: 'user' | 'assistant' | 'tool'
+  content: string
+  inputTokens?: number
+  outputTokens?: number
+  isSummary?: boolean
+}
+
+function saveMessage({
+  sessionId,
+  projectId,
+  agentId,
+  role,
+  content,
+  inputTokens,
+  outputTokens,
+  isSummary = false
+}: SaveMessageInput) {}
+```
+
+#### Boolean and optional parameter rules
+
+- Hindari boolean positional seperti `saveMessage(..., true, false)` karena sulit dibaca.
+- Gunakan named option object seperti `{ isSummary: true, shouldArchive: false }`.
+- Optional parameter sebaiknya berada dalam object parameter, bukan berderet di akhir signature.
+- Jika function sudah existing dan dipakai banyak tempat, refactor signature secara bertahap dan jangan ubah behavior dalam commit yang sama kecuali diperlukan.
+
+#### Type and naming conventions
+
+- Buat `Input`, `Options`, atau `Result` type/interface untuk function krusial.
+  - `CreateProjectInput`
+  - `ResolveSearchReadQuotaInput`
+  - `AgentRuntimeRunOptions`
+  - `ToolExecutionResult`
+- Gunakan nama field yang menjelaskan domain, bukan singkatan ambigu.
+- Return object lebih disukai untuk hasil multi-field agar mudah ditambah tanpa breaking call sites.
+- Untuk public internal helper, export type bersama function agar test dan caller bisa memakai kontrak yang sama.
+
+#### Error handling documentation
+
+Jika function bisa throw, mengembalikan fallback, atau sengaja menelan error, dokumentasikan kontraknya.
+
+```ts
+/**
+ * Loads persisted conversation history for the given session.
+ *
+ * Returns an empty array when the session has no messages. Database errors are
+ * not swallowed because callers need to surface load failures to the renderer.
+ */
+function loadHistory({ sessionId, limit = 100 }: LoadHistoryInput): ConversationRow[] {
+  // ...
+}
+```
+
+#### Refactor policy untuk signature lama
+
+- Jangan refactor semua function lama hanya demi style jika tidak terkait task.
+- Saat menyentuh function lama yang punya lebih dari 2 parameter, pertimbangkan migrasi ke object parameter jika risiko rendah.
+- Untuk function dengan banyak call site, buat wrapper kompatibilitas sementara atau lakukan refactor dalam commit khusus.
+- Update tests/call sites bersamaan dengan perubahan signature.
+
 ### IPC Handler Pattern
 
 Saat menambah IPC handler baru, ikuti pola ini:
@@ -934,4 +1084,4 @@ Saat menemukan pattern implementasi baru (bukan status fase — itu di PRD):
 2. Untuk trigger WAF AgentRouter baru → update section AgentRouter + test di `scratch/`
 3. Keep file ini fokus pada **how to develop**, bukan **what to build**
 
-**Last Updated:** 2026-06-02 (Added MCP-based search tools documentation, corrected tool implementation pattern)
+**Last Updated:** 2026-06-07 (Added source code documentation and function signature rules)
