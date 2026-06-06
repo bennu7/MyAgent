@@ -68,7 +68,14 @@ export function useSettings(): {
   loadModels: () => Promise<void>
   providers: Record<
     string,
-    { id: string; name: string; apiKey: string | null; kind: 'llm' | 'search' }
+    {
+      id: string
+      name: string
+      apiKey: string | null
+      kind: 'llm' | 'search' | 'mcp'
+      enabled?: boolean
+      description?: string
+    }
   >
   setProviderApiKey: (provider: string, key: string) => Promise<void>
   getProviderApiKey: (provider: string) => string | null

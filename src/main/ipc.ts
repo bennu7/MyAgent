@@ -3,6 +3,7 @@ import { registerFilesystemTools } from './tools/filesystem-tools'
 import { registerGitTools } from './tools/git-tools'
 import { registerWebTools } from './tools/web-tools'
 import { registerTerminalTools } from './tools/terminal-tools'
+import { registerContext7Tools } from './tools/context7-tools'
 
 import { registerSettingsIpcHandlers } from './ipc/settings-ipc'
 import { registerTerminalIpcHandlers } from './ipc/terminal-ipc'
@@ -23,6 +24,7 @@ registerFilesystemTools()
 registerGitTools()
 registerWebTools()
 registerTerminalTools()
+registerContext7Tools()
 
 // Clean up any active sessions from previous runs/crashes
 try {

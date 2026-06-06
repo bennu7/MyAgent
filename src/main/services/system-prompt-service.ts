@@ -28,6 +28,24 @@ export function buildSystemPrompt(
     ? 'You are MyAgent — an AI engineering assistant that helps developers work on coding projects.\n\n'
     : 'Kamu adalah MyAgent — AI engineering assistant yang membantu developer mengerjakan project coding.\n\n'
 
+  const dateOptions: Intl.DateTimeFormatOptions = {
+    weekday: 'long',
+    year: 'numeric',
+    month: 'long',
+    day: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    timeZoneName: 'short'
+  }
+  const dateStr = new Date().toLocaleString(useEnglish ? 'en-US' : 'id-ID', dateOptions)
+
+  if (useEnglish) {
+    systemPrompt += `Current Date and Time: ${dateStr}\n\n`
+  } else {
+    systemPrompt += `Tanggal dan Waktu Sekarang: ${dateStr}\n\n`
+  }
+
   if (projectPath && projectName) {
     if (useEnglish) {
       systemPrompt += `## Active Project\n- Name: ${projectName}\n- Path: ${projectPath}\n\n`
@@ -76,6 +94,7 @@ export function buildSystemPrompt(
           'Do NOT call terminal_read_output or terminal_send_input immediately after terminal_exec, because terminal_exec already returns the full command execution output and terminal prompt status.',
           'If the user asks for current/public information, official documentation, release notes, pricing, or version-specific facts, use webResearch first and use webFetch only when an exact URL is already known.',
           'Prefer official vendor domains when the user asks for official documentation, then cite source URLs in your final answer.',
+          'When looking up official developer documentation, library references, API specifications, or version-specific features (for frameworks like React, Next.js, Vue, Tailwind, etc.), prioritize calling the Context7 documentation tools (context7_resolve_library_id and context7_query_docs) instead of general web search.',
           'Do not claim internet is unavailable unless web tools fail; if they fail, state the exact failure briefly.',
           'Respond in the same language the user uses.',
           'When asked which LLM you use, say only that you run the model configured for this session. Do not name vendors, routing hosts, or edition strings.',
@@ -95,6 +114,7 @@ export function buildSystemPrompt(
           'JANGAN memanggil terminal_read_output atau terminal_send_input segera setelah terminal_exec, karena terminal_exec sudah mengembalikan hasil output eksekusi perintah dan status prompt terminal secara lengkap.',
           'Jika user meminta informasi publik/terkini, dokumentasi resmi, release notes, pricing, atau fakta spesifik versi, gunakan webResearch terlebih dulu dan gunakan webFetch hanya jika URL-nya sudah pasti.',
           'Untuk permintaan dokumentasi resmi, prioritaskan domain vendor resmi lalu sertakan URL sumber di jawaban akhir.',
+          'Ketika mencari dokumentasi developer resmi, referensi library, spesifikasi API, atau fitur spesifik versi (untuk framework seperti React, Next.js, Vue, Tailwind, dll.), prioritaskan memanggil tool dokumentasi Context7 (context7_resolve_library_id dan context7_query_docs) daripada pencarian web umum.',
           'Jangan mengklaim internet tidak tersedia kecuali web tools gagal; jika gagal, jelaskan error singkatnya.',
           'Saat menjawab pertanyaan yang mencari informasi publik/riset web (seperti melalui webResearch atau pengetahuan umum), jangan mencampur, menyimpulkan, atau menyebutkan detail dari konteks project lokal (seperti nama project aktif, path/jalur direktori, nama folder lokal, atau file) kecuali jika user secara eksplisit menanyakan tentang project aktif tersebut.',
           'Jika sesi terminal berada di dalam database CLI interaktif (misalnya psql, mysql, sqlite3, ditandai dengan isInteractivePrompt: true dan currentPrompt berakhiran =>, =#, atau sqlite>), kirimkan query SQL mentah atau perintah backslash secara langsung ke terminal, dan JANGAN PERNAH membungkusnya dengan perintah shell (seperti psql -c ...), pipe, atau subshell, serta jangan menambahkan pembantu shell (seperti echo atau &&). Untuk menjalankan perintah shell kembali, Anda harus keluar dari CLI interaktif terlebih dahulu (misalnya mengirim \\q untuk postgres atau .quit untuk sqlite), baca output untuk memastikan Anda sudah kembali ke shell sistem (misalnya prompt berakhiran % atau $), lalu jalankan perintah shell Anda.',

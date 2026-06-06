@@ -43,6 +43,10 @@ export function registerSettingsIpcHandlers(): void {
           url: 'https://api.exa.ai/search',
           model: 'search'
         },
+        context7: {
+          url: 'https://mcp.context7.com/mcp',
+          model: 'mcp'
+        },
         opencode: {
           url: 'https://opencode.ai/zen/v1/chat/completions',
           model: '__from_db__'
@@ -85,11 +89,62 @@ export function registerSettingsIpcHandlers(): void {
       let url = conf.url
       const isGemini = providerId === 'gemini'
       const isExa = providerId === 'exa'
+      const isContext7 = providerId === 'context7'
       if (isGemini) {
         url = `${conf.url}?key=${encodeURIComponent(key)}`
+      } else if (isContext7) {
+        headers['CONTEXT7_API_KEY'] = key
+        headers['Accept'] = 'application/json, text/event-stream'
       } else {
         headers['Authorization'] = `Bearer ${key}`
         headers['x-api-key'] = key
+      }
+
+      // Context7 requires a two-step MCP Streamable HTTP flow:
+      // 1. Initialize → server returns `mcp-session-id` in response header
+      // 2. tools/call with that session ID
+      // For testing, step 1 alone is sufficient to verify the API key is accepted.
+      if (isContext7) {
+        const initHeaders: Record<string, string> = {
+          'Content-Type': 'application/json',
+          Accept: 'application/json, text/event-stream',
+          CONTEXT7_API_KEY: key
+        }
+        const initBody = {
+          jsonrpc: '2.0',
+          id: 1,
+          method: 'initialize',
+          params: {
+            protocolVersion: '2024-11-05',
+            capabilities: {},
+            clientInfo: { name: 'myagent', version: '1.0.0' }
+          }
+        }
+        const initRes = await fetch(conf.url, {
+          method: 'POST',
+          headers: initHeaders,
+          body: JSON.stringify(initBody)
+        })
+
+        // Read session ID from header BEFORE consuming body
+        const sessionId = initRes.headers.get('mcp-session-id')
+        await initRes.text().catch(() => {}) // consume body to free connection
+
+        if (!initRes.ok) {
+          return {
+            success: false,
+            message: `HTTP ${initRes.status}: Invalid API key or connection failed.`
+          }
+        }
+
+        if (!sessionId) {
+          return {
+            success: false,
+            message: 'Context7 did not return a session ID. API key may be invalid.'
+          }
+        }
+
+        return { success: true, message: 'Connection successful! API key is valid.' }
       }
 
       const body: Record<string, unknown> = isGemini

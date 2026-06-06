@@ -44,7 +44,7 @@ const OPENCODE_MODEL_REGISTRY: Record<string, { contextWindow: number }> = {
   'deepseek-v4-flash-free': { contextWindow: 200000 },
   'mimo-v2.5-free': { contextWindow: 200000 },
   'minimax-m3-free': { contextWindow: 200000 },
-  'nemotron-3-super-free': { contextWindow: 204800 }
+  'nemotron-3-ultra-free': { contextWindow: 1000000 }
 }
 
 export class OpenCodeProvider implements ModelProvider {

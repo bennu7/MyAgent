@@ -539,7 +539,31 @@ class AgentRuntime {
       const { systemPrompt, projectPath } = buildSystemPrompt(projectId, provider.id)
 
       // ── 2. Load history before saving current prompt ─────────
-      const tools = toolRegistry.list()
+      let tools = toolRegistry.list()
+      // Read MCP enabled state fresh from DB on every agent run (real-time)
+      const mcpDisabledPrefixes: string[] = []
+      try {
+        const mcpKeys = ['context7', 'exa'] as const
+        for (const mcpId of mcpKeys) {
+          const row = db
+            .prepare(`SELECT value FROM app_settings WHERE key = 'mcp-enabled-${mcpId}'`)
+            .get() as { value: string } | undefined
+          // Default enabled=true when no row exists
+          const isEnabled = !row || row.value === 'true'
+          if (!isEnabled) {
+            mcpDisabledPrefixes.push(`${mcpId}_`)
+            // Exa tools use names like webSearch, webFetch, webResearch — tag differently
+            if (mcpId === 'exa') mcpDisabledPrefixes.push('__exa_disabled__')
+          }
+        }
+        if (mcpDisabledPrefixes.length > 0) {
+          tools = tools.filter(
+            (t) => !mcpDisabledPrefixes.some((prefix) => t.name.startsWith(prefix))
+          )
+        }
+      } catch (e) {
+        console.error('Failed to read MCP enabled settings from DB:', e)
+      }
       const history = sessionId ? conversationService.loadHistory(sessionId, 100) : []
       const availableModels = await loadAvailableModels()
       let messages: Message[] = await prepareMessagesWithinBudget({
@@ -881,6 +905,23 @@ class AgentRuntime {
           }
 
           const toolStartTime = Date.now()
+          // Guard: re-check MCP enabled state at execution time (real-time enforcement)
+          if (!isBlockedOrDenied && tc.name.startsWith('context7_')) {
+            try {
+              const row = db
+                .prepare("SELECT value FROM app_settings WHERE key = 'mcp-enabled-context7'")
+                .get() as { value: string } | undefined
+              const isEnabled = !row || row.value === 'true'
+              if (!isEnabled) {
+                isBlockedOrDenied = true
+                result = {
+                  error: 'Context7 MCP tool is disabled. Enable it in Settings > MCP Tools.'
+                }
+              }
+            } catch {
+              /* allow execution if DB read fails */
+            }
+          }
           if (!isBlockedOrDenied) {
             result = await toolRegistry.execute(tc.name, tc.args, {
               projectRoot: projectPath,

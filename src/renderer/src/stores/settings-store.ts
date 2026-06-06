@@ -20,7 +20,9 @@ interface ProviderConfig {
   id: string
   name: string
   apiKey: string | null
-  kind: 'llm' | 'search'
+  kind: 'llm' | 'search' | 'mcp'
+  enabled?: boolean
+  description?: string
 }
 
 import type { Theme } from '../lib/theme/theme-types'
@@ -49,6 +51,7 @@ interface SettingsState {
   terminalFontSize: number
   setTerminalFontFamily: (fontFamily: string) => Promise<void>
   setTerminalFontSize: (fontSize: number) => Promise<void>
+  toggleMcpEnabled: (mcpId: string, enabled: boolean) => Promise<void>
 }
 
 const DEFAULT_PROVIDERS: Record<string, ProviderConfig> = {
@@ -57,7 +60,22 @@ const DEFAULT_PROVIDERS: Record<string, ProviderConfig> = {
   openrouter: { id: 'openrouter', name: 'OpenRouter', apiKey: null, kind: 'llm' },
   agentrouter: { id: 'agentrouter', name: 'AgentRouter', apiKey: null, kind: 'llm' },
   opencode: { id: 'opencode', name: 'OpenCode', apiKey: null, kind: 'llm' },
-  exa: { id: 'exa', name: 'Exa Search', apiKey: null, kind: 'search' }
+  exa: {
+    id: 'exa',
+    name: 'Exa Search',
+    apiKey: null,
+    kind: 'search',
+    enabled: true,
+    description: 'Web search & content retrieval'
+  },
+  context7: {
+    id: 'context7',
+    name: 'Context7 Docs',
+    apiKey: null,
+    kind: 'mcp',
+    enabled: true,
+    description: 'Official developer documentation search'
+  }
 }
 
 export const useSettingsStore = create<SettingsState>()(
@@ -100,6 +118,17 @@ export const useSettingsStore = create<SettingsState>()(
                 providers[key].apiKey = apiKey || null
               } catch {
                 providers[key].apiKey = null
+              }
+
+              if (providers[key].kind === 'search' || providers[key].kind === 'mcp') {
+                try {
+                  const dbEnabled = await window.api.settings.getSetting(`mcp-enabled-${key}`)
+                  if (dbEnabled !== null) {
+                    providers[key].enabled = dbEnabled === 'true'
+                  }
+                } catch {
+                  // Keep default
+                }
               }
             }
 
@@ -179,6 +208,15 @@ export const useSettingsStore = create<SettingsState>()(
       setTerminalFontSize: async (fontSize: number) => {
         await window.api.settings.setSetting('terminal-font-size', String(fontSize))
         set({ terminalFontSize: fontSize })
+      },
+      toggleMcpEnabled: async (mcpId: string, enabled: boolean) => {
+        await window.api.settings.setSetting(`mcp-enabled-${mcpId}`, String(enabled))
+        set((state) => ({
+          providers: {
+            ...state.providers,
+            [mcpId]: { ...state.providers[mcpId], enabled }
+          }
+        }))
       }
     }),
     {

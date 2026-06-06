@@ -2,6 +2,7 @@ import { isIP } from 'net'
 import { URL } from 'url'
 import type { ToolDefinition } from '../providers/types'
 import { getApiKey } from '../safe-storage'
+import db from '../db'
 import { toolRegistry } from './tool-registry'
 
 const SEARCH_TIMEOUT_MS = 6000
@@ -121,7 +122,21 @@ function now(): number {
   return Date.now()
 }
 
+function isExaEnabled(): boolean {
+  try {
+    const row = db.prepare("SELECT value FROM app_settings WHERE key = 'mcp-enabled-exa'").get() as
+      | { value: string }
+      | undefined
+    return !row || row.value === 'true'
+  } catch {
+    return true
+  }
+}
+
 function getExaApiKey(): string | null {
+  if (!isExaEnabled()) {
+    return null
+  }
   try {
     return getApiKey('exa-api-key')
   } catch {

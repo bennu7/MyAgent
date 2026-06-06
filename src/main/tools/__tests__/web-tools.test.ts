@@ -7,6 +7,14 @@ vi.mock('../../safe-storage', () => ({
   getApiKey: vi.fn()
 }))
 
+vi.mock('../../db', () => ({
+  default: {
+    prepare: vi.fn().mockReturnValue({
+      get: vi.fn().mockReturnValue({ value: 'true' })
+    })
+  }
+}))
+
 describe('web tools', () => {
   beforeEach(() => {
     __testing.resetCaches()
