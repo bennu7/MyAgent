@@ -100,8 +100,7 @@ export function registerConversationIpcHandlers(deps: RegisterConversationIpcHan
         }
 
         const compressible = history.filter((row) => row.is_summary !== 1 && row.role !== 'tool')
-        const keepRecentOptions = [6, 4, 2, 1]
-        const MIN_EFFECTIVE_REDUCTION_RATIO = 0.1
+        const keepRecentOptions = [6, 4, 2, 1, 0]
         let candidates: ConversationRow[] = []
         let projectedTokens = baseTokens
 
@@ -112,8 +111,9 @@ export function registerConversationIpcHandlers(deps: RegisterConversationIpcHan
           )
           if (currentCandidates.length === 0) continue
 
-          const archivedSet = new Set(currentCandidates.map((row) => row.id))
-          const simulatedHistory = history.filter((row) => !archivedSet.has(row.id))
+          const lastCompactedMsg = currentCandidates[currentCandidates.length - 1]
+          const lastIdx = history.findIndex((row) => row.id === lastCompactedMsg.id)
+          const simulatedHistory = lastIdx !== -1 ? history.slice(lastIdx + 1) : history
           const simulatedTokens = tokenManager.estimateRequestTokens({
             system: systemPrompt,
             messages: rehydrateHistory(simulatedHistory),
@@ -133,15 +133,6 @@ export function registerConversationIpcHandlers(deps: RegisterConversationIpcHan
           }
         }
 
-        const projectedReduction = Math.max(0, baseTokens - projectedTokens)
-        const projectedReductionRatio = baseTokens > 0 ? projectedReduction / baseTokens : 0
-        if (projectedReduction <= 0 || projectedReductionRatio < MIN_EFFECTIVE_REDUCTION_RATIO) {
-          return {
-            success: false,
-            error: `Compact is not effective yet. Estimated reduction is ${(projectedReductionRatio * 100).toFixed(1)}% of current context; minimum effective reduction is ${(MIN_EFFECTIVE_REDUCTION_RATIO * 100).toFixed(0)}%.`
-          }
-        }
-
         const { summary, lastError } = await summarizeRows(candidates, selectedModel)
         if (!summary) {
           return {
@@ -152,18 +143,22 @@ export function registerConversationIpcHandlers(deps: RegisterConversationIpcHan
           }
         }
 
+        const lastCompactedMsg = candidates[candidates.length - 1]
+        const lastIdx = history.findIndex((row) => row.id === lastCompactedMsg.id)
+        const allCompactedRows = lastIdx !== -1 ? history.slice(0, lastIdx + 1) : candidates
+
         conversationService.saveMessage(
           sessionId,
           projectId,
           agentId,
           'assistant',
-          buildCompactSummaryContent(summary, candidates.length),
+          buildCompactSummaryContent(summary, allCompactedRows.length),
           undefined,
           undefined,
           true
         )
 
-        conversationService.archiveMessages(candidates.map((row) => row.id))
+        conversationService.compactMessages(allCompactedRows.map((row) => row.id))
         const refreshedHistory = conversationService.loadHistory(sessionId, 1000)
         const postCompactTokens = tokenManager.estimateRequestTokens({
           system: systemPrompt,
@@ -180,7 +175,7 @@ export function registerConversationIpcHandlers(deps: RegisterConversationIpcHan
           postCompactTokens,
           reductionTokens,
           reductionPercent,
-          archivedCount: candidates.length
+          archivedCount: allCompactedRows.length
         }
       } catch (error: any) {
         console.error('Compact error:', error)

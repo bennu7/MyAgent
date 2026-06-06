@@ -7,9 +7,9 @@ export function registerChatSessionIpcHandlers(): void {
     return chatSessionService.listSessions(projectId)
   })
 
-  ipcMain.handle('chat-session:create', async (_, { projectId, title }) => {
+  ipcMain.handle('chat-session:create', async (_, { projectId, title, selectedModel }) => {
     if (!projectId) throw new Error('projectId is required')
-    return chatSessionService.createSession(projectId, title)
+    return chatSessionService.createSession(projectId, title, selectedModel)
   })
 
   ipcMain.handle('chat-session:delete', async (_, { id }) => {

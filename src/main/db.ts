@@ -245,6 +245,12 @@ export function initDb(): void {
       sql: `
         ALTER TABLE chat_sessions ADD COLUMN selected_model TEXT;
       `
+    },
+    {
+      name: '013_add_is_compacted_to_conversations',
+      sql: `
+        ALTER TABLE conversations ADD COLUMN is_compacted INTEGER DEFAULT 0;
+      `
     }
   ]
 

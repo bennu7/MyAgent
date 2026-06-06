@@ -41,7 +41,10 @@ export default function ChatPanel({
   const { activeProject } = useProjects()
   const { loadHistory, clearHistory } = useChatHistory()
 
-  const { sessions, activeSessionId, messagesBySession } = useChatSessionStore()
+  const { sessions, activeSessionId, messagesBySession, setSessionRunning } = useChatSessionStore()
+  const activeSessionModel = useChatSessionStore(
+    (state) => state.sessions.find((s) => s.id === state.activeSessionId)?.selected_model
+  )
   const messages = activeSessionId ? messagesBySession[activeSessionId] || [] : []
 
   const setMessages = useCallback(
@@ -220,19 +223,25 @@ export default function ChatPanel({
     closeTerminalPanel()
   }
 
+  // Sync active session's model to settings store or initialize it
+  useEffect(() => {
+    if (activeSessionId) {
+      const { selectedModel, setSelectedModel } = useSettingsStore.getState()
+      if (activeSessionModel) {
+        if (selectedModel !== activeSessionModel) {
+          setSelectedModel(activeSessionModel)
+        }
+      } else {
+        // Initialize the session's model with the currently active global model
+        useChatSessionStore.getState().updateSessionModel(activeSessionId, selectedModel)
+      }
+    }
+  }, [activeSessionId, activeSessionModel])
+
   // Load chat history when activeSessionId changes
   useEffect(() => {
     const loadChatHistory = async () => {
       if (activeSessionId) {
-        // Sync active session's model to settings store if configured
-        const currentSession = useChatSessionStore
-          .getState()
-          .sessions.find((s) => s.id === activeSessionId)
-        if (currentSession && currentSession.selected_model) {
-          const { setSelectedModel } = useSettingsStore.getState()
-          setSelectedModel(currentSession.selected_model)
-        }
-
         // ISSUE-042 Protection: If background session is still running, do not overwrite Zustand messages cache with outdated SQLite data
         const isRunning = !!useChatSessionStore.getState().runningSessionIds[activeSessionId]
         const cachedMsgs = useChatSessionStore.getState().messagesBySession[activeSessionId] || []
@@ -428,12 +437,17 @@ export default function ChatPanel({
     }
   }
 
-  const [isManualCompacting, setIsManualCompacting] = useState(false)
+  const [manualCompactingSessions, setManualCompactingSessions] = useState<Record<string, boolean>>(
+    {}
+  )
+  const isManualCompacting = activeSessionId ? !!manualCompactingSessions[activeSessionId] : false
 
   const handleCompactCommand = async () => {
     if (!activeSessionId || !activeProject?.id || !activeAgent?.id) return
 
-    setIsManualCompacting(true)
+    setSessionRunning(activeSessionId, true)
+    setManualCompactingSessions((prev) => ({ ...prev, [activeSessionId]: true }))
+    handleScrollToBottom()
     try {
       const res = await window.api.conversation.compact({
         sessionId: activeSessionId,
@@ -470,7 +484,8 @@ export default function ChatPanel({
       }
       setMessages((prev) => [...prev, errorMsg])
     } finally {
-      setIsManualCompacting(false)
+      setSessionRunning(activeSessionId, false)
+      setManualCompactingSessions((prev) => ({ ...prev, [activeSessionId]: false }))
     }
   }
 

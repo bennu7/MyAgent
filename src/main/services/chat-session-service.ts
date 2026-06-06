@@ -21,11 +21,15 @@ export class ChatSessionService {
       .all(projectId) as ChatSessionRow[]
   }
 
-  createSession(projectId: string, title: string = 'New Chat'): ChatSessionRow {
+  createSession(
+    projectId: string,
+    title: string = 'New Chat',
+    selectedModel?: string | null
+  ): ChatSessionRow {
     const id = randomUUID()
     db.prepare(
-      'INSERT INTO chat_sessions (id, project_id, title, is_archived, created_at, updated_at) VALUES (?, ?, ?, 0, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)'
-    ).run(id, projectId, title)
+      'INSERT INTO chat_sessions (id, project_id, title, is_archived, selected_model, created_at, updated_at) VALUES (?, ?, ?, 0, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)'
+    ).run(id, projectId, title, selectedModel ?? null)
 
     return db.prepare('SELECT * FROM chat_sessions WHERE id = ?').get(id) as ChatSessionRow
   }

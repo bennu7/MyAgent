@@ -159,7 +159,7 @@ const api = {
   },
   chatSession: {
     list: (projectId: string) => ipcRenderer.invoke('chat-session:list', { projectId }),
-    create: (params: { projectId: string; title?: string }) =>
+    create: (params: { projectId: string; title?: string; selectedModel?: string | null }) =>
       ipcRenderer.invoke('chat-session:create', params),
     delete: (id: string) => ipcRenderer.invoke('chat-session:delete', { id }),
     rename: (id: string, title: string) => ipcRenderer.invoke('chat-session:rename', { id, title }),

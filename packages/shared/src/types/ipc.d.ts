@@ -200,6 +200,7 @@ export interface IpcApi {
         output_tokens?: number | null
         is_summary?: number | null
         is_archived?: number | null
+        is_compacted?: number | null
         duration_ms?: number | null
       }>
     >
@@ -245,7 +246,11 @@ export interface IpcApi {
         selected_model?: string | null
       }>
     >
-    create: (params: { projectId: string; title?: string }) => Promise<{
+    create: (params: {
+      projectId: string
+      title?: string
+      selectedModel?: string | null
+    }) => Promise<{
       id: string
       project_id: string
       title: string

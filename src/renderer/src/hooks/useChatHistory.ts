@@ -34,6 +34,7 @@ export function useChatHistory() {
           inputTokens: row.input_tokens || undefined,
           outputTokens: row.output_tokens || undefined,
           isSummary,
+          isCompacted: row.is_compacted === 1,
           compactBoundary: parsed?.compactBoundary,
           responseDurationMs: row.duration_ms || undefined
         }

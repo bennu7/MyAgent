@@ -1,5 +1,6 @@
 import { create } from 'zustand'
 import { Message } from '../types/chat'
+import { useSettingsStore } from './settings-store'
 
 export interface ChatSession {
   id: string
@@ -59,7 +60,12 @@ export const useChatSessionStore = create<ChatSessionState>((set, get) => ({
   setActiveSessionId: (id) => set({ activeSessionId: id }),
 
   createSession: async (projectId: string, title: string = 'New Chat') => {
-    const session = await window.api.chatSession.create({ projectId, title })
+    const defaultModel = useSettingsStore.getState().selectedModel
+    const session = await window.api.chatSession.create({
+      projectId,
+      title,
+      selectedModel: defaultModel
+    })
     const list = await window.api.chatSession.list(projectId)
     set({
       sessions: list,

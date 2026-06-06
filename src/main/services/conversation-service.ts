@@ -16,6 +16,7 @@ export interface ConversationRow {
   output_tokens?: number | null
   is_summary?: number | null
   is_archived?: number | null
+  is_compacted?: number | null
   duration_ms?: number | null
 }
 
@@ -52,16 +53,25 @@ export class ConversationService {
     return id
   }
 
-  loadHistory(sessionId: string, limit: number = 50): ConversationRow[] {
-    const history = db
-      .prepare(
-        `SELECT * FROM conversations 
+  loadHistory(
+    sessionId: string,
+    limit: number = 50,
+    includeCompacted: boolean = false
+  ): ConversationRow[] {
+    const query = includeCompacted
+      ? `SELECT * FROM conversations 
          WHERE session_id = ? 
            AND COALESCE(is_archived, 0) = 0
          ORDER BY created_at DESC, id DESC
          LIMIT ?`
-      )
-      .all(sessionId, limit) as ConversationRow[]
+      : `SELECT * FROM conversations 
+         WHERE session_id = ? 
+           AND COALESCE(is_archived, 0) = 0
+           AND COALESCE(is_compacted, 0) = 0
+         ORDER BY created_at DESC, id DESC
+         LIMIT ?`
+
+    const history = db.prepare(query).all(sessionId, limit) as ConversationRow[]
 
     logConversationHistory(sessionId, history.length, history.length)
     return history.reverse()
@@ -105,6 +115,16 @@ export class ConversationService {
       for (const id of messageIds) {
         archive.run(id)
         archiveToolCalls.run('archived', id)
+      }
+    })(ids)
+  }
+
+  compactMessages(ids: string[]): void {
+    if (ids.length === 0) return
+    const compact = db.prepare('UPDATE conversations SET is_compacted = 1 WHERE id = ?')
+    db.transaction((messageIds: string[]) => {
+      for (const id of messageIds) {
+        compact.run(id)
       }
     })(ids)
   }

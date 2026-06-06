@@ -193,7 +193,7 @@ const MessageItem = memo(function MessageItem({
               msg.role === 'user'
                 ? 'bg-accent/20 text-accent-foreground/90 rounded-br-md border border-accent/20'
                 : 'bg-muted/80 text-muted-foreground rounded-bl-md border border-border/50'
-            }`}
+            } ${msg.isCompacted ? 'opacity-75 border-dashed' : ''}`}
           >
             {msg.role === 'assistant' && msg.agentName && (
               <p className="text-[10px] uppercase tracking-wider text-accent/70 font-medium mb-2">
@@ -208,7 +208,14 @@ const MessageItem = memo(function MessageItem({
               <p className="whitespace-pre-wrap">{msg.content}</p>
             )}
             <div className="flex items-center justify-between gap-3 text-[10px] text-muted-foreground mt-2">
-              <span>{formatDeviceTime(msg.timestamp)}</span>
+              <div className="flex items-center gap-1.5">
+                <span>{formatDeviceTime(msg.timestamp)}</span>
+                {msg.isCompacted && (
+                  <span className="text-[9px] font-semibold text-accent/75 uppercase tracking-wider px-1.5 py-0.5 rounded bg-accent/10 border border-accent/20">
+                    Compacted
+                  </span>
+                )}
+              </div>
               {msg.role === 'assistant' && formatResponseDuration(msg.responseDurationMs) && (
                 <span>AI {formatResponseDuration(msg.responseDurationMs)}</span>
               )}
@@ -220,7 +227,7 @@ const MessageItem = memo(function MessageItem({
               msg.role === 'user' ? 'justify-start' : 'justify-end'
             }`}
           >
-            {msg.role === 'user' && onEditMessage && (
+            {msg.role === 'user' && onEditMessage && !msg.isCompacted && (
               <button
                 type="button"
                 onClick={handleStartEdit}
