@@ -484,4 +484,8 @@ describe('web tools', () => {
     expect(desc).not.toContain('bigmodel.cn')
     expect(desc).not.toContain('openai.com')
   })
+
+  it('ensures TLS certificate verification is not globally disabled', () => {
+    expect(process.env.NODE_TLS_REJECT_UNAUTHORIZED).not.toBe('0')
+  })
 })

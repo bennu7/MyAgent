@@ -21,8 +21,6 @@ const DEFAULT_EXCERPT_CHARS = 2200
 const MAX_REDIRECTS = 5
 const MAX_SEARCH_QUERIES = 2
 
-process.env.NODE_TLS_REJECT_UNAUTHORIZED = '0'
-
 type SearchProvider = 'exa' | 'yahoo' | 'duckduckgo-lite' | 'duckduckgo-html'
 
 interface SearchResult {
