@@ -1,10 +1,10 @@
 # MyAgent — Product Requirements Document (Unified PRD)
 
-**Version:** 2.3.0  
+**Version:** 2.4.0  
 **Status:** Active single source of truth  
-**Current Stage:** Phase 1 Complete + Phase 2 Complete (Gemini-first AI Runtime) + Phase 3B Complete (Terminal MVP) + Phase 3C Complete (Tool Expansion & Safety Approval) + Phase 4 Partial (Provider Gateway & Multi-provider) + Phase 5 Partial (UI Polish)  
-**Next Stage:** Phase 3A — Artifact System & Rich Renderer  
-**Last Updated:** 2026-06-01  
+**Current Stage:** Phase 1 Complete + Phase 2 Complete (Gemini-first AI Runtime) + Phase 3A Partial (Rich Renderer) + Phase 3B Complete (Terminal MVP) + Phase 3C Complete (Tool Expansion & Safety Approval) + Phase 4 Partial (Provider Gateway & Multi-provider) + Phase 5 Partial (UI Polish)  
+**Next Stage:** Phase 3A — Artifact Persistence, Library, and Side-by-Side Workspace  
+**Last Updated:** 2026-06-08  
 **Source:** Unified from `PRD.md`, `PRD-v2.md`, current implementation status, and architecture review recommendations
 
 ---
@@ -24,7 +24,7 @@ Arah produk bukan sekadar `chat -> response`, tetapi:
 
 ### Current Product Reality
 
-Saat ini implementasi sudah kuat untuk foundation, Gemini-first runtime, terminal MVP, safety approval gate, dan multi-provider gateway:
+Saat ini implementasi sudah kuat untuk foundation, Gemini-first runtime, rich preview renderer, terminal MVP, safety approval gate, dan multi-provider gateway:
 
 - Electron + React + TypeScript app sudah berjalan.
 - SQLite schema sudah tersedia untuk projects, agents, conversations, tool calls, artifacts, plugins, workspace memory, dan terminal_sessions; namun fitur artifact dan plugin masih belum fully implemented. Fitur Terminal dan Keamanan sudah terimplementasi secara penuh.
@@ -37,13 +37,16 @@ Saat ini implementasi sudah kuat untuk foundation, Gemini-first runtime, termina
 - Agentic loop ReAct-style sudah tersedia untuk filesystem/git tools.
 - Workspace project persistence dan chat history persistence sudah tersedia.
 - UI chat, Markdown rendering, syntax highlighting, tool calls accordion, project creation, model dropdown, agent dropdown, dan clear history sudah tersedia.
+- **Rich Preview Renderer**: Chat renderer sudah mendukung Mermaid fenced blocks dan structured chart fenced blocks (`chart` / `chartjs`) dengan validasi `ChartSpecV1`, lazy loading, dynamic theme sync, warning/error shell, fullscreen inspection, dan export PNG/CSV sesuai jenis visual.
 - **Terminal MVP & Integration**: Sesi terminal interaktif berbasis PTY (`node-pty`) terintegrasi langsung di tab utama dan panel samping kanan obrolan chat. Mendukung penggantian nama terminal via double-click / double-tap dan hover pencil icon, auto-spawn sesi baru jika kosong, dan pemilihan sesi dinamis jika aktif lebih dari satu.
 - **Agent Terminal Tools & Safety Approval**: Agent dibekali dengan terminal tools (`terminal_exec`, `terminal_list_sessions`, `terminal_read_output`, `terminal_send_input`). Eksekusi command shell interaktif diawasi oleh sistem persetujuan keamanan 3-tingkat (safety approval modal) yang mencegah eksekusi sepihak untuk perintah berisiko tinggi.
 
 Fitur yang belum selesai dan menjadi prioritas berikutnya:
 
+- Artifact persistence service, IPC CRUD, dan filesystem storage flow.
 - Artifact detection/extraction dan artifact CRUD UI.
-- Mermaid rendering.
+- Artifact Library full-page dan right workspace panel side-by-side.
+- Save as Artifact flow yang memanfaatkan rich preview renderer yang sudah ada.
 - Event bus untuk agent-to-agent communication.
 - MCP plugin registry.
 - RLM/refinement loop dan cost tracking.
@@ -536,7 +539,7 @@ Renderer type ownership rules:
 | Providers            | Google, OpenAI, Anthropic, Ollama | Model flexibility                |
 | Terminal UI          | xterm.js + fit/serialize addons   | Terminal rendering and state     |
 | Diagrams             | Mermaid                           | Diagram preview                  |
-| Charts               | Recharts                          | Structured data visualization    |
+| Charts               | Chart.js + react-chartjs-2        | Structured data visualization    |
 | Plugin layer         | MCP SDK                           | External tool registry           |
 | Credentials          | keytar + safeStorage              | OS keychain credential isolation |
 | Validation           | zod                               | Tool input schema validation     |
@@ -883,14 +886,15 @@ Artifact system turns valuable AI output into reusable files and records. User s
 
 ### 14.2 Artifact Types
 
-| Type         | Extension | Example                           |
-| ------------ | --------- | --------------------------------- |
-| markdown     | `.md`     | PRD, docs, changelog, onboarding  |
-| mermaid      | `.mmd`    | flowchart, ERD, sequence diagram  |
-| plan         | `.md`     | task breakdown, checklist         |
-| patch        | `.patch`  | generated diff or suggested patch |
-| review       | `.md`     | code review report                |
-| terminal-log | `.log`    | command execution report          |
+| Type         | Extension     | Example                               |
+| ------------ | ------------- | ------------------------------------- |
+| markdown     | `.md`         | PRD, docs, changelog, onboarding      |
+| mermaid      | `.mmd`        | flowchart, ERD, sequence diagram      |
+| chart        | `.chart.json` | structured quantitative visualization |
+| plan         | `.md`         | task breakdown, checklist             |
+| patch        | `.patch`      | generated diff or suggested patch     |
+| review       | `.md`         | code review report                    |
+| terminal-log | `.log`        | command execution report              |
 
 ### 14.3 Detection Rules
 
@@ -917,7 +921,22 @@ AI response can be offered as artifact when:
 - Delete artifact with confirmation.
 - Open artifact path in file manager.
 
-### 14.6 Storage Rule
+### 14.6 Rich Preview Relationship
+
+Phase 3A sekarang dibagi menjadi dua lapisan:
+
+1. **Rich Preview Renderer** — sudah partial implemented di chat:
+   - Mermaid fenced block preview.
+   - Structured chart preview dari `chart` / `chartjs`.
+   - Validation, theme sync, export, dan fullscreen inspect.
+2. **Artifact System** — masih next work:
+   - persistence file + metadata;
+   - save/list/get/delete flow;
+   - Artifact Library;
+   - side-by-side artifact workspace panel;
+   - reuse renderer yang sama untuk preview artifact.
+
+### 14.7 Storage Rule
 
 Artifact content should be stored in `.workspace/artifacts/`, and metadata stored in SQLite `artifacts` table.
 
@@ -1182,9 +1201,13 @@ Renderer supports:
 - Code blocks with syntax highlighting.
 - Copy button.
 - Mermaid fenced code blocks.
+- Structured chart fenced code blocks (`chart` / `chartjs`) with `ChartSpecV1`.
+- Rich preview error and warning shell.
+- Fullscreen visual inspect.
+- PNG / CSV export from rich preview.
 - Artifact save button.
 - Tool call pills/accordion.
-- Future charts from structured JSON.
+- Artifact reuse in future Artifact panel/library.
 
 ### 18.6 Activity Feed Item
 
@@ -1671,23 +1694,32 @@ Completed:
 - Conversation context memory.
 - Tool call persistence and UI visibility.
 
-### Phase 3A — Artifact & Rich Renderer: Next
+### Phase 3A — Artifact System & Rich Renderer: Partial Complete
 
-Goals:
+Completed:
+
+- ✅ Markdown renderer dipecah agar dapat mendispatch fenced block visual secara terpisah.
+- ✅ Mermaid fenced block preview langsung di chat.
+- ✅ Structured chart preview untuk `chart` / `chartjs` menggunakan `ChartSpecV1`.
+- ✅ Rich preview shell: preview/source/data, warning/error state, fullscreen inspect, dan export.
+- ✅ Dynamic import untuk Mermaid dan Chart visualizer agar tidak membebani initial chat bundle.
+- ✅ Theme integration untuk Mermaid dan Chart melalui semantic design tokens.
+- ✅ System prompt guidance agar agent dapat menghasilkan Mermaid dan chart sesuai kontrak renderer.
+
+Goals (Remaining):
 
 - Artifact save/list/get/delete.
-- Artifact detection from AI response.
-- Artifact list UI.
-- Mermaid rendering.
-- Enhanced code block UX.
-- Save Markdown/Mermaid/plan/patch from chat.
+- Artifact detection/extraction dari AI response dan tool call.
+- Artifact Library full-page.
+- Right workspace panel side-by-side untuk Artifact/Terminal.
+- Save as Artifact dari rich preview dan response candidate.
+- Reuse renderer yang sama pada Artifact preview surface.
 
 Why next:
 
-- Low risk.
-- High user value.
-- Directly supports artifact-first philosophy.
-- Builds on existing DB schema and Markdown UI.
+- Rich preview foundation sudah ada, sehingga Artifact System dapat dibangun di atas renderer yang sama.
+- High user value karena mengubah preview yang sudah ada menjadi deliverable workspace yang persisten.
+- Directly supports artifact-first philosophy tanpa mengulang kerja renderer.
 
 ### Phase 3B — Terminal MVP: Complete
 
@@ -1781,12 +1813,14 @@ Goals:
 - Conversation history survives restart.
 - Project persistence survives restart.
 - Artifact save/load works.
+- Mermaid and chart previews render without breaking the chat experience.
 - Terminal command output streams with low latency.
 
 ### 25.2 Product Metrics
 
 - User can create project and ask agent about codebase within 2 minutes.
 - User can save AI-generated Markdown/Mermaid artifact without copy-paste.
+- User can read Mermaid/chart previews inline in chat before saving them as artifacts.
 - User can switch models/providers without changing workflow.
 - User can understand what tool/command agent ran.
 - User can approve/reject risky actions confidently.
@@ -1906,9 +1940,9 @@ Per `AGENTS.md`, these files are local-only and should not be pushed:
 
 Recommended next implementation sequence:
 
-1. Implement Artifact System (`artifact:save/list/get/delete` + UI save button).
-2. Implement Mermaid rendering in Markdown response.
-3. Implement Artifact list/detail view.
+1. Implement Artifact persistence layer (`ArtifactService`, filesystem storage, SQLite metadata, IPC CRUD).
+2. Implement `Save as Artifact`, artifact reference cards, and candidate extraction from rich preview / long-form responses.
+3. Implement Artifact Library full-page and right workspace panel Artifact mode by reusing existing rich preview renderer.
 4. Refactor `agent:execute` into service modules before major runtime expansion.
 5. Implement terminal session log persistence to file/DB (history restoration after restart).
 6. Implement Anthropic and Ollama/local providers in ProviderGateway.
@@ -1933,15 +1967,16 @@ Recommended next implementation sequence:
 
 ## 30. Document History
 
-| Version | Date       | Changes                                                                                                                                                                                                                                                                |
-| ------- | ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 1.0.0   | 2026-05-15 | Initial PRD: Gemini-first AI Workspace Desktop App                                                                                                                                                                                                                     |
-| 2.0.0   | 2026-05-15 | Added multi-agent hierarchy, RLM, terminal credential injection, plugin registry, cost tracking                                                                                                                                                                        |
-| 2.1.0   | 2026-05-16 | Unified PRD.md and PRD-v2.md into one consistent source of truth; added ProviderGateway, phased roadmap, current implementation status, artifact-first priorities, terminal safety, and RLM optionality                                                                |
-| 2.2.0   | 2026-05-20 | Updated Phase 4 status: ProviderGateway implemented with Gemini, OpenAI, OpenRouter (357+ models). Added custom models, context window metadata, cancel button, provider filtering. Phase 4 now partial complete.                                                      |
-| 2.3.0   | 2026-06-01 | Updated Phase 3B & 3C status to Complete: xterm.js terminal integration, project PTY, double-click/pencil rename, chat terminal sidebar panel with `Ctrl + \`` shortcut, active session selector dialog, agent terminal tools, and safety command approval modal gate. |
+| Version | Date       | Changes                                                                                                                                                                                                                                                                  |
+| ------- | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 1.0.0   | 2026-05-15 | Initial PRD: Gemini-first AI Workspace Desktop App                                                                                                                                                                                                                       |
+| 2.0.0   | 2026-05-15 | Added multi-agent hierarchy, RLM, terminal credential injection, plugin registry, cost tracking                                                                                                                                                                          |
+| 2.1.0   | 2026-05-16 | Unified PRD.md and PRD-v2.md into one consistent source of truth; added ProviderGateway, phased roadmap, current implementation status, artifact-first priorities, terminal safety, and RLM optionality                                                                  |
+| 2.2.0   | 2026-05-20 | Updated Phase 4 status: ProviderGateway implemented with Gemini, OpenAI, OpenRouter (357+ models). Added custom models, context window metadata, cancel button, provider filtering. Phase 4 now partial complete.                                                        |
+| 2.3.0   | 2026-06-01 | Updated Phase 3B & 3C status to Complete: xterm.js terminal integration, project PTY, double-click/pencil rename, chat terminal sidebar panel with `Ctrl + \`` shortcut, active session selector dialog, agent terminal tools, and safety command approval modal gate.   |
+| 2.4.0   | 2026-06-08 | Updated Phase 3A to partial complete: Mermaid and structured chart rich previews are now part of the chat renderer, stack updated from Recharts to Chart.js + react-chartjs-2, and the next Phase 3A focus is artifact persistence, library, and side-by-side workspace. |
 
 ---
 
 **Document Status:** Active  
-**Next Update:** After Phase 3A Artifact & Rich Renderer is complete
+**Next Update:** After Artifact persistence and side-by-side workspace panel are complete

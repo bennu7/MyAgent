@@ -111,7 +111,7 @@ Keterbatasan saat ini:
 - belum ada renderer store dan panel artifact;
 - schema belum menghubungkan artifact ke chat session atau source message;
 - `ChatPanel.tsx` masih memiliki state dan lifecycle terminal secara langsung;
-- renderer Markdown belum memiliki Mermaid renderer;
+- rich preview renderer belum direuse oleh Artifact surface;
 - response AI belum memiliki artifact reference yang terstruktur.
 
 ### 2.3 Dampak Perubahan Renderer Terbaru
@@ -141,6 +141,12 @@ rencana:
 5. **Session deletion adalah archive.**
    `ChatSessionService.archiveSession()` mengarsipkan session, conversation,
    dan tool calls. Artifact yang terkait session tidak boleh ikut dihapus.
+6. **Rich preview subsystem sudah tersedia di chat renderer.**
+   Working tree sekarang sudah memiliki `MarkdownRenderer`, `RichFenceBlock`,
+   `MermaidPreview`, `ChartPreview`, `RichPreviewShell`, `chart-schema`,
+   `chart-normalizer`, `chart-compiler`, `chart-theme`, dan export IPC
+   `svgToPng`. Artifact plan tidak boleh membangun renderer visual dari nol,
+   tetapi harus mereuse subsystem tersebut untuk preview artifact.
 
 ### 2.4 Matriks Audit Working Tree
 
@@ -302,6 +308,7 @@ Input yang terlihat oleh model:
 export type ArtifactType =
   | 'markdown'
   | 'mermaid'
+  | 'chart'
   | 'plan'
   | 'patch'
   | 'review'
@@ -480,6 +487,7 @@ Tambahkan type lintas proses:
 export type ArtifactType =
   | 'markdown'
   | 'mermaid'
+  | 'chart'
   | 'plan'
   | 'patch'
   | 'review'
@@ -1090,9 +1098,18 @@ src/renderer/src/components/
 │   ├── ArtifactLibraryToolbar.tsx
 │   ├── ArtifactList.tsx
 │   ├── ArtifactListItem.tsx
-│   ├── MermaidPreview.tsx
+│   ├── ArtifactRenderer.tsx
 │   ├── PatchPreview.tsx
 │   └── SaveArtifactDialog.tsx
+├── markdown/
+│   ├── MarkdownRenderer.tsx
+│   ├── RichFenceBlock.tsx
+│   └── StandardCodeBlock.tsx
+├── rich-preview/
+│   ├── MermaidPreview.tsx
+│   ├── ChartPreview.tsx
+│   ├── RichPreviewShell.tsx
+│   └── RichPreviewModal.tsx
 ├── workspace-panel/
 │   ├── RightWorkspacePanel.tsx
 │   ├── WorkspacePanelHeader.tsx
@@ -1548,7 +1565,9 @@ function ArtifactRenderer({ artifact }: ArtifactRendererProps) {
     case 'review':
       return <MarkdownArtifact content={artifact.content} />
     case 'mermaid':
-      return <MermaidPreview content={artifact.content} />
+      return <MermaidPreview source={artifact.content} title={artifact.title} />
+    case 'chart':
+      return <ChartPreview source={artifact.content} title={artifact.title} />
     case 'patch':
       return <PatchPreview content={artifact.content} />
     case 'code':
@@ -1561,15 +1580,19 @@ function ArtifactRenderer({ artifact }: ArtifactRendererProps) {
 
 ### 15.2 Markdown
 
-Refactor `MarkdownResponse` agar renderer primitives dapat dipakai ulang oleh
-chat dan Artifact:
+Refactor utama Markdown renderer sudah terjadi di working tree: `MarkdownResponse`
+sekarang menjadi wrapper tipis di atas `components/markdown/MarkdownRenderer.tsx`
+dan fenced block visual didispatch melalui `RichFenceBlock`.
+
+Untuk Artifact System, targetnya bukan membuat refactor kedua, melainkan
+menambahkan mode reuse yang aman untuk Artifact preview:
 
 ```text
 components/markdown/
 ├── MarkdownRenderer.tsx
-├── CodeBlock.tsx
-├── MermaidBlock.tsx
-└── markdown-components.tsx
+├── RichFenceBlock.tsx
+├── StandardCodeBlock.tsx
+└── markdown-components.tsx (opsional jika perlu dipisah lanjut)
 ```
 
 Chat dan Artifact dapat memakai mode:
@@ -1587,7 +1610,14 @@ Perbedaan:
 
 ### 15.3 Mermaid
 
-Dependency `mermaid` belum ada dan perlu ditambahkan saat tahap renderer.
+Dependency `mermaid` dan bridge theme sudah ada di working tree, begitu juga
+renderer preview inline. Artifact plan cukup mereuse `MermaidPreview` yang
+sudah ada dan menutup gap berikut:
+
+- menyesuaikan prop contract Artifact (`source`, `title`);
+- memastikan preview hanya render saat tab `Preview` aktif;
+- memastikan fallback source/error konsisten antara chat dan Artifact;
+- menambahkan coverage test integration untuk Artifact surface.
 
 Security:
 
@@ -1612,7 +1642,21 @@ Aturan:
 
 Gunakan bridge theme yang sudah ada di `lib/theme/mermaid-theme.ts`.
 
-### 15.4 Patch
+### 15.4 Chart
+
+Structured chart preview juga sudah ada di chat renderer melalui `ChartPreview`
+dan `ChartSpecV1`. Artifact plan harus mereuse renderer ini tanpa membuat
+engine chart kedua.
+
+Aturan:
+
+- artifact type `chart` menyimpan JSON mentah `ChartSpecV1`;
+- preview artifact menggunakan `ChartPreview source={artifact.content}`;
+- tab `Source` menampilkan `.chart.json` asli;
+- `Save as Artifact` dari chart candidate tidak mengubah shape JSON;
+- chart invalid menampilkan source + error shell yang sama seperti di chat.
+
+### 15.5 Patch
 
 MVP cukup:
 
@@ -2211,16 +2255,18 @@ Exit criteria:
 
 Task:
 
-- [ ] Refactor shared Markdown renderer.
-- [ ] Tambahkan Mermaid dependency dan renderer strict.
+- [ ] Reuse shared `MarkdownRenderer` untuk Artifact markdown/plan/review.
+- [ ] Reuse `MermaidPreview` untuk artifact type `mermaid`.
+- [ ] Reuse `ChartPreview` untuk artifact type `chart`.
 - [ ] Tambahkan Patch preview.
-- [ ] Tambahkan theme rerender.
+- [ ] Pastikan preview hanya aktif saat tab `Preview` terbuka.
 - [ ] Tambahkan graceful source fallback.
+- [ ] Tambahkan integration test untuk Mermaid/Chart pada Artifact surface.
 - [ ] Test content besar dan invalid.
 
 Exit criteria:
 
-- Markdown/Mermaid/patch dapat dilihat aman;
+- Markdown/Mermaid/chart/patch dapat dilihat aman;
 - invalid content tidak membuat panel crash.
 
 ### Phase 8 - Responsive dan Polish

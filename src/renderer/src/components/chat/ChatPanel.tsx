@@ -621,6 +621,7 @@ export default function ChatPanel({
                 lastTokenUsage={lastTokenUsage}
                 selectedModel={selectedModel}
                 availableModels={availableModels}
+                activeSessionId={activeSessionId}
                 onInputChange={setInput}
                 onSend={handleSendMessage}
                 onCancel={() => handleCancel()}

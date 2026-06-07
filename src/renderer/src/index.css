@@ -114,3 +114,25 @@
       flex-basis 280ms cubic-bezier(0.33, 1, 0.68, 1);
   }
 }
+
+/* Global styling for Mermaid elements to ensure text measurement matches display */
+svg[id^='mermaid-'] text,
+svg[id^='mermaid-'] tspan,
+svg[id^='mermaid-'] .nodeLabel,
+svg[id^='mermaid-'] .label,
+svg[id^='mermaid-'] .labelText,
+svg[id^='mermaid-'] span,
+svg[id^='mermaid-'] div {
+  font-family:
+    'Inter',
+    system-ui,
+    -apple-system,
+    sans-serif !important;
+  font-size: 14px !important;
+  line-height: 1.2 !important;
+}
+
+svg[id^='mermaid-'] foreignObject,
+svg[id^='mermaid-'] foreignobject {
+  overflow: visible !important;
+}

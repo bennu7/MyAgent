@@ -15,6 +15,7 @@ import { registerDebugIpcHandlers } from './ipc/debug-ipc'
 import { registerModelIpcHandlers } from './ipc/model-ipc'
 import { registerConversationIpcHandlers } from './ipc/conversation-ipc'
 import { registerAgentIpcHandlers } from './ipc/agent-ipc'
+import { registerExportIpcHandlers } from './ipc/export-ipc'
 
 import { buildSystemPrompt } from './services/system-prompt-service'
 import { rehydrateHistory, loadAvailableModels, summarizeRows } from './agent/agent-runtime'
@@ -43,6 +44,7 @@ export function registerIpcHandlers(): void {
   registerCustomModelIpcHandlers()
   registerToolCallIpcHandlers()
   registerDebugIpcHandlers()
+  registerExportIpcHandlers()
   registerModelIpcHandlers({
     buildSystemPrompt,
     rehydrateHistory,

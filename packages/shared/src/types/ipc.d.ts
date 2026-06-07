@@ -184,6 +184,11 @@ export interface IpcApi {
   }
   dialog: {
     openDirectory: () => Promise<string | null>
+    svgToPng: (
+      svgString: string,
+      width: number,
+      height: number
+    ) => Promise<{ success: boolean; dataUrl?: string; error?: string }>
   }
   conversation: {
     list: (params: { sessionId: string; limit?: number }) => Promise<

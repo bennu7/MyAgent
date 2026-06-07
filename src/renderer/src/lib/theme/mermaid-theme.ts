@@ -15,6 +15,7 @@ export function getMermaidTheme(): MermaidTheme {
   return {
     theme: 'base',
     themeVariables: {
+      fontFamily: "'Inter', system-ui, -apple-system, sans-serif",
       background: getCSSVar('--background', isDark ? '#09090b' : '#ffffff'),
       primaryColor: getCSSVar('--accent', '#10b981'),
       primaryBorderColor: getCSSVar('--border', isDark ? '#27272a' : '#e4e4e7'),
@@ -33,7 +34,10 @@ export function getMermaidTheme(): MermaidTheme {
       clusterBorder: getCSSVar('--border', isDark ? '#27272a' : '#e4e4e7'),
       titleColor: getCSSVar('--foreground', isDark ? '#f4f4f5' : '#09090b'),
       edgeLabelBackground: getCSSVar('--popover', isDark ? '#18181b' : '#ffffff'),
-      nodeTextColor: getCSSVar('--foreground', isDark ? '#f4f4f5' : '#09090b')
+      nodeTextColor: getCSSVar('--foreground', isDark ? '#f4f4f5' : '#09090b'),
+      // ER Diagram attribute alternating row backgrounds
+      attributeBackgroundColorOdd: getCSSVar('--panel', isDark ? '#18181b' : '#fafafa'),
+      attributeBackgroundColorEven: getCSSVar('--background', isDark ? '#09090b' : '#ffffff')
     }
   }
 }

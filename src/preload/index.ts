@@ -125,7 +125,9 @@ const api = {
     delete: (id: string) => ipcRenderer.invoke('project:delete', id)
   },
   dialog: {
-    openDirectory: () => ipcRenderer.invoke('dialog:open-directory')
+    openDirectory: () => ipcRenderer.invoke('dialog:open-directory'),
+    svgToPng: (svgString, width, height) =>
+      ipcRenderer.invoke('export:svg-to-png', { svgString, width, height })
   },
   conversation: {
     list: (params: { sessionId: string; limit?: number }) =>

@@ -21,13 +21,14 @@ interface Props {
   lastTokenUsage: TokenUsage | null
   selectedModel: string
   availableModels: any[]
+  activeSessionId?: string | null
   onInputChange: (val: string) => void
   onSend: (overrideValue?: string) => void
   onCancel: () => void
   setOpenDropdown: (type: 'agent' | 'model' | null) => void
 }
 
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 
 const SLASH_COMMANDS = [
   {
@@ -46,11 +47,28 @@ export default function ChatInputBar({
   lastTokenUsage,
   selectedModel,
   availableModels,
+  activeSessionId,
   onInputChange,
   onSend,
   onCancel,
   setOpenDropdown
 }: Props): React.JSX.Element {
+  const textareaRef = useRef<HTMLTextAreaElement>(null)
+
+  // Focus textarea when activeSessionId changes (e.g. Cmd+T or session switch)
+  useEffect(() => {
+    let frameId: number | null = null
+    if (activeSessionId) {
+      frameId = requestAnimationFrame(() => {
+        textareaRef.current?.focus()
+      })
+    }
+    return () => {
+      if (frameId !== null) {
+        cancelAnimationFrame(frameId)
+      }
+    }
+  }, [activeSessionId])
   const [selectedIndex, setSelectedIndex] = useState(0)
   const [menuDismissed, setMenuDismissed] = useState(false)
 
@@ -151,6 +169,7 @@ export default function ChatInputBar({
 
       {/* Textarea */}
       <textarea
+        ref={textareaRef}
         value={input}
         onChange={(e) => onInputChange(e.target.value)}
         onKeyDown={handleKeyDown}
