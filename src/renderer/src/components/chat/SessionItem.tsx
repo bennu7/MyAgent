@@ -21,6 +21,7 @@ export default function SessionItem({
   onRename
 }: SessionItemProps) {
   const [isEditing, setIsEditing] = useState(false)
+  const [showConfirm, setShowConfirm] = useState(false)
   const [editTitle, setEditTitle] = useState(session.title)
   const inputRef = useRef<HTMLInputElement>(null)
 
@@ -37,6 +38,18 @@ export default function SessionItem({
   useEffect(() => {
     setEditTitle(session.title)
   }, [session.title])
+
+  // Reset confirm state on Escape key
+  useEffect(() => {
+    if (!showConfirm) return
+    const handleGlobalKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setShowConfirm(false)
+      }
+    }
+    window.addEventListener('keydown', handleGlobalKeyDown)
+    return () => window.removeEventListener('keydown', handleGlobalKeyDown)
+  }, [showConfirm])
 
   const handleSave = () => {
     if (editTitle.trim() && editTitle.trim() !== session.title) {
@@ -56,7 +69,15 @@ export default function SessionItem({
 
   return (
     <div
-      onClick={() => !isEditing && onSelect()}
+      onClick={() => {
+        if (isEditing) return
+        if (showConfirm) {
+          setShowConfirm(false)
+          return
+        }
+        onSelect()
+      }}
+      onMouseLeave={() => setShowConfirm(false)}
       className={`group flex items-center justify-between px-2.5 py-1 rounded-md transition-all cursor-pointer text-xs min-w-0 h-8 ${
         isActive
           ? 'bg-accent/10 text-accent-foreground font-semibold border-l-2 border-accent'
@@ -89,50 +110,67 @@ export default function SessionItem({
       </div>
 
       {!isEditing && (
-        <div className="w-0 opacity-0 group-hover:w-auto group-hover:opacity-100 flex items-center gap-1 shrink-0 transition-all duration-200 overflow-hidden ml-auto">
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <Button
-                variant="ghost"
-                size="icon-xs"
-                onClick={(e) => {
-                  e.stopPropagation()
-                  setIsEditing(true)
-                }}
-                className="text-muted-foreground hover:text-foreground hover:bg-muted cursor-pointer"
-              >
-                <Pencil className="size-3.5" />
-              </Button>
-            </TooltipTrigger>
-            <TooltipContent side="top" className="text-[10px] px-2 py-1">
-              Rename
-            </TooltipContent>
-          </Tooltip>
+        <div
+          className={`${
+            showConfirm
+              ? 'w-auto opacity-100'
+              : 'w-0 opacity-0 group-hover:w-auto group-hover:opacity-100 transition-all duration-200 overflow-hidden'
+          } flex items-center gap-1 shrink-0 ml-auto`}
+        >
+          {showConfirm ? (
+            <Button
+              type="button"
+              variant="ghost"
+              onClick={(e) => {
+                e.stopPropagation()
+                onDelete()
+                setShowConfirm(false)
+              }}
+              className="h-6 px-2.5 bg-destructive/15 text-destructive hover:bg-destructive/25 text-[11px] font-semibold rounded-md shrink-0 cursor-pointer"
+            >
+              Confirm
+            </Button>
+          ) : (
+            <>
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <Button
+                    variant="ghost"
+                    size="icon-xs"
+                    onClick={(e) => {
+                      e.stopPropagation()
+                      setIsEditing(true)
+                    }}
+                    className="text-muted-foreground hover:text-foreground hover:bg-muted cursor-pointer"
+                  >
+                    <Pencil className="size-3.5" />
+                  </Button>
+                </TooltipTrigger>
+                <TooltipContent side="top" className="text-[10px] px-2 py-1">
+                  Rename
+                </TooltipContent>
+              </Tooltip>
 
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <Button
-                variant="ghost"
-                size="icon-xs"
-                onClick={(e) => {
-                  e.stopPropagation()
-                  if (
-                    confirm(
-                      'Archive this chat session? Messages in this session will be preserved but hidden.'
-                    )
-                  ) {
-                    onDelete()
-                  }
-                }}
-                className="text-destructive hover:text-destructive/80 hover:bg-destructive/10 cursor-pointer"
-              >
-                <Archive className="size-3.5" />
-              </Button>
-            </TooltipTrigger>
-            <TooltipContent side="top" className="text-[10px] px-2 py-1">
-              Archive Session
-            </TooltipContent>
-          </Tooltip>
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <Button
+                    variant="ghost"
+                    size="icon-xs"
+                    onClick={(e) => {
+                      e.stopPropagation()
+                      setShowConfirm(true)
+                    }}
+                    className="text-destructive hover:text-destructive/80 hover:bg-destructive/10 cursor-pointer"
+                  >
+                    <Archive className="size-3.5" />
+                  </Button>
+                </TooltipTrigger>
+                <TooltipContent side="top" className="text-[10px] px-2 py-1">
+                  Archive Session
+                </TooltipContent>
+              </Tooltip>
+            </>
+          )}
         </div>
       )}
     </div>

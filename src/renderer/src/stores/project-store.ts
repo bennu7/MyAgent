@@ -9,12 +9,29 @@ export interface Project {
 }
 
 interface ProjectState {
+  /** The list of all imported projects in MyAgent */
   projects: Project[]
+  /** The currently selected/active project workspace */
   activeProject: Project | null
+  /** Flag indicating if the projects have been loaded from SQLite */
   isLoaded: boolean
+
+  /**
+   * Fetches all projects from SQLite database.
+   * Resets activeProject to null or fallback if the previously active one was deleted.
+   */
   loadProjects: () => Promise<void>
+
+  /** Sets the currently active project workspace */
   setActiveProject: (project: Project | null) => void
+
+  /**
+   * Registers a new project workspace in SQLite.
+   * Automatically sets the newly created project as the active project.
+   */
   createProject: (name: string, path: string) => Promise<Project>
+
+  /** Removes a project registration from SQLite */
   deleteProject: (id: string) => Promise<void>
 }
 

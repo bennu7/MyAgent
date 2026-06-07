@@ -150,7 +150,7 @@ function App(): React.JSX.Element {
 
           <ResizableHandle />
 
-          <ResizablePanel id="app-main" animated defaultSize={82}>
+          <ResizablePanel id="app-main" animated defaultSize={'82%'}>
             <main className="flex-1 flex flex-col overflow-hidden h-full">
               {/* Chat — always mounted, visibility toggled to preserve scroll position */}
               <div

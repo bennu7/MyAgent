@@ -14,24 +14,66 @@ export interface ChatSession {
 }
 
 interface ChatSessionState {
+  /** List of chat sessions for the currently active project (legacy compatibility) */
   sessions: ChatSession[]
+  /** Cache of loaded chat sessions mapped by their project ID */
+  sessionsByProject: Record<string, ChatSession[]>
+  /** Unique ID of the currently selected/active chat session */
   activeSessionId: string | null
+  /** Indicates whether the active project's session list is fully loaded from SQLite */
   isLoaded: boolean
+  /** Map of session IDs indicating if they are currently executing background agent tasks */
   runningSessionIds: Record<string, boolean>
+  /** In-memory cache of messages for each chat session, indexed by session ID */
   messagesBySession: Record<string, Message[]>
+
+  /**
+   * Loads all chat sessions for a project and sets it as the active project.
+   * Ensures a default "New Chat" session is created if the project has no sessions.
+   * Sets the activeSessionId to the first session (or preserves the current one if it exists).
+   */
   loadSessions: (projectId: string) => Promise<void>
+
+  /**
+   * Fetches chat sessions for a specific project to populate the sessionsByProject cache.
+   * Unlike loadSessions, this is purely read-only and does not switch activeSessionId.
+   */
+  loadSessionsForProject: (projectId: string) => Promise<void>
+
+  /** Sets the active chat session ID */
   setActiveSessionId: (id: string | null) => void
+
+  /**
+   * Creates a new chat session for a project.
+   * Automatically initializes the session with the active global model config.
+   */
   createSession: (projectId: string, title?: string) => Promise<ChatSession>
+
+  /**
+   * Archives/deletes a chat session from SQLite.
+   * Automatically provisions a new default session if no sessions remain for the project.
+   */
   deleteSession: (id: string, projectId: string) => Promise<void>
+
+  /** Optimistically updates the session title in the store and persists it in SQLite */
   renameSession: (id: string, title: string) => Promise<void>
+
+  /** Sets the running state of a session during agent execution loops */
   setSessionRunning: (sessionId: string, running: boolean) => void
+
+  /** Replaces the list of messages in memory for a specific session */
   setSessionMessages: (sessionId: string, messages: Message[]) => void
+
+  /** Updates the message list for a session using a functional modifier */
   updateSessionMessages: (sessionId: string, updater: (prev: Message[]) => Message[]) => void
+
+  /** Updates the active model configuration for a specific chat session */
   updateSessionModel: (id: string, model: string | null) => Promise<void>
 }
 
 export const useChatSessionStore = create<ChatSessionState>((set, get) => ({
   sessions: [],
+  sessionsByProject: {},
   activeSessionId: null,
   isLoaded: false,
   runningSessionIds: {},
@@ -50,10 +92,35 @@ export const useChatSessionStore = create<ChatSessionState>((set, get) => ({
     const currentActive = get().activeSessionId
     const activeExists = currentActive ? list.some((s) => s.id === currentActive) : false
 
-    set({
+    set((state) => ({
       sessions: list,
+      sessionsByProject: {
+        ...state.sessionsByProject,
+        [projectId]: list
+      },
       isLoaded: true,
       activeSessionId: activeExists ? currentActive : list[0].id
+    }))
+  },
+
+  loadSessionsForProject: async (projectId: string) => {
+    let list = await window.api.chatSession.list(projectId)
+
+    if (list.length === 0) {
+      const defaultSession = await window.api.chatSession.create({ projectId, title: 'New Chat' })
+      list = [defaultSession]
+    }
+
+    set((state) => {
+      const isCurrentActive =
+        state.sessions.length > 0 && state.sessions[0].project_id === projectId
+      return {
+        sessionsByProject: {
+          ...state.sessionsByProject,
+          [projectId]: list
+        },
+        sessions: isCurrentActive ? list : state.sessions
+      }
     })
   },
 
@@ -67,9 +134,17 @@ export const useChatSessionStore = create<ChatSessionState>((set, get) => ({
       selectedModel: defaultModel
     })
     const list = await window.api.chatSession.list(projectId)
-    set({
-      sessions: list,
-      activeSessionId: session.id
+    set((state) => {
+      const isCurrentActive =
+        state.sessions.length > 0 && state.sessions[0].project_id === projectId
+      return {
+        sessionsByProject: {
+          ...state.sessionsByProject,
+          [projectId]: list
+        },
+        sessions: isCurrentActive ? list : state.sessions,
+        activeSessionId: session.id
+      }
     })
     return session
   },
@@ -87,17 +162,42 @@ export const useChatSessionStore = create<ChatSessionState>((set, get) => ({
     const currentActive = get().activeSessionId
     const nextActive = currentActive === id ? list[0].id : currentActive
 
-    set({
-      sessions: list,
-      activeSessionId: nextActive
+    set((state) => {
+      const isCurrentActive =
+        state.sessions.length > 0 && state.sessions[0].project_id === projectId
+      return {
+        sessionsByProject: {
+          ...state.sessionsByProject,
+          [projectId]: list
+        },
+        sessions: isCurrentActive ? list : state.sessions,
+        activeSessionId: nextActive
+      }
     })
   },
 
   renameSession: async (id: string, title: string) => {
-    // Optimistic UI update
-    set((state) => ({
-      sessions: state.sessions.map((s) => (s.id === id ? { ...s, title } : s))
-    }))
+    let projectId = ''
+    for (const [pId, list] of Object.entries(get().sessionsByProject)) {
+      if (list.some((s) => s.id === id)) {
+        projectId = pId
+        break
+      }
+    }
+
+    set((state) => {
+      const updatedSessions = state.sessions.map((s) => (s.id === id ? { ...s, title } : s))
+      const updatedByProject = { ...state.sessionsByProject }
+      if (projectId && updatedByProject[projectId]) {
+        updatedByProject[projectId] = updatedByProject[projectId].map((s) =>
+          s.id === id ? { ...s, title } : s
+        )
+      }
+      return {
+        sessions: updatedSessions,
+        sessionsByProject: updatedByProject
+      }
+    })
     await window.api.chatSession.rename(id, title)
   },
 
@@ -133,10 +233,29 @@ export const useChatSessionStore = create<ChatSessionState>((set, get) => ({
   },
 
   updateSessionModel: async (id, model) => {
-    // Optimistic UI update
-    set((state) => ({
-      sessions: state.sessions.map((s) => (s.id === id ? { ...s, selected_model: model } : s))
-    }))
+    let projectId = ''
+    for (const [pId, list] of Object.entries(get().sessionsByProject)) {
+      if (list.some((s) => s.id === id)) {
+        projectId = pId
+        break
+      }
+    }
+
+    set((state) => {
+      const updatedSessions = state.sessions.map((s) =>
+        s.id === id ? { ...s, selected_model: model } : s
+      )
+      const updatedByProject = { ...state.sessionsByProject }
+      if (projectId && updatedByProject[projectId]) {
+        updatedByProject[projectId] = updatedByProject[projectId].map((s) =>
+          s.id === id ? { ...s, selected_model: model } : s
+        )
+      }
+      return {
+        sessions: updatedSessions,
+        sessionsByProject: updatedByProject
+      }
+    })
     await window.api.chatSession.updateModel(id, model)
   }
 }))

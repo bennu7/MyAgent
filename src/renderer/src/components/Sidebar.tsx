@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useCallback } from 'react'
 import { useProjects } from '../hooks/useStores'
 import ProjectCreateModal from './ProjectCreateModal'
 import DeleteProjectModal from './DeleteProjectModal'
@@ -30,9 +30,10 @@ export default function Sidebar({
   const { projects, activeProject, setActiveProject, deleteProject } = useProjects()
 
   const {
-    sessions,
+    sessionsByProject,
     activeSessionId,
     loadSessions,
+    loadSessionsForProject,
     setActiveSessionId,
     createSession,
     deleteSession,
@@ -42,25 +43,84 @@ export default function Sidebar({
   const [showCreateModal, setShowCreateModal] = useState(false)
   const [showDeleteModal, setShowDeleteModal] = useState(false)
   const [projectToDelete, setProjectToDelete] = useState<Project | null>(null)
-  const [expandedProjectId, setExpandedProjectId] = useState<string | null>(
-    activeProject?.id ?? null
-  )
+  const [expandedProjectIds, setExpandedProjectIds] = useState<Record<string, boolean>>(() => {
+    return activeProject?.id ? { [activeProject.id]: true } : {}
+  })
 
   useEffect(() => {
     if (activeProject?.id) {
-      setExpandedProjectId(activeProject.id)
+      setExpandedProjectIds((prev) => ({
+        ...prev,
+        [activeProject.id]: true
+      }))
       loadSessions(activeProject.id)
     }
   }, [activeProject?.id, loadSessions])
 
-  const handleSelectProject = (project: Project) => {
-    setActiveProject(project)
-    loadSessions(project.id)
-  }
+  const isMac = navigator.userAgent.toLowerCase().includes('mac')
+  const modKeySymbol = isMac ? '⌘' : 'Ctrl+'
+
+  const handleToggleProjectExpanded = useCallback(
+    (projectId: string, open: boolean) => {
+      setExpandedProjectIds((prev) => ({
+        ...prev,
+        [projectId]: open
+      }))
+      if (open) {
+        loadSessionsForProject(projectId)
+      }
+    },
+    [loadSessionsForProject]
+  )
+
+  const handleSelectSession = useCallback(
+    (project: Project, sessionId: string) => {
+      setActiveProject(project)
+      setActiveSessionId(sessionId)
+      onTabChange('chat')
+    },
+    [setActiveProject, setActiveSessionId, onTabChange]
+  )
+
+  const handleCreateSession = useCallback(
+    async (projectId: string) => {
+      const project = projects.find((p) => p.id === projectId)
+      if (project) {
+        setActiveProject(project)
+      }
+      await createSession(projectId)
+      onTabChange('chat')
+    },
+    [projects, setActiveProject, createSession, onTabChange]
+  )
+
+  // Listen for keyboard shortcuts (Cmd/Ctrl + N for project, Cmd/Ctrl + T for session)
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      const isModifier = e.metaKey || e.ctrlKey
+      if (isModifier && e.key.toLowerCase() === 'n') {
+        e.preventDefault()
+        setShowCreateModal(true)
+      } else if (isModifier && e.key.toLowerCase() === 't') {
+        if (activeProject?.id) {
+          e.preventDefault()
+          void handleCreateSession(activeProject.id)
+        }
+      }
+    }
+    window.addEventListener('keydown', handleKeyDown)
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown)
+    }
+  }, [activeProject?.id, handleCreateSession])
 
   const handleDeleteProjectRequest = (project: Project) => {
     setProjectToDelete(project)
     setShowDeleteModal(true)
+  }
+
+  const handleArchiveSession = async (sessionId: string, projectId: string) => {
+    await deleteSession(sessionId, projectId)
   }
 
   return (
@@ -136,7 +196,7 @@ export default function Sidebar({
               </Button>
             </TooltipTrigger>
             <TooltipContent side="right" className="text-[10px] px-2 py-1">
-              Create new project
+              Create new project ({modKeySymbol}N)
             </TooltipContent>
           </Tooltip>
         </div>
@@ -145,19 +205,18 @@ export default function Sidebar({
           <ProjectListCollapsible
             projects={projects}
             activeProject={activeProject}
-            expandedProjectId={expandedProjectId}
-            onExpandedChange={setExpandedProjectId}
-            onSelectProject={handleSelectProject}
+            expandedProjectIds={expandedProjectIds}
+            onExpandedChange={handleToggleProjectExpanded}
             onDeleteProject={handleDeleteProjectRequest}
             onCreateProject={() => setShowCreateModal(true)}
-            sessions={sessions}
+            sessionsByProject={sessionsByProject}
             activeSessionId={activeSessionId}
             activeTab={activeTab}
-            onTabChange={onTabChange}
-            onSelectSession={setActiveSessionId}
-            onCreateSession={(projectId) => createSession(projectId)}
-            onArchiveSession={(sessionId, projectId) => deleteSession(sessionId, projectId)}
+            onSelectSession={handleSelectSession}
+            onCreateSession={handleCreateSession}
+            onArchiveSession={handleArchiveSession}
             onRenameSession={renameSession}
+            modKeySymbol={modKeySymbol}
           />
         </div>
       </div>
@@ -191,7 +250,11 @@ export default function Sidebar({
         onConfirm={async () => {
           if (projectToDelete?.id) {
             await deleteProject(projectToDelete.id)
-            setExpandedProjectId(activeProject?.id ?? null)
+            setExpandedProjectIds((prev) => {
+              const updated = { ...prev }
+              delete updated[projectToDelete.id]
+              return updated
+            })
           }
         }}
         onCancel={() => {

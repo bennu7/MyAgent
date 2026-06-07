@@ -28,29 +28,64 @@ interface ProviderConfig {
 import type { Theme } from '../lib/theme/theme-types'
 
 interface SettingsState {
+  /** Active UI theme (e.g., 'light', 'dark', 'dim') */
   theme: Theme
+  /** Indicates whether settings and keys have finished loading from storage */
   isLoaded: boolean
+  /** Active AI provider (e.g., 'gemini', 'openai', 'openrouter', 'agentrouter') */
   selectedProvider: string
+  /** Active AI model identifier (e.g., 'gemini-2.5-flash') */
   selectedModel: string
+  /** List of AI models resolved and available for the configured API keys */
   availableModels: GeminiModel[]
+  /** Error message if loading models fails */
   modelsError: string | null
+  /** Map of AI and search provider credentials and configurations */
   providers: Record<string, ProviderConfig>
+  /** Record of congested/rate-limited models to skip or warn about */
   congestedModels: Record<string, { timestamp: number; message: string }>
+
+  /** Temporarily flags a model as congested to avoid redundant rate limit errors */
   markModelAsCongested: (modelId: string, message: string) => void
+  /** Clears the congestion flag for a model */
   clearModelCongestion: (modelId: string) => void
+
+  /**
+   * Loads global configuration settings, terminal fonts, and decrypts
+   * API keys from Electron safeStorage.
+   */
   loadSettings: () => Promise<void>
+
+  /** Fetches available AI models from the provider gateway */
   loadModels: () => Promise<void>
+
+  /** Updates the active UI theme */
   setTheme: (theme: Theme) => void
+  /** Changes the selected active AI provider */
   setSelectedProvider: (provider: string) => void
+  /** Changes the selected active AI model */
   setSelectedModel: (model: string) => void
+  /** Overwrites the list of available models in store */
   setAvailableModels: (models: GeminiModel[]) => void
+  /** Sets the model loading error message */
   setModelsError: (error: string | null) => void
+
+  /** Decrypts and saves the API key for a provider to Electron safeStorage */
   setProviderApiKey: (provider: string, key: string) => Promise<void>
+  /** Gets the API key for a provider from memory */
   getProviderApiKey: (provider: string) => string | null
+
+  /** Font family for the terminal emulator pane */
   terminalFontFamily: string
+  /** Font size in pixels for the terminal emulator pane */
   terminalFontSize: number
+
+  /** Saves and sets the terminal font family */
   setTerminalFontFamily: (fontFamily: string) => Promise<void>
+  /** Saves and sets the terminal font size */
   setTerminalFontSize: (fontSize: number) => Promise<void>
+
+  /** Enables/disables an MCP tool provider (e.g., exa, context7) */
   toggleMcpEnabled: (mcpId: string, enabled: boolean) => Promise<void>
 }
 

@@ -13,10 +13,15 @@ export const AGENT_MANIFEST: Agent[] = [
 ]
 
 interface AgentState {
+  /** The list of available agents in the application manifest */
   agents: Agent[]
+  /** The currently selected agent that will execute tasks */
   activeAgent: Agent | null
+  /** Flag indicating if the agent list has been loaded */
   isLoaded: boolean
+  /** Simulates loading the agent list from the manifest */
   loadAgents: () => Promise<void>
+  /** Sets the active agent */
   setActiveAgent: (agent: Agent | null) => void
 }
 
