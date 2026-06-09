@@ -13,9 +13,16 @@ export function scrollContainerToBottom(
   behavior: ScrollBehavior = 'auto'
 ): void {
   if (!el) return
-  if (behavior === 'smooth') {
-    el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' })
-  } else {
-    el.scrollTop = el.scrollHeight
-  }
+
+  // First scroll - trigger content-visibility items to start rendering
+  el.scrollTop = el.scrollHeight
+
+  // Second scroll after browser has computed actual heights
+  requestAnimationFrame(() => {
+    if (behavior === 'smooth') {
+      el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' })
+    } else {
+      el.scrollTop = el.scrollHeight
+    }
+  })
 }

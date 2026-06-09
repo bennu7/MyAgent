@@ -25,10 +25,13 @@ interface RegisterConversationIpcHandlersDeps {
 export function registerConversationIpcHandlers(deps: RegisterConversationIpcHandlersDeps): void {
   const { buildSystemPrompt, rehydrateHistory, loadAvailableModels, summarizeRows } = deps
 
-  ipcMain.handle('conversation:list', async (_, { sessionId, limit = 100 }) => {
-    if (!sessionId) return []
-    return conversationService.listConversations(sessionId, limit)
-  })
+  ipcMain.handle(
+    'conversation:list',
+    async (_, { sessionId, limit = 100, beforeId, beforeCreatedAt }) => {
+      if (!sessionId) return []
+      return conversationService.listConversations(sessionId, limit, beforeId, beforeCreatedAt)
+    }
+  )
 
   ipcMain.handle(
     'conversation:save',

@@ -96,12 +96,35 @@ export class ConversationService {
     })()
   }
 
-  listConversations(sessionId: string, limit: number = 100): any[] {
-    const rows = db
-      .prepare(
-        'SELECT * FROM conversations WHERE session_id = ? AND COALESCE(is_archived, 0) = 0 ORDER BY created_at DESC, id DESC LIMIT ?'
-      )
-      .all(sessionId, limit) as ConversationRow[]
+  listConversations(
+    sessionId: string,
+    limit: number = 100,
+    beforeId?: string,
+    beforeCreatedAt?: string
+  ): any[] {
+    let rows: ConversationRow[]
+    if (beforeId && beforeCreatedAt) {
+      rows = db
+        .prepare(
+          `SELECT * FROM conversations 
+           WHERE session_id = ? 
+             AND COALESCE(is_archived, 0) = 0 
+             AND (created_at < ? OR (created_at = ? AND id < ?))
+           ORDER BY created_at DESC, id DESC 
+           LIMIT ?`
+        )
+        .all(sessionId, beforeCreatedAt, beforeCreatedAt, beforeId, limit) as ConversationRow[]
+    } else {
+      rows = db
+        .prepare(
+          `SELECT * FROM conversations 
+           WHERE session_id = ? 
+             AND COALESCE(is_archived, 0) = 0 
+           ORDER BY created_at DESC, id DESC 
+           LIMIT ?`
+        )
+        .all(sessionId, limit) as ConversationRow[]
+    }
     return rows.reverse()
   }
 

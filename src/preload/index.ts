@@ -130,8 +130,12 @@ const api = {
       ipcRenderer.invoke('export:svg-to-png', { svgString, width, height })
   },
   conversation: {
-    list: (params: { sessionId: string; limit?: number }) =>
-      ipcRenderer.invoke('conversation:list', params),
+    list: (params: {
+      sessionId: string
+      limit?: number
+      beforeId?: string
+      beforeCreatedAt?: string
+    }) => ipcRenderer.invoke('conversation:list', params),
     save: (data: {
       id: string
       sessionId: string

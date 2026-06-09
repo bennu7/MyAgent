@@ -49,6 +49,46 @@
 
 ---
 
+## ISSUE-045: Keyset Pagination Riwayat Chat, Optimasi Pencarian Cmd + F, dan Stabilitas Scroll
+
+**Status:** ✅ SELESAI
+
+**Catatan Implementasi:**
+
+- **Keyset Pagination Database & IPC**: Menambahkan cursor pagination menggunakan `beforeId` dan `beforeCreatedAt` pada fungsi `listConversations` di `src/main/services/conversation-service.ts` dengan query SQLite keyset pagination `(created_at < ? OR (created_at = ? AND id < ?))` untuk menjamin data ditarik secara kronologis tanpa duplikasi data. Meneruskan parameter ini melalui IPC handler `'conversation:list'` di `src/main/ipc/conversation-ipc.ts`.
+- **CSS content-visibility: auto**: Mengintegrasikan properti CSS modern `content-visibility: auto` dan `contain-intrinsic-size: auto 80px` di pembungkus terluar `MessageItem.tsx`. Browser melewatkan painting & layout elemen di luar viewport untuk menjaga performa rendering, sementara teks tetap berada di DOM sehingga pencarian browser bawaan (**Cmd + F**) tetap mendeteksi kata kunci, menyorotinya, dan bergulir otomatis.
+- **Spinner Loading & Unread Badge**: Menyematkan loading spinner di atas list obrolan ketika sedang memuat halaman riwayat lama (`isFetchingMore` bernilai `true`), dan menambahkan indikator bulatan aksen berdenyut (_unread pulsing dot_) di atas `ScrollToBottomButton.tsx` ketika ada pesan asisten mengalir masuk saat user sedang berada di tengah (`!isNearBottom`).
+- **Penyelarasan Scroll Berbasis Frame (RAF Cascade)**: Menerapkan **triple-RAF cascade** di `ChatPanel.tsx` saat pindah sesi obrolan (dengan pembersihan frame via `cancelAnimationFrame` untuk menghindari race condition), serta **double-RAF fallback** di handler `handleScrollToBottom` tombol klik untuk mengunci scroll tepat di dasar layar sesaat setelah pemuatan tinggi elemen dinamis selesai.
+
+**Deskripsi & Root Cause:**
+Sebelumnya, riwayat obrolan di-load sekaligus dalam jumlah besar atau terbatas hanya beberapa pesan terbaru tanpa opsi memuat riwayat lama secara bertahap (pagination). Hal ini membebani rendering obrolan yang panjang.
+Selain itu, ketika menggunakan DOM virtualisasi biasa, pencarian bawaan browser (**Cmd + F**) tidak dapat menemukan teks di luar viewport karena elemen tersebut dibuang dari DOM.
+Dengan diterapkannya `content-visibility: auto`, browser menghemat CPU/GPU dengan tidak menggambar elemen di luar viewport namun tetap menyimpannya di DOM (sehingga tetap searchable). Namun, ini menimbulkan tantangan baru di mana tinggi container berubah dinamis saat pengguna melakukan scroll, yang menyebabkan scroll jumping atau posisi scroll yang tidak presisi saat berpindah sesi atau mengklik tombol scroll ke bawah.
+
+**Berkas Terdampak:**
+
+- **`src/main/services/conversation-service.ts`**: Modifikasi query SQLite dengan filter keyset pagination.
+- **`src/main/ipc/conversation-ipc.ts`**: Teruskan cursor parameter dari IPC ke service layer.
+- **`src/preload/index.ts` & `packages/shared/src/types/ipc.d.ts`**: Update typing IPC.
+- **`src/renderer/src/hooks/useChatHistory.ts`**: Tambahkan opsi pagination pada loadHistory hook.
+- **`src/renderer/src/components/chat/MessageItem.tsx`**: CSS `content-visibility` & `contain-intrinsic-size`.
+- **`src/renderer/src/components/chat/ChatMessageList.tsx`**: Tambahkan spinner loading di bagian atas.
+- **`src/renderer/src/components/chat/ScrollToBottomButton.tsx`**: Indikator unread pulsing badge.
+- **`src/renderer/src/components/chat/ChatPanel.tsx`**: Integrasikan pagination scroll-up, unread tracking, triple-RAF cascade dengan cleanup animation frame pada pindah sesi, dan double-RAF fallback pada tombol scroll-to-bottom.
+- **`src/renderer/src/lib/chat-scroll.ts`**: Pembaruan `scrollContainerToBottom` dengan pattern double scroll.
+
+**Acceptance Criteria:**
+
+- [x] Pemuatan pesan awal dibatasi hingga 30 item terbaru.
+- [x] Menggulir ke atas (< 50px) secara otomatis memicu prepend 30 riwayat pesan sebelumnya.
+- [x] Scrollbar tidak berguncang (_jumping_) saat pesan lama ditambahkan di bagian atas.
+- [x] Pencarian native browser (Cmd + F) tetap mendeteksi elemen obrolan yang sedang tidak berada di viewport.
+- [x] Pindah sesi obrolan otomatis menggulir halaman ke dasar layar secara presisi.
+- [x] Indikator unread pulsing dot menyala di atas tombol scroll-to-bottom jika ada pesan asisten baru yang masuk saat posisi user sedang di atas.
+- [x] Semua pengujian unit vitest sukses tanpa regresi.
+
+---
+
 ## ISSUE-044: Optimasi Adaptive Search/Read Quota di Agent Runtime
 
 **Status:** ✅ SELESAI

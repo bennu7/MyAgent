@@ -191,7 +191,12 @@ export interface IpcApi {
     ) => Promise<{ success: boolean; dataUrl?: string; error?: string }>
   }
   conversation: {
-    list: (params: { sessionId: string; limit?: number }) => Promise<
+    list: (params: {
+      sessionId: string
+      limit?: number
+      beforeId?: string
+      beforeCreatedAt?: string
+    }) => Promise<
       Array<{
         id: string
         session_id: string | null

@@ -51,7 +51,19 @@ export default function ChatPanel({
     (updater: React.SetStateAction<Message[]>) => {
       if (!activeSessionId) return
       useChatSessionStore.getState().updateSessionMessages(activeSessionId, (prev) => {
-        return typeof updater === 'function' ? (updater as any)(prev) : updater
+        const next = typeof updater === 'function' ? (updater as any)(prev) : updater
+
+        if (next.length > prev.length) {
+          const container = scrollContainerRef.current
+          if (container && !isNearBottom(container)) {
+            const lastMsg = next[next.length - 1]
+            if (lastMsg && lastMsg.role === 'assistant') {
+              setHasUnreadNewMessages(true)
+            }
+          }
+        }
+
+        return next
       })
     },
     [activeSessionId]
@@ -70,6 +82,9 @@ export default function ChatPanel({
   const skipPinnedScrollRef = useRef(false)
   const scrollRafRef = useRef<number | null>(null)
   const [showScrollButton, setShowScrollButton] = useState(false)
+  const [hasMore, setHasMore] = useState(true)
+  const [isFetchingMore, setIsFetchingMore] = useState(false)
+  const [hasUnreadNewMessages, setHasUnreadNewMessages] = useState(false)
 
   const [showRightTerminal, setShowRightTerminal] = useState(false)
   const [embeddedSessionId, setEmbeddedSessionId] = useState<string | null>(null)
@@ -248,6 +263,8 @@ export default function ChatPanel({
         const hasCachedMessages = cachedMsgs.length > 0
 
         if (isRunning && hasCachedMessages) {
+          setHasMore(cachedMsgs.length >= 30)
+          setHasUnreadNewMessages(false)
           // Set last token usage based on cached assistant messages
           const lastAssistantMsg = [...cachedMsgs]
             .reverse()
@@ -268,7 +285,9 @@ export default function ChatPanel({
           return
         }
 
-        const history = await loadHistory(activeSessionId)
+        const history = await loadHistory(activeSessionId, { limit: 30 })
+        setHasMore(history.length === 30)
+        setHasUnreadNewMessages(false)
         pendingSessionScrollRef.current = activeSessionId
         setMessages(history)
 
@@ -336,13 +355,82 @@ export default function ChatPanel({
     setShowScrollButton(!isNearBottom(el))
   }, [messages.length])
 
+  const fetchMoreHistory = useCallback(async () => {
+    if (!activeSessionId || isFetchingMore || !hasMore || messages.length === 0) return
+
+    const oldestMsg = messages[0]
+    if (!oldestMsg) return
+
+    setIsFetchingMore(true)
+    const oldestTimeStr = oldestMsg.timestamp.toISOString().replace('T', ' ').substring(0, 19)
+
+    try {
+      const olderMessages = await loadHistory(activeSessionId, {
+        limit: 30,
+        beforeId: oldestMsg.id,
+        beforeCreatedAt: oldestTimeStr
+      })
+
+      if (olderMessages.length < 30) {
+        setHasMore(false)
+      }
+
+      if (olderMessages.length > 0) {
+        const container = scrollContainerRef.current
+        if (container) {
+          const oldScrollHeight = container.scrollHeight
+          const oldScrollTop = container.scrollTop
+
+          setMessages((prev) => [...olderMessages, ...prev])
+
+          requestAnimationFrame(() => {
+            const newScrollHeight = container.scrollHeight
+            container.scrollTop = newScrollHeight - oldScrollHeight + oldScrollTop
+          })
+        } else {
+          setMessages((prev) => [...olderMessages, ...prev])
+        }
+      }
+    } catch (err) {
+      console.error('Failed to load more history:', err)
+    } finally {
+      setIsFetchingMore(false)
+    }
+  }, [activeSessionId, isFetchingMore, hasMore, messages, loadHistory, setMessages])
+
   const handleMessageListScroll = useCallback(() => {
     syncScrollButtonVisibility()
-  }, [syncScrollButtonVisibility])
+
+    const el = scrollContainerRef.current
+    if (el) {
+      if (el.scrollTop < 50) {
+        void fetchMoreHistory()
+      }
+      if (isNearBottom(el)) {
+        setHasUnreadNewMessages(false)
+      }
+    }
+  }, [syncScrollButtonVisibility, fetchMoreHistory])
 
   const handleScrollToBottom = useCallback(() => {
-    scrollContainerToBottom(scrollContainerRef.current, 'smooth')
+    const container = scrollContainerRef.current
+    if (!container) return
+
+    setHasUnreadNewMessages(false)
     setShowScrollButton(false)
+
+    // Scroll smooth first
+    scrollContainerToBottom(container, 'smooth')
+
+    // Re-scroll after heights computed (content-visibility items)
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => {
+        const isStillNotAtBottom = !isNearBottom(container, 50)
+        if (isStillNotAtBottom) {
+          scrollContainerToBottom(container, 'auto')
+        }
+      })
+    })
   }, [])
 
   const schedulePinnedScroll = useCallback(
@@ -383,18 +471,35 @@ export default function ChatPanel({
   useLayoutEffect(() => {
     if (!activeSessionId || pendingSessionScrollRef.current !== activeSessionId) return
     const el = scrollContainerRef.current
+    if (!el) return
+
     scrollContainerToBottom(el, 'auto')
     skipPinnedScrollRef.current = true
     prevMessageCountRef.current = messages.length
     syncScrollButtonVisibility()
 
-    const frameId = requestAnimationFrame(() => {
+    let frameId1: number | null = null
+    let frameId2: number | null = null
+    let frameId3: number | null = null
+
+    frameId1 = requestAnimationFrame(() => {
       scrollContainerToBottom(el, 'auto')
-      pendingSessionScrollRef.current = null
       syncScrollButtonVisibility()
     })
 
-    return () => cancelAnimationFrame(frameId)
+    frameId2 = requestAnimationFrame(() => {
+      frameId3 = requestAnimationFrame(() => {
+        scrollContainerToBottom(el, 'auto')
+        pendingSessionScrollRef.current = null
+        syncScrollButtonVisibility()
+      })
+    })
+
+    return () => {
+      if (frameId1 !== null) cancelAnimationFrame(frameId1)
+      if (frameId2 !== null) cancelAnimationFrame(frameId2)
+      if (frameId3 !== null) cancelAnimationFrame(frameId3)
+    }
   }, [messages, activeSessionId, syncScrollButtonVisibility])
 
   // Auto-scroll within session when user is pinned to bottom
@@ -609,8 +714,13 @@ export default function ChatPanel({
                   onScroll={handleMessageListScroll}
                   onOpenSettings={onOpenSettings}
                   onEditMessage={handleEditMessage}
+                  isFetchingMore={isFetchingMore}
                 />
-                <ScrollToBottomButton visible={showScrollButton} onClick={handleScrollToBottom} />
+                <ScrollToBottomButton
+                  visible={showScrollButton}
+                  onClick={handleScrollToBottom}
+                  hasUnread={hasUnreadNewMessages}
+                />
               </div>
 
               <ChatInputBar
