@@ -1,5 +1,5 @@
-import { readFileSync, readdirSync, existsSync, statSync } from 'fs'
-import { join, resolve, normalize } from 'path'
+import { readFileSync, readdirSync, existsSync, statSync, realpathSync } from 'fs'
+import { join, resolve, dirname } from 'path'
 import type { ToolDefinition } from '../providers/types'
 import { toolRegistry } from './tool-registry'
 
@@ -58,9 +58,25 @@ const FILESYSTEM_TOOLS: ToolDefinition[] = [
 function resolveSafePath(inputPath: string, projectRoot: string): string {
   const absolutePath = inputPath.startsWith('/') ? inputPath : join(projectRoot, inputPath)
   const resolved = resolve(absolutePath)
-  const normalizedProject = normalize(projectRoot)
 
-  if (resolved !== normalizedProject && !resolved.startsWith(normalizedProject + '/')) {
+  // To handle symlinks, find the closest existing ancestor path
+  let current = resolved
+  while (current && current !== '/' && !existsSync(current)) {
+    current = dirname(current)
+  }
+
+  if (!current || current === '/') {
+    throw new Error(`Access denied: '${inputPath}' is outside the project directory`)
+  }
+
+  const realCurrent = realpathSync(current)
+  const realProjectRoot = realpathSync(projectRoot)
+
+  // Reconstruct the resolved path with the real path of the existing ancestor
+  const relativeFromAncestor = resolved.slice(current.length)
+  const finalRealPath = join(realCurrent, relativeFromAncestor)
+
+  if (finalRealPath !== realProjectRoot && !finalRealPath.startsWith(realProjectRoot + '/')) {
     throw new Error(`Access denied: '${inputPath}' is outside the project directory`)
   }
 
@@ -127,8 +143,6 @@ function handleSearchCode(
   args: Record<string, unknown>,
   context: Record<string, unknown>
 ): Record<string, unknown> {
-  const { execSync } = require('child_process')
-
   const pattern = String(args.pattern ?? '')
   if (!pattern) return { error: 'Parameter "pattern" is required' }
 
@@ -138,39 +152,65 @@ function handleSearchCode(
   const dir = String(args.directory ?? projectRoot)
   const safePath = resolveSafePath(dir, projectRoot)
 
-  const escapedPattern = pattern.replace(/'/g, "'\\''")
+  // Compile pattern to RegExp. If invalid, escape regex chars and treat as literal.
+  let regex: RegExp
+  try {
+    regex = new RegExp(pattern)
+  } catch {
+    const escaped = pattern.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+    regex = new RegExp(escaped)
+  }
 
-  const cmd = [
-    'grep -r',
-    '--exclude-dir=node_modules',
-    '--exclude-dir=.git',
-    '--exclude-dir=.workspace',
-    '--exclude-dir=dist',
-    '--exclude-dir=out',
-    '--exclude-dir=build',
-    '--exclude-dir=.next',
-    '--exclude-dir=.nuxt',
-    '--exclude-dir=coverage',
-    '--exclude-dir=.pytest_cache',
-    '--exclude-dir=__pycache__',
-    '--exclude-dir=.venv',
-    '--exclude-dir=venv',
-    '--exclude-dir=.vscode',
-    '--exclude-dir=.idea',
-    `-l '${escapedPattern}'`,
-    `"${safePath}"`,
-    '2>/dev/null || true'
-  ].join(' ')
+  const files: string[] = []
+
+  function searchRecursive(currentDir: string): void {
+    const entries = readdirSync(currentDir, { withFileTypes: true })
+    for (const entry of entries) {
+      if (entry.name.startsWith('.') && entry.name !== '.workspace') continue
+
+      const fullPath = join(currentDir, entry.name)
+
+      if (entry.isDirectory()) {
+        if (
+          [
+            'node_modules',
+            '.git',
+            '.workspace',
+            'dist',
+            'out',
+            'build',
+            '.next',
+            '.nuxt',
+            'coverage',
+            '.pytest_cache',
+            '__pycache__',
+            '.venv',
+            'venv',
+            '.vscode',
+            '.idea'
+          ].includes(entry.name)
+        ) {
+          continue
+        }
+        searchRecursive(fullPath)
+      } else if (entry.isFile()) {
+        try {
+          const stat = statSync(fullPath)
+          if (stat.size > 2 * 1024 * 1024) continue // Skip files > 2MB
+
+          const content = readFileSync(fullPath, 'utf-8')
+          if (regex.test(content)) {
+            files.push(fullPath)
+          }
+        } catch {
+          // Skip binary or unreadable files
+        }
+      }
+    }
+  }
 
   try {
-    const output = execSync(cmd, {
-      maxBuffer: 1024 * 1024,
-      timeout: 5000
-    })
-      .toString()
-      .trim()
-
-    const files = output ? output.split('\n').filter(Boolean) : []
+    searchRecursive(safePath)
     return { files, pattern, count: files.length }
   } catch (err) {
     return { error: err instanceof Error ? err.message : String(err) }

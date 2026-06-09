@@ -49,3 +49,4 @@ PLAN-SWITCH-MODEL-TOKEN.md
 scratch/*
 !scratch/test-agentrouter-sanitize.ts
 .commandcode/taste/
+coverage/*

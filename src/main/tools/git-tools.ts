@@ -1,4 +1,4 @@
-import { execSync } from 'child_process'
+import { execSync, execFileSync } from 'child_process'
 import type { ToolDefinition } from '../providers/types'
 import { toolRegistry } from './tool-registry'
 
@@ -106,13 +106,16 @@ function handleGitDiff(
 
   try {
     const file = args.file ? String(args.file) : undefined
-    const cmd = file ? `git diff -- "${file}"` : 'git diff'
-    const output = execSync(cmd, {
+    const execArgs = ['diff']
+    if (file) {
+      execArgs.push('--', file)
+    }
+    const output = execFileSync('git', execArgs, {
       cwd: projectRoot,
       encoding: 'utf-8',
       maxBuffer: 5 * 1024 * 1024
     })
-    return { diff: output || 'No changes' }
+    return { diff: output.toString() || 'No changes' }
   } catch (err) {
     return { error: 'Git repository not found or git is not installed' }
   }
