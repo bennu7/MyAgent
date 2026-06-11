@@ -38,7 +38,7 @@ export default function ChatMessageList({
       key={activeProjectId ?? 'no-project'}
       ref={scrollContainerRef}
       onScroll={onScroll}
-      className="flex-1 overflow-y-auto p-4 space-y-4"
+      className="flex-1 space-y-5 overflow-y-auto px-4 py-5 sm:px-6 lg:px-8"
     >
       {messages.length === 0 && (
         <div className="flex flex-col items-center justify-center h-full text-center">

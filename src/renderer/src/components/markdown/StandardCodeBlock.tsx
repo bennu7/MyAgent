@@ -45,7 +45,7 @@ export function StandardCodeBlock({ inline, className, children }: StandardCodeB
 
   if (isInlineCode) {
     return (
-      <code className="bg-muted text-accent px-1.5 py-0.5 rounded text-sm font-mono break-words whitespace-pre-wrap">
+      <code className="rounded bg-muted px-1.5 py-0.5 font-mono text-[0.875em] text-accent [box-decoration-break:clone]">
         {children}
       </code>
     )
@@ -55,7 +55,7 @@ export function StandardCodeBlock({ inline, className, children }: StandardCodeB
 
   if (!isCodeOrConfig) {
     return (
-      <pre className="p-3 my-2 overflow-x-auto rounded-lg bg-code/50 border border-code-border/80 text-code-foreground font-mono text-sm leading-relaxed select-all">
+      <pre className="my-4 overflow-x-auto rounded-md border border-code-border/80 bg-code/50 p-3 font-mono text-[13px] leading-6 text-code-foreground select-all">
         <code>{children}</code>
       </pre>
     )
@@ -72,10 +72,10 @@ export function StandardCodeBlock({ inline, className, children }: StandardCodeB
   }
 
   return (
-    <div className="relative mb-4 rounded-lg overflow-hidden bg-code border border-code-border">
+    <div className="relative my-5 overflow-hidden rounded-md border border-code-border bg-code">
       {/* Language label */}
       {language && (
-        <div className="absolute top-2 right-2 text-xs text-muted-foreground font-mono bg-muted px-2 py-1 rounded select-none">
+        <div className="absolute top-2 right-2 rounded bg-muted px-2 py-1 font-mono text-[10px] uppercase text-muted-foreground select-none">
           {language}
         </div>
       )}
@@ -83,7 +83,7 @@ export function StandardCodeBlock({ inline, className, children }: StandardCodeB
       {/* Copy button with feedback */}
       <button
         onClick={handleCopy}
-        className={`absolute top-2 left-2 text-xs px-3 py-1.5 rounded transition-all cursor-pointer select-none ${
+        className={`absolute top-2 left-2 cursor-pointer rounded px-2 py-1 text-[10px] font-medium transition-all select-none ${
           copied
             ? 'bg-accent text-accent-foreground shadow-sm'
             : 'bg-muted hover:bg-secondary text-foreground'
@@ -94,8 +94,10 @@ export function StandardCodeBlock({ inline, className, children }: StandardCodeB
       </button>
 
       {/* Code content - allow text selection */}
-      <pre className="p-4 pt-10 overflow-x-auto select-all">
-        <code className={`language-${language} text-sm text-code-foreground font-mono`}>
+      <pre className="overflow-x-auto p-4 pt-10 select-all">
+        <code
+          className={`language-${language} font-mono text-[13px] leading-6 text-code-foreground`}
+        >
           {children}
         </code>
       </pre>
