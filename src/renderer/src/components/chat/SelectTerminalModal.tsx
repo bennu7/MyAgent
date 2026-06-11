@@ -1,4 +1,5 @@
-import React from 'react'
+import { X, Plus } from 'lucide-react'
+import { Button } from '../ui/button'
 
 interface TerminalSessionInfo {
   id: string
@@ -29,35 +30,24 @@ export default function SelectTerminalModal({
   if (!isOpen) return null
 
   return (
-    <div className="fixed inset-0 bg-background/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-      <div className="bg-popover border border-border rounded-xl shadow-xl w-full max-w-md overflow-hidden flex flex-col animate-in fade-in zoom-in-95 duration-150">
+    <div className="fixed inset-0 bg-background/60 backdrop-blur-sm z-50 flex items-center justify-center p-4 animate-in fade-in duration-200">
+      <div className="bg-panel border border-border rounded-2xl shadow-2xl w-full max-w-md overflow-hidden flex flex-col animate-in zoom-in-95 duration-200">
         {/* Header */}
-        <div className="flex items-center justify-between px-4 py-3 border-b border-border bg-panel">
-          <h3 className="text-sm font-semibold text-foreground">Select Terminal Session</h3>
+        <div className="flex items-center justify-between px-4 py-3 border-b border-border">
+          <h3 className="text-sm font-semibold text-foreground">Select terminal session</h3>
           <button
             onClick={onClose}
-            className="p-1 rounded text-muted-foreground hover:text-foreground hover:bg-muted transition-colors cursor-pointer"
+            aria-label="Close"
+            className="flex size-7 items-center justify-center rounded-lg text-muted-foreground/70 hover:text-foreground hover:bg-foreground/[0.06] transition-colors cursor-pointer"
           >
-            <svg
-              width="14"
-              height="14"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth={2}
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            >
-              <line x1="18" y1="6" x2="6" y2="18" />
-              <line x1="6" y1="6" x2="18" y2="18" />
-            </svg>
+            <X className="size-4" />
           </button>
         </div>
 
         {/* Body */}
-        <div className="p-4 max-h-[300px] overflow-y-auto flex flex-col gap-2">
+        <div className="p-3 max-h-[300px] overflow-y-auto flex flex-col gap-1">
           {sessions.length === 0 ? (
-            <p className="text-xs text-muted-foreground text-center py-4">
+            <p className="text-xs text-muted-foreground text-center py-6">
               No active terminal sessions.
             </p>
           ) : (
@@ -65,47 +55,55 @@ export default function SelectTerminalModal({
               <div
                 key={session.id}
                 onClick={() => onSelect(session.id)}
-                className="group flex items-center justify-between p-3 rounded-lg border border-border bg-muted/10 hover:border-accent/40 hover:bg-accent/5 transition-all cursor-pointer"
+                className="group flex items-center justify-between gap-2 p-3 rounded-lg border border-transparent hover:bg-foreground/[0.04] transition-colors cursor-pointer"
               >
-                <div className="min-w-0 pr-2">
-                  <p className="text-xs font-semibold text-foreground truncate">
-                    {session.title || `Terminal (${session.shell.split('/').pop()})`}
-                  </p>
-                  <p
-                    className="text-[10px] text-muted-foreground font-mono truncate mt-0.5"
-                    title={session.cwd}
-                  >
-                    {session.cwd}
-                  </p>
+                <div className="flex min-w-0 items-center gap-2.5">
+                  <span
+                    className={`size-1.5 shrink-0 rounded-full ${
+                      session.status === 'active' ? 'bg-success' : 'bg-muted-foreground/40'
+                    }`}
+                    aria-hidden
+                  />
+                  <div className="min-w-0">
+                    <p className="text-xs font-medium text-foreground truncate">
+                      {session.title || `Terminal (${session.shell.split('/').pop()})`}
+                    </p>
+                    <p
+                      className="text-[10px] text-muted-foreground font-mono truncate mt-0.5"
+                      title={session.cwd}
+                    >
+                      {session.cwd}
+                    </p>
+                  </div>
                 </div>
-                <button
-                  onClick={(e) => {
-                    e.stopPropagation()
-                    onSelect(session.id)
-                  }}
-                  className="px-2.5 py-1 rounded bg-accent text-accent-foreground text-[10px] font-medium hover:bg-accent/80 transition-colors shrink-0 cursor-pointer"
-                >
-                  Select
-                </button>
+                <span className="shrink-0 text-[10px] font-medium text-muted-foreground/0 transition-colors group-hover:text-muted-foreground">
+                  Open →
+                </span>
               </div>
             ))
           )}
         </div>
 
         {/* Footer */}
-        <div className="flex items-center justify-between px-4 py-3 border-t border-border bg-panel">
-          <button
+        <div className="flex items-center justify-between px-4 py-3 border-t border-border">
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
             onClick={onClose}
-            className="px-3 py-1.5 rounded-lg border border-border text-muted-foreground hover:text-foreground hover:bg-muted text-xs font-medium transition-colors cursor-pointer"
+            className="cursor-pointer"
           >
             Cancel
-          </button>
-          <button
+          </Button>
+          <Button
+            type="button"
+            size="sm"
             onClick={onCreateNew}
-            className="px-3 py-1.5 rounded-lg bg-accent text-accent-foreground text-xs font-semibold hover:bg-accent/80 transition-colors cursor-pointer"
+            className="bg-accent text-accent-foreground hover:bg-accent/90 cursor-pointer"
           >
-            + New Session
-          </button>
+            <Plus className="size-3.5" data-icon="inline-start" />
+            New session
+          </Button>
         </div>
       </div>
     </div>

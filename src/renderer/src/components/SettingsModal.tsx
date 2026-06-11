@@ -4,7 +4,7 @@ import ThemeSettings from './settings/ThemeSettings'
 import AIProvidersSettings from './settings/AIProvidersSettings'
 import MCPToolsSettings from './settings/MCPToolsSettings'
 import TerminalSettings from './settings/TerminalSettings'
-import { Palette, Bot, Plug, Terminal } from 'lucide-react'
+import { Palette, Bot, Plug, Terminal, X, type LucideIcon } from 'lucide-react'
 
 interface Props {
   onClose: () => void
@@ -12,11 +12,18 @@ interface Props {
 
 type MenuId = 'appearance' | 'ai-providers' | 'mcp-tools' | 'terminal'
 
-const MENU_ITEMS = [
-  { id: 'appearance' as MenuId, label: 'Appearance', icon: Palette },
-  { id: 'ai-providers' as MenuId, label: 'AI Providers', icon: Bot },
-  { id: 'mcp-tools' as MenuId, label: 'MCP Tools', icon: Plug },
-  { id: 'terminal' as MenuId, label: 'Terminal', icon: Terminal }
+interface MenuItem {
+  id: MenuId
+  label: string
+  title: string
+  icon: LucideIcon
+}
+
+const MENU_ITEMS: MenuItem[] = [
+  { id: 'appearance', label: 'Appearance', title: 'Appearance', icon: Palette },
+  { id: 'ai-providers', label: 'AI Providers', title: 'AI Providers', icon: Bot },
+  { id: 'mcp-tools', label: 'MCP Tools', title: 'MCP & Search Tools', icon: Plug },
+  { id: 'terminal', label: 'Terminal', title: 'Terminal', icon: Terminal }
 ]
 
 export default function SettingsModal({ onClose }: Props): React.JSX.Element {
@@ -33,20 +40,8 @@ export default function SettingsModal({ onClose }: Props): React.JSX.Element {
     return () => window.removeEventListener('keydown', handler)
   }, [onClose])
 
-  const getHeaderTitle = (): string => {
-    switch (activeMenu) {
-      case 'appearance':
-        return 'Appearance Settings'
-      case 'ai-providers':
-        return 'AI Provider Settings'
-      case 'mcp-tools':
-        return 'MCP & Search Tools'
-      case 'terminal':
-        return 'Terminal Settings'
-      default:
-        return 'Settings'
-    }
-  }
+  const activeItem = MENU_ITEMS.find((item) => item.id === activeMenu) ?? MENU_ITEMS[0]
+  const HeaderIcon = activeItem.icon
 
   return (
     <div
@@ -56,9 +51,9 @@ export default function SettingsModal({ onClose }: Props): React.JSX.Element {
     >
       <div className="w-full max-w-3xl h-[720px] mx-4 rounded-2xl bg-panel border border-border shadow-2xl overflow-hidden flex animate-in fade-in zoom-in-95 duration-200">
         {/* Left Sidebar Menu */}
-        <div className="w-48 bg-muted/30 border-r border-border p-4 flex flex-col gap-1 shrink-0">
-          <div className="text-[10px] font-semibold text-muted-foreground tracking-wider uppercase px-2 mb-3">
-            Menu
+        <div className="w-48 bg-foreground/[0.02] border-r border-border p-3 flex flex-col gap-0.5 shrink-0">
+          <div className="text-[10px] font-medium text-muted-foreground/80 tracking-wider uppercase px-2.5 pt-1 pb-2">
+            Settings
           </div>
           {MENU_ITEMS.map((item) => {
             const Icon = item.icon
@@ -67,34 +62,48 @@ export default function SettingsModal({ onClose }: Props): React.JSX.Element {
               <button
                 key={item.id}
                 onClick={() => setActiveMenu(item.id)}
-                className={`flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-medium transition-all text-left cursor-pointer ${
+                aria-current={isActive ? 'page' : undefined}
+                className={`group flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-xs text-left cursor-pointer transition-colors outline-none focus-visible:ring-1 focus-visible:ring-ring/60 ${
                   isActive
-                    ? 'bg-accent/15 text-accent border border-accent/20'
-                    : 'text-muted-foreground hover:text-foreground hover:bg-muted border border-transparent'
+                    ? 'bg-foreground/[0.06] text-foreground font-medium'
+                    : 'text-muted-foreground hover:text-foreground hover:bg-foreground/[0.035]'
                 }`}
               >
-                <Icon className="w-4 h-4 shrink-0" />
-                <span>{item.label}</span>
+                <Icon
+                  className={`size-4 shrink-0 transition-colors ${
+                    isActive
+                      ? 'text-foreground'
+                      : 'text-muted-foreground/80 group-hover:text-foreground'
+                  }`}
+                />
+                <span className="truncate">{item.label}</span>
               </button>
             )
           })}
         </div>
 
         {/* Right Content Panel */}
-        <div className="flex-1 flex flex-col min-w-0 bg-background/10">
+        <div className="flex-1 flex flex-col min-w-0">
           {/* Header */}
-          <div className="flex items-center justify-between px-6 py-4 border-b border-border bg-background/25 shrink-0">
-            <h2 className="text-sm font-semibold text-foreground">{getHeaderTitle()}</h2>
+          <div className="flex items-center justify-between px-6 py-4 border-b border-border shrink-0">
+            <h2 className="flex items-center gap-2 text-sm font-semibold text-foreground">
+              <HeaderIcon className="size-4 text-muted-foreground" />
+              {activeItem.title}
+            </h2>
             <button
               onClick={onClose}
-              className="w-7 h-7 rounded-lg flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted transition-colors text-xs cursor-pointer"
+              aria-label="Close settings"
+              className="flex size-7 items-center justify-center rounded-lg text-muted-foreground/70 hover:text-foreground hover:bg-foreground/[0.06] transition-colors cursor-pointer"
             >
-              ✕
+              <X className="size-4" />
             </button>
           </div>
 
-          {/* Main Content Area */}
-          <div className="flex-1 flex flex-col min-h-0 overflow-y-auto">
+          {/* Main Content Area — keyed so each tab switch animates and resets scroll */}
+          <div
+            key={activeMenu}
+            className="flex-1 flex flex-col min-h-0 overflow-y-auto animate-in fade-in slide-in-from-bottom-1 duration-200"
+          >
             {activeMenu === 'appearance' && (
               <div className="p-6">
                 <ThemeSettings currentTheme={theme} onThemeChange={setTheme} />

@@ -1,5 +1,7 @@
 import { useState, useEffect } from 'react'
 import { useProjectStore } from '../stores/project-store'
+import { Button } from './ui/button'
+import { Input } from './ui/input'
 
 interface Props {
   isOpen: boolean
@@ -69,50 +71,57 @@ export default function ProjectCreateModal({ isOpen, onClose }: Props): React.JS
   return (
     // Overlay
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-background/60"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-background/60 backdrop-blur-sm animate-in fade-in duration-200"
       onClick={onClose}
     >
       {/* Modal box — stop propagation agar klik dalam modal tidak tutup */}
       <div
-        className="w-[420px] bg-panel border border-border rounded-2xl p-6 shadow-2xl"
+        className="w-[420px] bg-panel border border-border rounded-2xl p-6 shadow-2xl animate-in zoom-in-95 duration-200"
         onClick={(e) => e.stopPropagation()}
       >
-        <h2 className="text-sm font-semibold text-foreground mb-4">Create New Project</h2>
+        <h2 className="text-sm font-semibold text-foreground mb-1">Create new project</h2>
+        <p className="text-xs text-muted-foreground mb-5">
+          Point MyAgent at a folder to start working in it.
+        </p>
 
         {/* Folder path (Mandatory) */}
         <div className="mb-3">
-          <label className="text-xs text-muted-foreground mb-1 block">Project Folder</label>
+          <label className="text-xs font-medium text-muted-foreground mb-1.5 block">
+            Project folder
+          </label>
           <div className="flex gap-2">
-            <input
+            <Input
               type="text"
               value={folderPath}
               onChange={(e) => setFolderPath(e.target.value)}
               placeholder="/Users/you/projects/my-project"
-              className="flex-1 px-3 py-2 rounded-lg bg-background border border-border text-sm text-foreground placeholder-muted-foreground focus:outline-none focus:border-accent"
+              className="flex-1 text-sm"
               onKeyDown={(e) => e.key === 'Enter' && handleCreate()}
               autoFocus
             />
-            <button
+            <Button
               type="button"
+              variant="outline"
+              size="sm"
               onClick={handlePickFolder}
-              className="px-3 py-2 rounded-lg bg-muted border border-border text-xs text-muted-foreground hover:bg-secondary hover:text-foreground transition-colors whitespace-nowrap"
+              className="h-9 shrink-0 cursor-pointer"
             >
-              Browse...
-            </button>
+              Browse…
+            </Button>
           </div>
         </div>
 
         {/* Nama project (Optional) */}
         <div className="mb-4">
-          <label className="text-xs text-muted-foreground mb-1 block">
-            Project Name (Optional)
+          <label className="text-xs font-medium text-muted-foreground mb-1.5 block">
+            Project name <span className="text-muted-foreground/60">(optional)</span>
           </label>
-          <input
+          <Input
             type="text"
             value={name}
             onChange={(e) => setName(e.target.value)}
-            placeholder="Optional (defaults to folder name)"
-            className="w-full px-3 py-2 rounded-lg bg-background border border-border text-sm text-foreground placeholder-muted-foreground focus:outline-none focus:border-accent"
+            placeholder="Defaults to folder name"
+            className="w-full text-sm"
             onKeyDown={(e) => e.key === 'Enter' && handleCreate()}
           />
         </div>
@@ -122,21 +131,24 @@ export default function ProjectCreateModal({ isOpen, onClose }: Props): React.JS
 
         {/* Actions */}
         <div className="flex justify-end gap-2">
-          <button
+          <Button
             type="button"
+            variant="ghost"
+            size="sm"
             onClick={onClose}
-            className="px-4 py-2 rounded-lg text-sm text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
+            className="h-9 px-4 cursor-pointer"
           >
             Cancel
-          </button>
-          <button
+          </Button>
+          <Button
             type="button"
+            size="sm"
             onClick={handleCreate}
             disabled={isCreating}
-            className="px-4 py-2 rounded-lg text-sm bg-accent hover:bg-accent/80 text-accent-foreground font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+            className="h-9 px-4 bg-accent text-accent-foreground hover:bg-accent/90 cursor-pointer"
           >
-            {isCreating ? 'Creating...' : 'Create Project'}
-          </button>
+            {isCreating ? 'Creating…' : 'Create project'}
+          </Button>
         </div>
       </div>
     </div>
