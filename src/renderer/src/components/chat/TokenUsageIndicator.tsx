@@ -82,6 +82,7 @@ export default function TokenUsageIndicator({
   const strokeDashoffset = circumference - (percentage / 100) * circumference
 
   const foundModel = availableModels.find((m) => m.name === modelName)
+  const maxOutput = foundModel?.maxOutput
   const displayName =
     foundModel?.displayName?.replace('models/', '') || modelName.replace('models/', '')
 
@@ -163,6 +164,12 @@ export default function TokenUsageIndicator({
               <span className="text-muted-foreground">Context Limit:</span>
               <span className="text-muted-foreground">{formatNum(contextWindow)} tkn</span>
             </div>
+            {maxOutput !== undefined && (
+              <div className="flex justify-between">
+                <span className="text-muted-foreground">Max Output Limit:</span>
+                <span className="text-muted-foreground">{formatNum(maxOutput)} tkn</span>
+              </div>
+            )}
           </div>
         </div>
       )}

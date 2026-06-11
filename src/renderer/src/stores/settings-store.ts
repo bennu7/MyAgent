@@ -14,6 +14,7 @@ interface GeminiModel {
   provider?: string
   providerName?: string
   contextWindow?: number
+  maxOutput?: number
 }
 
 interface ProviderConfig {

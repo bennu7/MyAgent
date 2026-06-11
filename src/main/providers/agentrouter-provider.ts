@@ -8,6 +8,7 @@ import type {
   ToolCall
 } from './types'
 import { toolRegistry } from '../tools/tool-registry'
+import { tokenManager } from '../services/token-manager'
 import {
   AGENTROUTER_MAX_TOOL_MESSAGE_CHARS,
   capAgentRouterMessages,
@@ -84,14 +85,16 @@ function messageToAgentRouterMessages(msg: Message): Record<string, unknown>[] {
   ]
 }
 
-const AGENTROUTER_MODEL_REGISTRY: Record<string, { contextWindow: number }> = {
-  'glm-5.1': { contextWindow: 200000 },
-  'deepseek-v4-flash': { contextWindow: 1000000 },
-  'deepseek-v4-pro': { contextWindow: 1000000 },
-  'claude-opus-4-6': { contextWindow: 200000 },
-  'claude-opus-4-7': { contextWindow: 200000 },
-  'claude-opus-4-8': { contextWindow: 200000 },
-  'claude-haiku-4-5-20251001': { contextWindow: 200000 }
+const AGENTROUTER_MODEL_REGISTRY: Record<string, { contextWindow: number; maxOutput?: number }> = {
+  'glm-5.1': { contextWindow: 200000, maxOutput: 128000 },
+  'deepseek-v4-flash': { contextWindow: 1000000, maxOutput: 128000 },
+  'deepseek-v4-pro': { contextWindow: 1000000, maxOutput: 384000 },
+  'claude-sonnet-4-5': { contextWindow: 200000, maxOutput: 64000 },
+  'claude-sonnet-4-6': { contextWindow: 200000, maxOutput: 64000 },
+  'claude-opus-4-6': { contextWindow: 200000, maxOutput: 128000 },
+  'claude-opus-4-7': { contextWindow: 200000, maxOutput: 128000 },
+  'claude-opus-4-8': { contextWindow: 200000, maxOutput: 128000 },
+  'claude-haiku-4-5-20251001': { contextWindow: 200000, maxOutput: 64000 },
 }
 
 function sleep(ms: number): Promise<void> {
@@ -179,6 +182,7 @@ export class AgentRouterProvider implements ModelProvider {
       return data.data.map((model) => {
         const registered = AGENTROUTER_MODEL_REGISTRY[model.id]
         const contextWindow = registered ? registered.contextWindow : 128000
+        const maxOutput = registered ? registered.maxOutput : undefined
         return {
           id: model.id,
           name: model.id,
@@ -186,7 +190,8 @@ export class AgentRouterProvider implements ModelProvider {
           description: `Context: ${contextWindow.toLocaleString()} tokens (Owned by: ${model.owned_by || 'custom'})`,
           supportedMethods: ['generateContent'],
           type: 'text' as const,
-          contextWindow
+          contextWindow,
+          maxOutput
         }
       })
     } catch (error) {
@@ -211,7 +216,25 @@ export class AgentRouterProvider implements ModelProvider {
     const rawTools = req.tools && req.tools.length > 0 ? toolRegistry.toOpenAIFormat() : undefined
     const tools = rawTools ? sanitizeToolsForAgentRouter(rawTools) : undefined
 
-    const requestBody = { model: req.model, messages: cappedMessages, tools }
+    const requestBody: Record<string, any> = { model: req.model, messages: cappedMessages, tools }
+
+    // Hitung max_tokens jika model memiliki batas maxOutput terdaftar
+    const modelInfo = AGENTROUTER_MODEL_REGISTRY[req.model]
+    if (modelInfo && modelInfo.maxOutput !== undefined) {
+      const SAFETY_BUFFER = 4096
+      const SAFETY_MARGIN = 0.05
+      const inputTokens = tokenManager.estimateRequestTokens({
+        system: req.system,
+        messages: req.messages,
+        tools: req.tools
+      })
+      const conservativeInput = Math.ceil(inputTokens * (1 + SAFETY_MARGIN))
+      const availableForOutput = modelInfo.contextWindow - conservativeInput - SAFETY_BUFFER
+      const effectiveMaxOutput = Math.min(modelInfo.maxOutput, availableForOutput)
+      const maxTokens = Math.max(256, effectiveMaxOutput)
+
+      requestBody.max_tokens = maxTokens
+    }
 
     let response: Response | null = null
     let lastErrorText = ''

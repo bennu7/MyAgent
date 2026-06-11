@@ -5,6 +5,7 @@ export interface GeminiModel {
   supportedMethods: string[]
   type: 'text' | 'vision' | 'unknown'
   contextWindow?: number
+  maxOutput?: number
 }
 
 export interface IpcApi {

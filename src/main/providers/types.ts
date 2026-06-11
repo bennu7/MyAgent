@@ -6,6 +6,7 @@ export interface ModelInfo {
   supportedMethods: string[]
   type: 'text' | 'vision' | 'unknown'
   contextWindow?: number
+  maxOutput?: number
   inputPrice?: number
   outputPrice?: number
 }

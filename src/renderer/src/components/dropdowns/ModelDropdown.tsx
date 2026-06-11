@@ -103,10 +103,12 @@ export default function ModelDropdown({ onOpen }: Props): React.JSX.Element {
 
     const match = availableModels.find((am) => am.name === m.name)
     const contextWindow = match ? (match as any).contextWindow : undefined
+    const maxOutput = match ? (match as any).maxOutput : undefined
 
     groupedModels.get(providerName)!.push({
       ...m,
-      contextWindow
+      contextWindow,
+      maxOutput
     } as any)
   })
 
@@ -186,17 +188,30 @@ export default function ModelDropdown({ onOpen }: Props): React.JSX.Element {
               {models.map((model) => {
                 const isSelected = model.name === selectedModel
                 const cw = (model as any).contextWindow
-                const contextWindowStr = cw
-                  ? cw >= 1000000
-                    ? `${(cw / 1000000).toFixed(0)}M`
-                    : `${(cw / 1000).toFixed(0)}K`
+                const mo = (model as any).maxOutput
+
+                const formatK = (n: number) => {
+                  return n >= 1000000
+                    ? `${(n / 1000000).toFixed(0)}M`
+                    : `${Math.round(n / 1000)}K`
+                }
+
+                const contextWindowStr = cw ? formatK(cw) : ''
+                const maxOutputStr = mo ? formatK(mo) : ''
+                const displayLimitStr = contextWindowStr
+                  ? maxOutputStr
+                    ? `${contextWindowStr}·${maxOutputStr}`
+                    : contextWindowStr
                   : ''
+
                 const congestion = congestedModels[model.name]
                 const isCongested = !!congestion
                 const titleStr = isCongested
                   ? `Congested: ${congestion.message}`
                   : contextWindowStr
-                    ? `Context: ${contextWindowStr}`
+                    ? maxOutputStr
+                      ? `Context: ${contextWindowStr} · Max Output: ${maxOutputStr}`
+                      : `Context: ${contextWindowStr}`
                     : ''
 
                 return (
@@ -214,8 +229,8 @@ export default function ModelDropdown({ onOpen }: Props): React.JSX.Element {
                     <span className="flex-1 text-xs text-foreground">
                       {model.displayName.replace('models/', '')}
                     </span>
-                    {contextWindowStr && (
-                      <span className="text-[9px] text-muted-foreground">{contextWindowStr}</span>
+                    {displayLimitStr && (
+                      <span className="text-[9px] text-muted-foreground">{displayLimitStr}</span>
                     )}
                     {isSelected && (
                       <svg
