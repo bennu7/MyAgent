@@ -10,9 +10,8 @@ export const AGENTROUTER_MAX_MESSAGES_JSON_CHARS = 10000
 /** Max chars of chat text sent for manual/auto compact summarize via AgentRouter. */
 export const AGENTROUTER_MAX_SUMMARIZE_SOURCE_CHARS = 8000
 
-/** WAF-safe instruction for compact summarize (no separate system role). */
 export const AGENTROUTER_SUMMARIZE_INSTRUCTION =
-  'Condense the prior chat turns for a dev workspace assistant. Keep decisions, file paths, action outputs, issues, and next steps. Reply with only a short summary.'
+  'Condense to ≤200 token bullets: Decisions | Fixed | Next. Preserve file paths. Discard tool logs.'
 
 /** Patterns known to trigger AgentRouter content-blocked (400) WAF filter. */
 export const BLOCKED_PATTERNS: Array<{ id: string; regex: RegExp }> = [

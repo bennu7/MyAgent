@@ -94,7 +94,7 @@ const AGENTROUTER_MODEL_REGISTRY: Record<string, { contextWindow: number; maxOut
   'claude-opus-4-6': { contextWindow: 200000, maxOutput: 128000 },
   'claude-opus-4-7': { contextWindow: 200000, maxOutput: 128000 },
   'claude-opus-4-8': { contextWindow: 200000, maxOutput: 128000 },
-  'claude-haiku-4-5-20251001': { contextWindow: 200000, maxOutput: 64000 },
+  'claude-haiku-4-5-20251001': { contextWindow: 200000, maxOutput: 64000 }
 }
 
 function sleep(ms: number): Promise<void> {

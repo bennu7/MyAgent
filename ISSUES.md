@@ -47,22 +47,52 @@
 - [ ] `bun run lint` berhasil.
 - [x] `bun run build` berhasil.
 
+## ISSUE-047: Optimasi Fitur Kompresi Obrolan (/compact) & Perbaikan Inline Code Wrapping
+
+**Status:** ✅ SELESAI
+
+**Deskripsi & Root Cause:**
+1. **Verbose Chat Summary**: Mekanisme kompresi obrolan (`/compact`) manual maupun otomatis menghasilkan ringkasan yang terlalu panjang dan bertele-tele karena instruksi prompt aslinya terlalu bertele-tele, sehingga model cenderung meniru gaya tersebut. Ringkasan yang terlalu panjang memboroskan token context window pada asisten di turn berikutnya.
+2. **Inline Code Overflow**: Kode inline yang panjang (seperti kalimat panjang di dalam tanda kutip kode backticks) meluber keluar dari batas kontainer gelembung obrolan (*chat bubble*). Hal ini karena elemen `<code>` inline tidak memiliki instruksi pembungkusan kata (*word wrap*) default.
+
+**Berkas Terdampak:**
+- `src/main/agent/agent-runtime.ts`
+- `src/main/providers/agentrouter-sanitize.ts`
+- `src/renderer/src/components/markdown/StandardCodeBlock.tsx`
+
+**Rencana Solusi:**
+1. **Aggressive Compaction Prompt**:
+   - Mempersingkat `summarizerSystem` dan instruksi prompt user di `agent-runtime.ts` agar model menghasilkan ringkasan sangat padat (maksimal 200 token) terstruktur di bawah tiga tajuk: `Decisions | Fixed | Next`.
+   - Menginstruksikan asisten untuk mempertahankan informasi krusial seperti path file, nama variabel, dan signature fungsi.
+   - Menyelaraskan konstanta `AGENTROUTER_SUMMARIZE_INSTRUCTION` di `agentrouter-sanitize.ts` dengan format baru.
+2. **Inline Code wrapping**:
+   - Menambahkan kelas `break-words` dan `whitespace-pre-wrap` pada elemen `<code>` inline di `StandardCodeBlock.tsx` untuk memastikan teks membungkus secara otomatis.
+
+**Acceptance Criteria:**
+- [x] Prompt kompresi dipersingkat dan memiliki batasan ≤200 token.
+- [x] Output asisten terstruktur di bawah `Decisions | Fixed | Next`.
+- [x] Path file, nama variabel, dan signature fungsi dipertahankan.
+- [x] Kode inline panjang tidak meluber keluar dari gelembung chat.
+- [x] `npm run typecheck` and `npm run build` berhasil.
+
 ---
 
 ## ISSUE-046: Refactor Scroll Stability — Eliminasi Multi-RAF Chain & Konsolidasi Scroll Effects
 
-**Status:** 🔲 BELUM DIKERJAKAN
+**Status:** ✅ SELESAI
 
 **Deskripsi & Root Cause:**
 Implementasi scroll di `ChatPanel.tsx` saat ini menggunakan tiga `useLayoutEffect` yang berbeda-beda namun semua watch `messages` dan/atau `activeSessionId` secara bersamaan. Ini menyebabkan scroll dipanggil berulang kali dalam satu render cycle dengan urutan yang tidak deterministik. Ditambah `scrollContainerToBottom` sendiri memiliki `requestAnimationFrame` di dalamnya, sehingga dari satu sesi switch bisa terjadi hingga 4 level nested RAF calls sebelum scroll selesai.
 
 Masalah konkret:
+
 1. **Multi-RAF nested**: `handleScrollToBottom` memanggil `scrollContainerToBottom` (yang berisi 1 rAF) lalu membungkusnya dalam 2 rAF lagi → hingga 4 frame delay untuk scroll button click.
 2. **Triple-RAF cascade saat session switch**: `useLayoutEffect [messages, activeSessionId]` menjalankan `frameId1` + `frameId2 → frameId3`, masing-masing memanggil `scrollContainerToBottom` yang sudah punya rAF sendiri.
 3. **Tiga `useLayoutEffect` overlapping**: Semua watch `messages`/`activeSessionId`, dikoordinasikan via `skipPinnedScrollRef` flag yang fragile dan di-set di dua tempat berbeda.
 4. **`content-visibility: auto` di `MessageItem`**: Bertentangan dengan pernyataan di catatan ISSUE-045 — `content-visibility: auto` sebenarnya tidak menjamin Cmd+F berfungsi untuk off-screen items di semua browser. Tradeoff ini tidak worth it untuk chat ~30–200 messages.
 
 **Berkas Terdampak:**
+
 - `src/renderer/src/lib/chat-scroll.ts`
 - `src/renderer/src/components/chat/ChatPanel.tsx`
 - `src/renderer/src/components/chat/MessageItem.tsx`
@@ -81,12 +111,13 @@ Masalah konkret:
 4. **Hapus `content-visibility: auto`** dari `MessageItem.tsx` — render semua message secara normal, Cmd+F bekerja out of the box.
 
 **Acceptance Criteria:**
-- [ ] `scrollContainerToBottom` tidak mengandung `requestAnimationFrame`.
-- [ ] Session switch scroll hanya dipanggil dari satu effect.
-- [ ] Tidak ada `skipPinnedScrollRef` atau flag koordinasi antar-effect lainnya.
-- [ ] `content-visibility: auto` dihapus dari `MessageItem`.
-- [ ] Cmd+F berfungsi untuk semua message yang ada di DOM.
-- [ ] `bun run typecheck` dan `bun run build` berhasil.
+
+- [x] `scrollContainerToBottom` tidak mengandung `requestAnimationFrame`.
+- [x] Session switch scroll hanya dipanggil dari satu effect.
+- [x] Tidak ada `skipPinnedScrollRef` atau flag koordinasi antar-effect lainnya.
+- [x] `content-visibility: auto` dihapus dari `MessageItem`.
+- [x] Cmd+F berfungsi untuk semua message yang ada di DOM.
+- [x] `bun run typecheck` dan `bun run build` berhasil.
 
 ---
 

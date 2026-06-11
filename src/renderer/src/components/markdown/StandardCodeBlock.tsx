@@ -45,7 +45,7 @@ export function StandardCodeBlock({ inline, className, children }: StandardCodeB
 
   if (isInlineCode) {
     return (
-      <code className="bg-muted text-accent px-1.5 py-0.5 rounded text-sm font-mono">
+      <code className="bg-muted text-accent px-1.5 py-0.5 rounded text-sm font-mono break-words whitespace-pre-wrap">
         {children}
       </code>
     )

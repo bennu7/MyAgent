@@ -63,11 +63,26 @@ export default function TokenUsageIndicator({
     return 128000
   }
 
+  const foundModel = availableModels.find((m) => m.name === modelName)
+  const maxOutput = foundModel?.maxOutput
+  const displayName =
+    foundModel?.displayName?.replace('models/', '') || modelName.replace('models/', '')
+
   const contextWindow = sessionBase?.contextLimit || getContextWindow(modelName, availableModels)
   const totalTokens = sessionBase
     ? sessionBase.baseTokens + inputTokens
     : (usage?.inputTokens || 0) + (usage?.outputTokens || 0)
   const percentage = Math.min(100, Math.max(0, (totalTokens / contextWindow) * 100))
+
+  const totalInputTokens = sessionBase
+    ? sessionBase.baseTokens + inputTokens
+    : usage?.inputTokens || 0
+
+  const maxOutputLimit = maxOutput !== undefined ? maxOutput : 8000
+
+  const inputPct = Math.min(100, Math.max(0, (totalInputTokens / contextWindow) * 100))
+  const outputPct = (maxOutputLimit / contextWindow) * 100
+  const effectiveOutputPct = Math.min(outputPct, 100 - inputPct)
 
   let strokeColor = '#10b981'
   if (percentage > 80) {
@@ -80,11 +95,6 @@ export default function TokenUsageIndicator({
   const strokeWidth = 1.8
   const circumference = 2 * Math.PI * radius
   const strokeDashoffset = circumference - (percentage / 100) * circumference
-
-  const foundModel = availableModels.find((m) => m.name === modelName)
-  const maxOutput = foundModel?.maxOutput
-  const displayName =
-    foundModel?.displayName?.replace('models/', '') || modelName.replace('models/', '')
 
   const formatNum = (num: number) => num.toLocaleString('en-US')
 
@@ -131,7 +141,33 @@ export default function TokenUsageIndicator({
             </span>
           </div>
 
-          <div className="h-px bg-border/40" />
+          {/* Segmented Progress Bar Horizontal */}
+          <div className="w-full h-1.5 rounded-full bg-muted/20 overflow-hidden flex mt-1">
+            <div
+              className="h-full bg-emerald-500 transition-all duration-300"
+              style={{ width: `${inputPct}%` }}
+              title={`Input: ${inputPct.toFixed(1)}%`}
+            />
+            <div
+              className="h-full bg-amber-500 transition-all duration-300"
+              style={{ width: `${effectiveOutputPct}%` }}
+              title={`Output Reserve: ${effectiveOutputPct.toFixed(1)}%`}
+            />
+          </div>
+
+          {/* Legenda Segmented Bar */}
+          <div className="flex justify-between items-center text-[9px] mt-0.5 text-muted-foreground">
+            <span className="flex items-center gap-1">
+              <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
+              Input: {inputPct.toFixed(0)}%
+            </span>
+            <span className="flex items-center gap-1">
+              <span className="w-1.5 h-1.5 rounded-full bg-amber-500" />
+              Out Reserve: {effectiveOutputPct.toFixed(0)}%
+            </span>
+          </div>
+
+          <div className="h-px bg-border/40 my-1" />
 
           <div className="flex flex-col gap-1 text-[10px]">
             <div className="flex justify-between">

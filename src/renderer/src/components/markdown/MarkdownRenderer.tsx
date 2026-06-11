@@ -1,5 +1,6 @@
 import React, { useMemo, memo } from 'react'
 import ReactMarkdown from 'react-markdown'
+import { highlightReactNode } from '../../lib/highlight'
 import remarkGfm from 'remark-gfm'
 import rehypeHighlight from 'rehype-highlight'
 import 'highlight.js/styles/atom-one-dark.css'
@@ -8,6 +9,7 @@ import { RichFenceBlock } from './RichFenceBlock'
 
 export interface MarkdownRendererProps {
   content: string
+  searchKeyword?: string
 }
 
 // Extract plain text from React children (needed for visualizer detection)
@@ -59,7 +61,10 @@ function normalizeShortPathFences(content: string): string {
 /**
  * Renders parsed Markdown content using ReactMarkdown with support for custom code fence dispatches.
  */
-export const MarkdownRenderer = memo(function MarkdownRenderer({ content }: MarkdownRendererProps) {
+export const MarkdownRenderer = memo(function MarkdownRenderer({
+  content,
+  searchKeyword = ''
+}: MarkdownRendererProps) {
   const normalizedContent = useMemo(() => normalizeShortPathFences(content), [content])
 
   return (
@@ -71,18 +76,26 @@ export const MarkdownRenderer = memo(function MarkdownRenderer({ content }: Mark
         components={{
           // Headings
           h1: ({ children }) => (
-            <h1 className="text-2xl font-bold text-foreground mt-4 mb-2">{children}</h1>
+            <h1 className="text-2xl font-bold text-foreground mt-4 mb-2">
+              {highlightReactNode(children, searchKeyword)}
+            </h1>
           ),
           h2: ({ children }) => (
-            <h2 className="text-xl font-bold text-foreground mt-3 mb-2">{children}</h2>
+            <h2 className="text-xl font-bold text-foreground mt-3 mb-2">
+              {highlightReactNode(children, searchKeyword)}
+            </h2>
           ),
           h3: ({ children }) => (
-            <h3 className="text-lg font-bold text-foreground mt-2 mb-1">{children}</h3>
+            <h3 className="text-lg font-bold text-foreground mt-2 mb-1">
+              {highlightReactNode(children, searchKeyword)}
+            </h3>
           ),
 
           // Paragraphs
           p: ({ children }) => (
-            <p className="text-muted-foreground mb-3 leading-relaxed">{children}</p>
+            <p className="text-muted-foreground mb-3 leading-relaxed">
+              {highlightReactNode(children, searchKeyword)}
+            </p>
           ),
 
           // Dispatch code blocks
@@ -122,12 +135,14 @@ export const MarkdownRenderer = memo(function MarkdownRenderer({ content }: Mark
           ol: ({ children }) => (
             <ol className="list-decimal pl-6 text-muted-foreground mb-3 space-y-1">{children}</ol>
           ),
-          li: ({ children }) => <li className="text-muted-foreground">{children}</li>,
+          li: ({ children }) => (
+            <li className="text-muted-foreground">{highlightReactNode(children, searchKeyword)}</li>
+          ),
 
           // Blockquotes
           blockquote: ({ children }) => (
             <blockquote className="border-l-4 border-accent pl-4 py-2 my-3 text-muted-foreground italic bg-code/50 rounded">
-              {children}
+              {highlightReactNode(children, searchKeyword)}
             </blockquote>
           ),
 
@@ -139,7 +154,7 @@ export const MarkdownRenderer = memo(function MarkdownRenderer({ content }: Mark
               rel="noopener noreferrer"
               className="text-accent hover:text-accent/80 underline"
             >
-              {children}
+              {highlightReactNode(children, searchKeyword)}
             </a>
           ),
 
@@ -161,16 +176,26 @@ export const MarkdownRenderer = memo(function MarkdownRenderer({ content }: Mark
               {children}
             </th>
           ),
-          td: ({ children }) => <td className="border border-border px-3 py-2">{children}</td>,
+          td: ({ children }) => (
+            <td className="border border-border px-3 py-2">
+              {highlightReactNode(children, searchKeyword)}
+            </td>
+          ),
 
           // Horizontal rule
           hr: () => <hr className="my-4 border-border" />,
 
           // Strong & emphasis
           strong: ({ children }) => (
-            <strong className="font-bold text-foreground">{children}</strong>
+            <strong className="font-bold text-foreground">
+              {highlightReactNode(children, searchKeyword)}
+            </strong>
           ),
-          em: ({ children }) => <em className="italic text-muted-foreground">{children}</em>
+          em: ({ children }) => (
+            <em className="italic text-muted-foreground">
+              {highlightReactNode(children, searchKeyword)}
+            </em>
+          )
         }}
       >
         {normalizedContent}

@@ -191,9 +191,7 @@ export default function ModelDropdown({ onOpen }: Props): React.JSX.Element {
                 const mo = (model as any).maxOutput
 
                 const formatK = (n: number) => {
-                  return n >= 1000000
-                    ? `${(n / 1000000).toFixed(0)}M`
-                    : `${Math.round(n / 1000)}K`
+                  return n >= 1000000 ? `${(n / 1000000).toFixed(0)}M` : `${Math.round(n / 1000)}K`
                 }
 
                 const contextWindowStr = cw ? formatK(cw) : ''

@@ -4,19 +4,22 @@ import { Message, ToolCall } from '../../types/chat'
 import ToolCallsAccordion from '../ToolCallsAccordion'
 import MarkdownResponse from '../MarkdownResponse'
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '../ui/accordion'
+import { highlightReactNode } from '../../lib/highlight'
 
 interface Props {
   msg: Message
   toolCalls?: ToolCall[]
   isLoading?: boolean
   onEditMessage?: (messageId: string, newContent: string) => void
+  searchKeyword?: string
 }
 
 const MessageItem = memo(function MessageItem({
   msg,
   toolCalls,
   isLoading = false,
-  onEditMessage
+  onEditMessage,
+  searchKeyword = ''
 }: Props): React.JSX.Element {
   const [isEditing, setIsEditing] = useState(false)
   const [editText, setEditText] = useState(msg.content)
@@ -45,7 +48,7 @@ const MessageItem = memo(function MessageItem({
     const compactedAtLabel = formatCompactTime(msg.timestamp)
 
     return (
-      <div className="w-full py-2 space-y-2">
+      <div id={`msg-${msg.id}`} className="w-full py-2 space-y-2">
         <div className="group mx-auto max-w-[95%] sm:max-w-[90%] bg-accent/5 border border-dashed border-accent/25 rounded-xl p-4 shadow-sm relative overflow-hidden backdrop-blur-sm">
           <div className="absolute -right-10 -top-10 w-24 h-24 bg-accent/10 rounded-full blur-xl pointer-events-none" />
 
@@ -76,7 +79,7 @@ const MessageItem = memo(function MessageItem({
               </AccordionTrigger>
               <AccordionContent className="pt-2 pb-0">
                 <div className="text-[13px] text-foreground/80 leading-relaxed font-normal">
-                  <MarkdownResponse content={msg.content} />
+                  <MarkdownResponse content={msg.content} searchKeyword={searchKeyword} />
                 </div>
               </AccordionContent>
             </AccordionItem>
@@ -143,7 +146,10 @@ const MessageItem = memo(function MessageItem({
   }
 
   return (
-    <div className={`flex ${msg.role === 'user' ? 'justify-end' : 'justify-start'}`}>
+    <div
+      id={`msg-${msg.id}`}
+      className={`flex ${msg.role === 'user' ? 'justify-end' : 'justify-start'} w-full`}
+    >
       {msg.role === 'tool' ? (
         <div className="max-w-[80%] px-3 py-2 rounded-lg text-xs bg-blue-950/40 border border-blue-900/50 text-blue-300">
           <div className="flex items-center gap-2 mb-1">
@@ -202,10 +208,12 @@ const MessageItem = memo(function MessageItem({
             )}
             {msg.role === 'assistant' ? (
               <div className="mb-2">
-                <MarkdownResponse content={msg.content} />
+                <MarkdownResponse content={msg.content} searchKeyword={searchKeyword} />
               </div>
             ) : (
-              <p className="whitespace-pre-wrap">{msg.content}</p>
+              <p className="whitespace-pre-wrap">
+                {highlightReactNode(msg.content, searchKeyword)}
+              </p>
             )}
             <div className="flex items-center justify-between gap-3 text-[10px] text-muted-foreground mt-2">
               <div className="flex items-center gap-1.5">

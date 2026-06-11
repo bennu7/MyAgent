@@ -78,9 +78,17 @@ export default function ChatPanel({
   const messagesEndRef = useRef<HTMLDivElement>(null)
   const scrollContainerRef = useRef<HTMLDivElement>(null)
   const prevMessageCountRef = useRef<number>(0)
-  const pendingSessionScrollRef = useRef<string | null>(null)
-  const skipPinnedScrollRef = useRef(false)
+  const prevSessionIdRef = useRef<string | null>(null)
   const scrollRafRef = useRef<number | null>(null)
+  const prevIsSearchActiveRef = useRef(false)
+  const lastLoadedSessionIdRef = useRef<string | null>(null)
+
+  const [isSearchActive, setIsSearchActive] = useState(false)
+  const [searchKeyword, setSearchKeyword] = useState('')
+  const [searchMatches, setSearchMatches] = useState<any[]>([])
+  const [currentMatchIndex, setCurrentMatchIndex] = useState(0)
+
+  const searchInputRef = useRef<HTMLInputElement>(null)
   const [showScrollButton, setShowScrollButton] = useState(false)
   const [hasMore, setHasMore] = useState(true)
   const [isFetchingMore, setIsFetchingMore] = useState(false)
@@ -253,8 +261,20 @@ export default function ChatPanel({
     }
   }, [activeSessionId, activeSessionModel])
 
-  // Load chat history when activeSessionId changes
+  // Load chat history when activeSessionId changes or search is activated
   useEffect(() => {
+    const sessionChanged = lastLoadedSessionIdRef.current !== activeSessionId
+    const searchOpened = !prevIsSearchActiveRef.current && isSearchActive
+
+    prevIsSearchActiveRef.current = isSearchActive
+
+    // Skip reload/shrink if it is just a search close event
+    if (!sessionChanged && !searchOpened && activeSessionId) {
+      return
+    }
+
+    lastLoadedSessionIdRef.current = activeSessionId
+
     const loadChatHistory = async () => {
       if (activeSessionId) {
         // ISSUE-042 Protection: If background session is still running, do not overwrite Zustand messages cache with outdated SQLite data
@@ -262,7 +282,7 @@ export default function ChatPanel({
         const cachedMsgs = useChatSessionStore.getState().messagesBySession[activeSessionId] || []
         const hasCachedMessages = cachedMsgs.length > 0
 
-        if (isRunning && hasCachedMessages) {
+        if (isRunning && hasCachedMessages && !isSearchActive) {
           setHasMore(cachedMsgs.length >= 30)
           setHasUnreadNewMessages(false)
           // Set last token usage based on cached assistant messages
@@ -285,10 +305,10 @@ export default function ChatPanel({
           return
         }
 
-        const history = await loadHistory(activeSessionId, { limit: 30 })
-        setHasMore(history.length === 30)
+        const limit = isSearchActive ? 9999 : 30
+        const history = await loadHistory(activeSessionId, { limit })
+        setHasMore(isSearchActive ? false : history.length === 30)
         setHasUnreadNewMessages(false)
-        pendingSessionScrollRef.current = activeSessionId
         setMessages(history)
 
         // Find last assistant message that has token info
@@ -315,7 +335,7 @@ export default function ChatPanel({
       }
     }
     loadChatHistory()
-  }, [activeSessionId, loadHistory])
+  }, [activeSessionId, loadHistory, isSearchActive])
 
   // Hooks
   const { toolCallsMap, setLiveToolCalls, replacePersistedToolCalls } = useChatToolCalls({
@@ -345,6 +365,130 @@ export default function ChatPanel({
     onOpenSettings,
     refreshTokenBase
   })
+
+  const scrollToMatch = useCallback(
+    (index: number, matches = searchMatches) => {
+      if (matches.length === 0) return
+      const match = matches[index]
+      if (!match) return
+
+      const msgElement = document.getElementById(`msg-${match.id}`)
+      if (msgElement) {
+        // Cari element highlight kata kunci pertama di dalam pesan ini
+        const highlightEl = msgElement.querySelector('.search-highlight')
+        if (highlightEl) {
+          highlightEl.scrollIntoView({ behavior: 'auto', block: 'center' })
+          highlightEl.classList.add('search-highlight-flash')
+          setTimeout(() => {
+            highlightEl.classList.remove('search-highlight-flash')
+          }, 2500)
+        } else {
+          // Fallback ke message container jika tidak ada elemen highlight
+          msgElement.scrollIntoView({ behavior: 'auto', block: 'center' })
+          msgElement.classList.add('search-highlight-flash')
+          setTimeout(() => {
+            msgElement.classList.remove('search-highlight-flash')
+          }, 2500)
+        }
+      }
+    },
+    [searchMatches]
+  )
+
+  const handlePrevMatch = useCallback(() => {
+    if (searchMatches.length === 0) return
+    setCurrentMatchIndex((prev) => {
+      const nextIdx = prev <= 0 ? searchMatches.length - 1 : prev - 1
+      scrollToMatch(nextIdx)
+      return nextIdx
+    })
+  }, [searchMatches, scrollToMatch])
+
+  const handleNextMatch = useCallback(() => {
+    if (searchMatches.length === 0) return
+    setCurrentMatchIndex((prev) => {
+      const nextIdx = prev >= searchMatches.length - 1 ? 0 : prev + 1
+      scrollToMatch(nextIdx)
+      return nextIdx
+    })
+  }, [searchMatches, scrollToMatch])
+
+  const handleCloseSearch = useCallback(() => {
+    const el = scrollContainerRef.current
+    const savedScrollTop = el ? el.scrollTop : 0
+
+    setIsSearchActive(false)
+    setSearchKeyword('')
+    setSearchMatches([])
+    setCurrentMatchIndex(0)
+
+    requestAnimationFrame(() => {
+      if (el) {
+        el.scrollTop = savedScrollTop
+      }
+    })
+  }, [scrollContainerRef])
+
+  // Focus and select input on search activation
+  useEffect(() => {
+    if (isSearchActive) {
+      setTimeout(() => {
+        searchInputRef.current?.focus()
+        searchInputRef.current?.select()
+      }, 50)
+    }
+  }, [isSearchActive])
+
+  // Keydown interceptor for Cmd+F / Ctrl+F and Esc
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key === 'f') {
+        e.preventDefault()
+        setIsSearchActive(true)
+      }
+      if (e.key === 'Escape' && isSearchActive) {
+        e.preventDefault()
+        handleCloseSearch()
+      }
+    }
+    window.addEventListener('keydown', handleKeyDown)
+    return () => window.removeEventListener('keydown', handleKeyDown)
+  }, [isSearchActive, handleCloseSearch])
+
+  // Filter messages based on search keyword
+  useEffect(() => {
+    if (!isSearchActive || !searchKeyword.trim()) {
+      if (searchMatches.length > 0) {
+        setSearchMatches([])
+      }
+      if (currentMatchIndex !== 0) {
+        setCurrentMatchIndex(0)
+      }
+      return
+    }
+
+    const keyword = searchKeyword.toLowerCase()
+    const found = messages.filter((m) => m.content && m.content.toLowerCase().includes(keyword))
+
+    const isDifferent =
+      found.length !== searchMatches.length ||
+      found.some((m, idx) => m.id !== searchMatches[idx]?.id)
+
+    if (isDifferent) {
+      setSearchMatches(found)
+    }
+    if (currentMatchIndex !== 0) {
+      setCurrentMatchIndex(0)
+    }
+
+    if (found.length > 0 && isDifferent) {
+      requestAnimationFrame(() => {
+        requestAnimationFrame(() => {
+          scrollToMatch(0, found)
+        })
+      })
+    }
+  }, [searchKeyword, messages, isSearchActive, searchMatches, currentMatchIndex, scrollToMatch])
 
   const syncScrollButtonVisibility = useCallback(() => {
     const el = scrollContainerRef.current
@@ -446,57 +590,58 @@ export default function ChatPanel({
     }
   }, [])
 
-  // Scroll to bottom as soon as the user switches session (before async history load)
+  // Consolidated Scroll Management Effect (Session Switch, History Load, Streaming, and New Messages)
   useLayoutEffect(() => {
     if (!activeSessionId) return
-    pendingSessionScrollRef.current = activeSessionId
-    skipPinnedScrollRef.current = true
-    scrollContainerToBottom(scrollContainerRef.current, 'auto')
-    prevMessageCountRef.current = 0
-    syncScrollButtonVisibility()
-  }, [activeSessionId, syncScrollButtonVisibility])
 
-  // Scroll to bottom after session history is loaded and painted
-  useLayoutEffect(() => {
-    if (!activeSessionId || pendingSessionScrollRef.current !== activeSessionId) return
     const el = scrollContainerRef.current
     if (!el) return
 
-    scrollContainerToBottom(el, 'auto')
-    skipPinnedScrollRef.current = true
-    prevMessageCountRef.current = messages.length
-    pendingSessionScrollRef.current = null
-    syncScrollButtonVisibility()
-  }, [messages, activeSessionId, syncScrollButtonVisibility])
+    const isSessionSwitch = prevSessionIdRef.current !== activeSessionId
 
-  // Auto-scroll within session when user is pinned to bottom
-  useLayoutEffect(() => {
-    if (!activeSessionId) return
-    if (skipPinnedScrollRef.current) {
-      skipPinnedScrollRef.current = false
-      return
-    }
+    if (isSessionSwitch) {
+      // FIX: Hanya scroll ke bawah segera saat sesi berganti jika pencarian tidak aktif
+      if (!searchKeyword) {
+        scrollContainerToBottom(el, 'auto')
+      }
 
-    const el = scrollContainerRef.current
-    if (!el || !isNearBottom(el)) {
-      prevMessageCountRef.current = messages.length
+      // Mark session switch as complete once messages are loaded or loading finishes
+      if (messages.length > 0 || (!isLoading && !isFetchingMore)) {
+        prevSessionIdRef.current = activeSessionId
+        prevMessageCountRef.current = messages.length
+      }
       syncScrollButtonVisibility()
       return
     }
 
-    const hasNewMessages = messages.length > prevMessageCountRef.current
-    if (hasNewMessages) {
-      scrollContainerToBottom(el, 'smooth')
-    } else if (isLoading) {
-      scrollContainerToBottom(el, 'auto')
+    // FIX: Auto-scroll saat ada pesan baru hanya dipicu jika pencarian tidak aktif
+    if (!searchKeyword) {
+      const isNear = isNearBottom(el)
+      const hasNewMessages = messages.length > prevMessageCountRef.current
+
+      if (isNear) {
+        if (hasNewMessages) {
+          scrollContainerToBottom(el, 'smooth')
+        } else if (isLoading) {
+          scrollContainerToBottom(el, 'auto')
+        }
+      }
     }
+
     prevMessageCountRef.current = messages.length
     syncScrollButtonVisibility()
-  }, [messages, isLoading, activeSessionId, syncScrollButtonVisibility])
+  }, [
+    messages,
+    isLoading,
+    isFetchingMore,
+    activeSessionId,
+    searchKeyword,
+    syncScrollButtonVisibility
+  ])
 
   // Follow tool-call accordion growth while pinned to bottom
   useLayoutEffect(() => {
-    if (!activeSessionId || skipPinnedScrollRef.current) return
+    if (!activeSessionId || prevSessionIdRef.current !== activeSessionId) return
     schedulePinnedScroll('auto')
   }, [toolCallsMap, activeSessionId, schedulePinnedScroll])
 
@@ -531,7 +676,7 @@ export default function ChatPanel({
       if (res.success) {
         // Load history baru yang telah diringkas
         const history = await loadHistory(activeSessionId)
-        pendingSessionScrollRef.current = activeSessionId
+        prevSessionIdRef.current = null
         setMessages(history)
         refreshTokenBase()
       } else {
@@ -682,12 +827,103 @@ export default function ChatPanel({
                   onOpenSettings={onOpenSettings}
                   onEditMessage={handleEditMessage}
                   isFetchingMore={isFetchingMore}
+                  searchKeyword={isSearchActive ? searchKeyword : ''}
                 />
                 <ScrollToBottomButton
                   visible={showScrollButton}
                   onClick={handleScrollToBottom}
                   hasUnread={hasUnreadNewMessages}
                 />
+                {isSearchActive && (
+                  <div className="absolute top-3 right-3 z-[1000] flex items-center gap-1.5 p-1.5 rounded-lg border border-border/60 bg-panel/95 backdrop-blur-xl shadow-2xl animate-in fade-in slide-in-from-top-2 duration-200">
+                    <input
+                      ref={searchInputRef}
+                      type="text"
+                      placeholder="Find in chat..."
+                      value={searchKeyword}
+                      onChange={(e) => setSearchKeyword(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault()
+                          if (e.shiftKey) {
+                            handlePrevMatch()
+                          } else {
+                            handleNextMatch()
+                          }
+                        }
+                      }}
+                      className="w-[150px] px-2 py-1 text-xs rounded border border-border bg-background text-foreground focus:outline-none focus:ring-1 focus:ring-accent/50"
+                    />
+
+                    {searchKeyword.trim() && (
+                      <span className="text-[10px] text-muted-foreground font-mono select-none px-1">
+                        {searchMatches.length > 0
+                          ? `${currentMatchIndex + 1}/${searchMatches.length}`
+                          : '0/0'}
+                      </span>
+                    )}
+
+                    <div className="flex items-center gap-0.5 border-l border-border/40 pl-1.5">
+                      <button
+                        onClick={handlePrevMatch}
+                        disabled={searchMatches.length === 0}
+                        title="Previous match (Shift+Enter)"
+                        className="p-1 rounded text-muted-foreground hover:text-foreground hover:bg-muted/80 disabled:opacity-30 disabled:hover:bg-transparent cursor-pointer"
+                      >
+                        <svg
+                          width="12"
+                          height="12"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth="2.5"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                        >
+                          <polyline points="18 15 12 9 6 15" />
+                        </svg>
+                      </button>
+                      <button
+                        onClick={handleNextMatch}
+                        disabled={searchMatches.length === 0}
+                        title="Next match (Enter)"
+                        className="p-1 rounded text-muted-foreground hover:text-foreground hover:bg-muted/80 disabled:opacity-30 disabled:hover:bg-transparent cursor-pointer"
+                      >
+                        <svg
+                          width="12"
+                          height="12"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth="2.5"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                        >
+                          <polyline points="6 9 12 15 18 9" />
+                        </svg>
+                      </button>
+                      <button
+                        onClick={handleCloseSearch}
+                        title="Close search (Esc)"
+                        className="p-1 rounded text-muted-foreground hover:text-foreground hover:bg-muted/80 cursor-pointer"
+                      >
+                        <svg
+                          width="12"
+                          height="12"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth="2.5"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                        >
+                          <line x1="18" y1="6" x2="6" y2="18" />
+                          <line x1="6" y1="6" x2="18" y2="18" />
+                        </svg>
+                      </button>
+                    </div>
+                  </div>
+                )}
               </div>
 
               <ChatInputBar
