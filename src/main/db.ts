@@ -263,6 +263,13 @@ export function initDb(): void {
       sql: `
         ALTER TABLE conversations ADD COLUMN reasoning_parts TEXT;
       `
+    },
+    {
+      name: '016_add_tool_call_metadata',
+      sql: `
+        ALTER TABLE tool_calls ADD COLUMN duration_ms INTEGER;
+        ALTER TABLE tool_calls ADD COLUMN result_size_bytes INTEGER;
+      `
     }
   ]
 

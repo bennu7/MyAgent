@@ -182,7 +182,9 @@ const api = {
       toolName: string
       toolArgs: Record<string, unknown>
       toolResult?: unknown
-      status: 'executing' | 'completed'
+      status: 'executing' | 'completed' | 'failed'
+      durationMs?: number
+      resultSizeBytes?: number
     }) => ipcRenderer.invoke('tool-call:save', data),
     list: (params: { conversationId: string }) => ipcRenderer.invoke('tool-call:list', params)
   },

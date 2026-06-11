@@ -5,8 +5,8 @@ export function registerToolCallIpcHandlers(): void {
   ipcMain.handle('tool-call:save', async (_, data) => {
     try {
       db.prepare(
-        `INSERT INTO tool_calls (id, conversation_id, project_id, agent_id, step, tool_name, tool_args, tool_result, status)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        `INSERT INTO tool_calls (id, conversation_id, project_id, agent_id, step, tool_name, tool_args, tool_result, status, duration_ms, result_size_bytes)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       ).run(
         data.id,
         data.conversationId,
@@ -16,7 +16,9 @@ export function registerToolCallIpcHandlers(): void {
         data.toolName,
         JSON.stringify(data.toolArgs),
         data.toolResult ? JSON.stringify(data.toolResult) : null,
-        data.status
+        data.status,
+        data.durationMs ?? null,
+        data.resultSizeBytes ?? null
       )
       return { success: true }
     } catch (error: unknown) {
@@ -29,7 +31,7 @@ export function registerToolCallIpcHandlers(): void {
     try {
       const toolCalls = db
         .prepare(
-          `SELECT id, conversation_id, project_id, agent_id, step, tool_name, tool_args, tool_result, status, created_at
+          `SELECT id, conversation_id, project_id, agent_id, step, tool_name, tool_args, tool_result, status, duration_ms, result_size_bytes, created_at
            FROM tool_calls WHERE conversation_id = ? ORDER BY step ASC`
         )
         .all(conversationId) as any[]

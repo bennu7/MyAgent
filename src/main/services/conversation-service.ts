@@ -48,6 +48,8 @@ export interface SaveToolCallInput {
   toolArgs: Record<string, unknown>
   toolResult?: unknown
   status: string
+  durationMs?: number
+  resultSizeBytes?: number
 }
 
 export interface SaveAssistantRunInput extends Omit<SaveMessageInput, 'role' | 'messageId'> {
@@ -131,9 +133,9 @@ export class ConversationService {
       const insertToolCall = db.prepare(`
         INSERT INTO tool_calls (
           id, conversation_id, project_id, agent_id, step,
-          tool_name, tool_args, tool_result, status
+          tool_name, tool_args, tool_result, status, duration_ms, result_size_bytes
         )
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       `)
       for (const toolCall of toolCalls) {
         insertToolCall.run(
@@ -145,7 +147,9 @@ export class ConversationService {
           toolCall.toolName,
           JSON.stringify(toolCall.toolArgs),
           toolCall.toolResult === undefined ? null : JSON.stringify(toolCall.toolResult),
-          toolCall.status
+          toolCall.status,
+          toolCall.durationMs ?? null,
+          toolCall.resultSizeBytes ?? null
         )
       }
     })

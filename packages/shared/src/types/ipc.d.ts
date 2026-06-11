@@ -124,6 +124,7 @@ export interface IpcApi {
     ) => () => void
     onToolCall: (
       callback: (data: {
+        toolCallId: string
         step: number
         toolName: string
         toolArgs: Record<string, unknown>
@@ -134,12 +135,15 @@ export interface IpcApi {
     ) => () => void
     onToolCallComplete: (
       callback: (data: {
+        toolCallId: string
         step: number
         toolName: string
         toolArgs: Record<string, unknown>
         messageId: string
-        status: 'completed'
+        status: 'completed' | 'failed'
         result: unknown
+        durationMs: number
+        resultSizeBytes: number
         sessionId?: string
       }) => void
     ) => () => void
@@ -298,7 +302,9 @@ export interface IpcApi {
       toolName: string
       toolArgs: Record<string, unknown>
       toolResult?: unknown
-      status: 'executing' | 'completed'
+      status: 'executing' | 'completed' | 'failed'
+      durationMs?: number
+      resultSizeBytes?: number
     }) => Promise<{ success: boolean }>
     list: (params: { conversationId: string }) => Promise<
       Array<{

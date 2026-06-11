@@ -782,6 +782,7 @@ class AgentRuntime {
           logToolCall(agentId, steps + 1, tc.name, tc.args)
 
           event.sender.send('agent:tool-call', {
+            toolCallId: tc.id,
             step: steps + 1,
             toolName: tc.name,
             toolArgs: tc.args,
@@ -1047,15 +1048,26 @@ class AgentRuntime {
           }
 
           const toolDuration = isBlockedOrDenied ? 0 : Date.now() - toolStartTime
+          const toolStatus =
+            result &&
+            typeof result === 'object' &&
+            'error' in result &&
+            Boolean((result as Record<string, unknown>).error)
+              ? 'failed'
+              : 'completed'
+          const resultSizeBytes = Buffer.byteLength(JSON.stringify(result ?? null), 'utf8')
           logToolResult(agentId, steps + 1, tc.name, result, toolDuration)
 
           event.sender.send('agent:tool-call-complete', {
+            toolCallId: tc.id,
             step: steps + 1,
             toolName: tc.name,
             toolArgs: tc.args,
             messageId,
-            status: 'completed',
+            status: toolStatus,
             result,
+            durationMs: toolDuration,
+            resultSizeBytes,
             sessionId
           })
 
@@ -1079,7 +1091,9 @@ class AgentRuntime {
               toolName: tc.name,
               toolArgs: tc.args,
               toolResult: resultForContext,
-              status: 'completed'
+              status: toolStatus,
+              durationMs: toolDuration,
+              resultSizeBytes
             })
           }
         }
