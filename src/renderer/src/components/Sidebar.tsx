@@ -7,7 +7,15 @@ import ProjectListCollapsible from './sidebar/ProjectListCollapsible'
 import SidebarNavItem from './sidebar/SidebarNavItem'
 import { Button } from './ui/button'
 import { Tooltip, TooltipTrigger, TooltipContent } from './ui/tooltip'
-import { Plus, Terminal, FileText, Settings } from 'lucide-react'
+import {
+  Plus,
+  Terminal,
+  FileText,
+  Settings,
+  AlertTriangle,
+  ChevronRight,
+  PanelLeftClose
+} from 'lucide-react'
 import type { Project } from '../stores/project-store'
 
 interface Props {
@@ -126,41 +134,35 @@ export default function Sidebar({
   return (
     <aside className="w-full h-full bg-panel/60 border-r border-border flex flex-col overflow-hidden">
       {/* Logo */}
-      <div className="p-4 border-b border-border flex items-center justify-between shrink-0">
-        <div className="flex items-center gap-2 overflow-hidden">
-          <div className="w-7 h-7 rounded-lg bg-gradient-to-br from-accent to-accent/70 flex items-center justify-center text-white font-bold text-xs shadow-md shadow-accent/20 shrink-0">
+      <div className="h-[53px] px-4 border-b border-border flex items-center justify-between shrink-0">
+        <div className="flex items-center gap-2.5 overflow-hidden">
+          <div className="w-7 h-7 rounded-lg bg-gradient-to-br from-accent to-accent/70 flex items-center justify-center text-white font-bold text-xs shadow-sm shadow-accent/20 shrink-0 select-none">
             M
           </div>
           {!isCollapsed && (
-            <span className="font-semibold text-foreground text-sm truncate animate-in fade-in duration-300">
+            <span className="font-semibold text-foreground text-sm tracking-tight truncate animate-in fade-in slide-in-from-left-1 duration-300">
               MyAgent
             </span>
           )}
         </div>
 
         {!isCollapsed && (
-          <Button
-            variant="ghost"
-            size="icon-xs"
-            onClick={onCollapse}
-            title="Sembunyikan Sidebar"
-            className="text-muted-foreground hover:text-foreground shrink-0 cursor-pointer"
-          >
-            <svg
-              width="14"
-              height="14"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth={2}
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            >
-              <rect x="3" y="3" width="18" height="18" rx="2" />
-              <path d="M9 3v18" />
-              <path d="M16 15l-3-3 3-3" />
-            </svg>
-          </Button>
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button
+                variant="ghost"
+                size="icon-xs"
+                onClick={onCollapse}
+                aria-label="Collapse sidebar"
+                className="text-muted-foreground/70 hover:text-foreground shrink-0 cursor-pointer"
+              >
+                <PanelLeftClose className="size-3.5" />
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent side="right" className="text-[10px] px-2 py-1">
+              Hide sidebar ({modKeySymbol}B)
+            </TooltipContent>
+          </Tooltip>
         )}
       </div>
 
@@ -169,19 +171,30 @@ export default function Sidebar({
         <button
           type="button"
           onClick={onOpenSettings}
-          className="mx-3 mt-3 p-2.5 rounded-lg bg-amber-500/10 border border-amber-500/20 text-left transition-colors hover:bg-amber-500/15 shrink-0"
+          className="group mx-3 mt-3 flex items-center gap-2.5 rounded-lg bg-amber-500/10 border border-amber-500/20 p-2.5 text-left transition-colors hover:bg-amber-500/15 shrink-0 outline-none focus-visible:ring-1 focus-visible:ring-amber-500/40"
         >
-          <p className="text-xs text-amber-400 font-medium">⚠ API Key not configured</p>
-          <p className="text-[10px] text-amber-400/60 mt-0.5">Click to configure</p>
+          <AlertTriangle className="size-4 shrink-0 text-amber-400" />
+          <div className="min-w-0 flex-1">
+            <p className="text-xs font-medium text-amber-400">API key not configured</p>
+            <p className="text-[10px] text-amber-400/60">Click to set up a provider</p>
+          </div>
+          <ChevronRight className="size-3.5 shrink-0 text-amber-400/50 transition-transform group-hover:translate-x-0.5" />
         </button>
       )}
 
       {/* Project list + nested chat sessions */}
       <div className="flex flex-col flex-1 min-h-0 border-b border-border">
         <div className="px-3 pt-3 pb-1.5 flex items-center justify-between shrink-0">
-          <label className="text-[10px] uppercase tracking-wider text-muted-foreground font-medium">
-            Project
-          </label>
+          <div className="flex items-center gap-1.5">
+            <label className="text-[10px] uppercase tracking-wider text-muted-foreground/80 font-medium">
+              Projects
+            </label>
+            {projects.length > 0 && (
+              <span className="rounded-full bg-foreground/[0.07] px-1.5 text-[10px] font-medium leading-4 text-muted-foreground">
+                {projects.length}
+              </span>
+            )}
+          </div>
           <Tooltip>
             <TooltipTrigger asChild>
               <Button
@@ -190,7 +203,7 @@ export default function Sidebar({
                 size="icon-xs"
                 onClick={() => setShowCreateModal(true)}
                 aria-label="Create new project"
-                className="text-muted-foreground hover:text-accent hover:bg-muted cursor-pointer"
+                className="text-muted-foreground hover:text-foreground hover:bg-foreground/[0.06] cursor-pointer"
               >
                 <Plus className="size-3.5" />
               </Button>
@@ -222,19 +235,24 @@ export default function Sidebar({
       </div>
 
       {/* Navigation */}
-      <nav className="p-2 space-y-0.5 shrink-0">
-        <SidebarNavItem
-          icon={Terminal}
-          label="Terminal"
-          active={activeTab === 'terminal'}
-          onClick={() => onTabChange('terminal')}
-        />
-        <SidebarNavItem
-          icon={FileText}
-          label="Artifacts"
-          active={activeTab === 'artifacts'}
-          onClick={() => onTabChange('artifacts')}
-        />
+      <nav className="px-2 pt-2 pb-1 shrink-0">
+        <p className="px-3 pb-1 text-[10px] uppercase tracking-wider text-muted-foreground/80 font-medium">
+          Workspace
+        </p>
+        <div className="space-y-0.5">
+          <SidebarNavItem
+            icon={Terminal}
+            label="Terminal"
+            active={activeTab === 'terminal'}
+            onClick={() => onTabChange('terminal')}
+          />
+          <SidebarNavItem
+            icon={FileText}
+            label="Artifacts"
+            active={activeTab === 'artifacts'}
+            onClick={() => onTabChange('artifacts')}
+          />
+        </div>
       </nav>
 
       {/* Settings */}

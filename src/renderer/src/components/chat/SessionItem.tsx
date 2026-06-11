@@ -78,10 +78,10 @@ export default function SessionItem({
         onSelect()
       }}
       onMouseLeave={() => setShowConfirm(false)}
-      className={`group flex items-center justify-between px-2.5 py-1 rounded-md transition-all cursor-pointer text-xs min-w-0 h-8 ${
+      className={`group flex items-center justify-between px-2.5 py-1 rounded-lg transition-colors cursor-pointer text-xs min-w-0 h-8 ${
         isActive
-          ? 'bg-accent/10 text-accent-foreground font-semibold border-l-2 border-accent'
-          : 'text-muted-foreground hover:bg-muted/40 hover:text-foreground'
+          ? 'bg-foreground/[0.06] text-foreground font-medium'
+          : 'text-muted-foreground hover:bg-foreground/[0.035] hover:text-foreground'
       }`}
     >
       <div className="flex-1 min-w-0 mr-1.5 flex items-center gap-1.5">

@@ -13,23 +13,23 @@ interface Props {
 
 export default function ProjectRow({ project, isActive, onDelete }: Props): React.JSX.Element {
   return (
-    <div
-      className={cn(
-        'group relative flex items-center min-w-0 rounded-md',
-        isActive && 'border-l-2 border-accent'
-      )}
-    >
+    <div className="group relative flex items-center min-w-0 rounded-lg">
       <CollapsibleTrigger asChild>
         <button
           type="button"
           className={cn(
-            'group/trigger flex flex-1 min-w-0 items-center gap-1.5 py-1.5 pl-2 pr-14 rounded-md text-xs text-left transition-colors outline-none focus-visible:ring-1 focus-visible:ring-accent',
+            'group/trigger flex flex-1 min-w-0 items-center gap-1.5 py-1.5 pl-2 pr-14 rounded-lg text-xs text-left transition-colors outline-none focus-visible:ring-1 focus-visible:ring-ring/60',
             isActive
-              ? 'bg-accent/10 text-accent font-semibold'
-              : 'text-muted-foreground hover:bg-muted/40 hover:text-foreground'
+              ? 'bg-foreground/[0.06] text-foreground font-semibold'
+              : 'text-muted-foreground hover:bg-foreground/[0.035] hover:text-foreground'
           )}
         >
-          <ChevronRight className="size-3.5 shrink-0 text-muted-foreground transition-transform duration-200 group-data-[state=open]/trigger:rotate-90" />
+          <ChevronRight
+            className={cn(
+              'size-3.5 shrink-0 transition-transform duration-200 group-data-[state=open]/trigger:rotate-90',
+              isActive ? 'text-foreground/70' : 'text-muted-foreground/60'
+            )}
+          />
           <span className="truncate flex-1">{project.name}</span>
         </button>
       </CollapsibleTrigger>

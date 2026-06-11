@@ -5,7 +5,7 @@ import ProjectRow from './ProjectRow'
 import { Button } from '../ui/button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '../ui/tooltip'
 import { Collapsible, CollapsibleContent } from '../ui/collapsible'
-import { Plus } from 'lucide-react'
+import { FolderPlus, Plus } from 'lucide-react'
 
 interface Props {
   projects: Project[]
@@ -46,13 +46,19 @@ export default function ProjectListCollapsible({
 
   if (projects.length === 0) {
     return (
-      <div className="px-1">
+      <div className="px-2 py-6">
         <button
           type="button"
           onClick={onCreateProject}
-          className="text-xs text-muted-foreground italic hover:text-accent transition-colors"
+          className="group flex w-full flex-col items-center gap-2 rounded-xl border border-dashed border-border px-3 py-5 text-center transition-colors hover:bg-foreground/[0.03] hover:border-foreground/20 cursor-pointer outline-none focus-visible:ring-1 focus-visible:ring-ring/60"
         >
-          + Create first project
+          <span className="flex size-9 items-center justify-center rounded-full bg-foreground/[0.06] text-muted-foreground transition-colors group-hover:text-foreground">
+            <FolderPlus className="size-4.5" />
+          </span>
+          <span className="text-xs font-medium text-foreground">Create your first project</span>
+          <span className="text-[10px] text-muted-foreground">
+            Projects keep your chats and context together
+          </span>
         </button>
       </div>
     )
@@ -90,7 +96,7 @@ export default function ProjectListCollapsible({
                         e.stopPropagation()
                         onCreateSession(project.id)
                       }}
-                      className="absolute right-8 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground hover:bg-muted opacity-0 group-hover/item:opacity-100 z-10 cursor-pointer"
+                      className="absolute right-8 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground hover:bg-foreground/[0.06] opacity-0 group-hover/item:opacity-100 z-10 cursor-pointer"
                       aria-label="New chat session"
                     >
                       <Plus className="size-3.5" />
@@ -106,7 +112,14 @@ export default function ProjectListCollapsible({
             <CollapsibleContent className="pt-0.5">
               <div className="pl-3 pr-1 space-y-0.5">
                 {projectSessions.length === 0 ? (
-                  <p className="text-[10px] text-muted-foreground italic px-2 py-1">No chats yet</p>
+                  <button
+                    type="button"
+                    onClick={() => onCreateSession(project.id)}
+                    className="flex w-full items-center gap-1.5 rounded-md px-2 py-1 text-[10px] italic text-muted-foreground transition-colors hover:bg-foreground/[0.035] hover:not-italic hover:text-foreground cursor-pointer outline-none focus-visible:ring-1 focus-visible:ring-ring/60"
+                  >
+                    <Plus className="size-3 shrink-0" />
+                    Start a new chat
+                  </button>
                 ) : (
                   projectSessions.map((session) => (
                     <SessionItem
