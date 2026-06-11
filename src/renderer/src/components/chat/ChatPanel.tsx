@@ -419,18 +419,7 @@ export default function ChatPanel({
     setHasUnreadNewMessages(false)
     setShowScrollButton(false)
 
-    // Scroll smooth first
     scrollContainerToBottom(container, 'smooth')
-
-    // Re-scroll after heights computed (content-visibility items)
-    requestAnimationFrame(() => {
-      requestAnimationFrame(() => {
-        const isStillNotAtBottom = !isNearBottom(container, 50)
-        if (isStillNotAtBottom) {
-          scrollContainerToBottom(container, 'auto')
-        }
-      })
-    })
   }, [])
 
   const schedulePinnedScroll = useCallback(
@@ -476,30 +465,8 @@ export default function ChatPanel({
     scrollContainerToBottom(el, 'auto')
     skipPinnedScrollRef.current = true
     prevMessageCountRef.current = messages.length
+    pendingSessionScrollRef.current = null
     syncScrollButtonVisibility()
-
-    let frameId1: number | null = null
-    let frameId2: number | null = null
-    let frameId3: number | null = null
-
-    frameId1 = requestAnimationFrame(() => {
-      scrollContainerToBottom(el, 'auto')
-      syncScrollButtonVisibility()
-    })
-
-    frameId2 = requestAnimationFrame(() => {
-      frameId3 = requestAnimationFrame(() => {
-        scrollContainerToBottom(el, 'auto')
-        pendingSessionScrollRef.current = null
-        syncScrollButtonVisibility()
-      })
-    })
-
-    return () => {
-      if (frameId1 !== null) cancelAnimationFrame(frameId1)
-      if (frameId2 !== null) cancelAnimationFrame(frameId2)
-      if (frameId3 !== null) cancelAnimationFrame(frameId3)
-    }
   }, [messages, activeSessionId, syncScrollButtonVisibility])
 
   // Auto-scroll within session when user is pinned to bottom

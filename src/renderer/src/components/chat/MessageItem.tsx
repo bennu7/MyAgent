@@ -45,10 +45,7 @@ const MessageItem = memo(function MessageItem({
     const compactedAtLabel = formatCompactTime(msg.timestamp)
 
     return (
-      <div
-        className="w-full py-2 space-y-2"
-        style={{ contentVisibility: 'auto', containIntrinsicSize: 'auto 80px' }}
-      >
+      <div className="w-full py-2 space-y-2">
         <div className="group mx-auto max-w-[95%] sm:max-w-[90%] bg-accent/5 border border-dashed border-accent/25 rounded-xl p-4 shadow-sm relative overflow-hidden backdrop-blur-sm">
           <div className="absolute -right-10 -top-10 w-24 h-24 bg-accent/10 rounded-full blur-xl pointer-events-none" />
 
@@ -107,10 +104,7 @@ const MessageItem = memo(function MessageItem({
 
   if (msg.role === 'user' && isEditing) {
     return (
-      <div
-        className="flex justify-end"
-        style={{ contentVisibility: 'auto', containIntrinsicSize: 'auto 80px' }}
-      >
+      <div className="flex justify-end">
         <div className="flex flex-col gap-2 max-w-[80%] w-full">
           <textarea
             value={editText}
@@ -149,10 +143,7 @@ const MessageItem = memo(function MessageItem({
   }
 
   return (
-    <div
-      className={`flex ${msg.role === 'user' ? 'justify-end' : 'justify-start'}`}
-      style={{ contentVisibility: 'auto', containIntrinsicSize: 'auto 80px' }}
-    >
+    <div className={`flex ${msg.role === 'user' ? 'justify-end' : 'justify-start'}`}>
       {msg.role === 'tool' ? (
         <div className="max-w-[80%] px-3 py-2 rounded-lg text-xs bg-blue-950/40 border border-blue-900/50 text-blue-300">
           <div className="flex items-center gap-2 mb-1">

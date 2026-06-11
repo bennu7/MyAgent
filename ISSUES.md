@@ -49,6 +49,47 @@
 
 ---
 
+## ISSUE-046: Refactor Scroll Stability — Eliminasi Multi-RAF Chain & Konsolidasi Scroll Effects
+
+**Status:** 🔲 BELUM DIKERJAKAN
+
+**Deskripsi & Root Cause:**
+Implementasi scroll di `ChatPanel.tsx` saat ini menggunakan tiga `useLayoutEffect` yang berbeda-beda namun semua watch `messages` dan/atau `activeSessionId` secara bersamaan. Ini menyebabkan scroll dipanggil berulang kali dalam satu render cycle dengan urutan yang tidak deterministik. Ditambah `scrollContainerToBottom` sendiri memiliki `requestAnimationFrame` di dalamnya, sehingga dari satu sesi switch bisa terjadi hingga 4 level nested RAF calls sebelum scroll selesai.
+
+Masalah konkret:
+1. **Multi-RAF nested**: `handleScrollToBottom` memanggil `scrollContainerToBottom` (yang berisi 1 rAF) lalu membungkusnya dalam 2 rAF lagi → hingga 4 frame delay untuk scroll button click.
+2. **Triple-RAF cascade saat session switch**: `useLayoutEffect [messages, activeSessionId]` menjalankan `frameId1` + `frameId2 → frameId3`, masing-masing memanggil `scrollContainerToBottom` yang sudah punya rAF sendiri.
+3. **Tiga `useLayoutEffect` overlapping**: Semua watch `messages`/`activeSessionId`, dikoordinasikan via `skipPinnedScrollRef` flag yang fragile dan di-set di dua tempat berbeda.
+4. **`content-visibility: auto` di `MessageItem`**: Bertentangan dengan pernyataan di catatan ISSUE-045 — `content-visibility: auto` sebenarnya tidak menjamin Cmd+F berfungsi untuk off-screen items di semua browser. Tradeoff ini tidak worth it untuk chat ~30–200 messages.
+
+**Berkas Terdampak:**
+- `src/renderer/src/lib/chat-scroll.ts`
+- `src/renderer/src/components/chat/ChatPanel.tsx`
+- `src/renderer/src/components/chat/MessageItem.tsx`
+
+**Rencana Solusi:**
+
+1. **Simplify `scrollContainerToBottom`** — hapus double `scrollTop` + rAF di dalamnya, ganti dengan satu `el.scrollTop = el.scrollHeight` langsung. Fungsi ini harus synchronous tanpa side effect async.
+
+2. **Konsolidasi 3 `useLayoutEffect` menjadi 2 yang jelas scope-nya:**
+   - Effect 1 (session switch): Watch `activeSessionId` — scroll ke bawah segera saat sesi berganti, reset `prevMessageCountRef`.
+   - Effect 2 (streaming / new messages): Watch `messages` + `isLoading` — scroll hanya jika user sedang pinned ke bawah dan ada pesan baru atau sedang loading.
+   - Hapus `skipPinnedScrollRef` flag, ganti dengan `prevSessionIdRef` untuk membedakan session-switch vs new-message.
+
+3. **Simplify `handleScrollToBottom`** — hapus nested rAF chain, cukup `scrollContainerToBottom(container, 'smooth')` sekali.
+
+4. **Hapus `content-visibility: auto`** dari `MessageItem.tsx` — render semua message secara normal, Cmd+F bekerja out of the box.
+
+**Acceptance Criteria:**
+- [ ] `scrollContainerToBottom` tidak mengandung `requestAnimationFrame`.
+- [ ] Session switch scroll hanya dipanggil dari satu effect.
+- [ ] Tidak ada `skipPinnedScrollRef` atau flag koordinasi antar-effect lainnya.
+- [ ] `content-visibility: auto` dihapus dari `MessageItem`.
+- [ ] Cmd+F berfungsi untuk semua message yang ada di DOM.
+- [ ] `bun run typecheck` dan `bun run build` berhasil.
+
+---
+
 ## ISSUE-045: Keyset Pagination Riwayat Chat, Optimasi Pencarian Cmd + F, dan Stabilitas Scroll
 
 **Status:** ✅ SELESAI
@@ -340,294 +381,12 @@ File logger saat ini ([logger.ts](file:///Users/laluibnu/Ngoding/personal/MyAgen
 
 **Catatan Implementasi:**
 
-- Logika kompilasi prompt sistem dinamis (`buildSystemPrompt`) telah dipindahkan ke layanan terpusat [system-prompt-service.ts](file:///Users/laluibnu/Ngoding/personal/MyAgent/src/main/services/system-prompt-service.ts).
-- Orkestrasi ReAct loop utama, pemangkasan pesan chat (`trimMessagesToBudget`, `rehydrateHistory`, `summarizeRows`), serta budget riset web diekstraksi ke modul [agent-runtime.ts](file:///Users/laluibnu/Ngoding/personal/MyAgent/src/main/agent/agent-runtime.ts).
-- Pelacakan safety approval (`pendingApprovals` map) dipisahkan ke [approval-manager.ts](file:///Users/laluibnu/Ngoding/personal/MyAgent/src/main/agent/approval-manager.ts).
-- Router Electron IPC (`agent:execute`, `agent:stop`, `approval:resolve`) diwadahi di [agent-ipc.ts](file:///Users/laluibnu/Ngoding/personal/MyAgent/src/main/ipc/agent-ipc.ts).
-- [ipc.ts](file:///Users/laluibnu/Ngoding/personal/MyAgent/src/main/ipc.ts) didegradasi menjadi router tipis murni yang hanya meregistrasi sub-router domain.
-
-**Tujuan:**
-Mengubah `src/main/ipc.ts` menjadi router tipis yang hanya menginisialisasi modul IPC. Domain logic, query database, agent runtime, token estimation, approval flow, dan helper provider-specific dipindahkan ke modul yang lebih kecil, jelas ownership-nya, dan mudah diuji.
-
-**Prinsip Refactor:**
-
-- Tidak mengubah behavior aplikasi pada tahap awal.
-- IPC channel name tidak boleh berubah agar preload/renderer tetap kompatibel.
-- Kontrak IPC tetap bersumber dari `packages/shared/src/types/ipc.d.ts`.
-- Setiap extraction harus kecil, bisa di-review, dan diverifikasi dengan `bun run typecheck` serta `bun run build`.
-- Hindari memindahkan semua logic sekaligus; lakukan per-domain dan per-layer.
-
-**Target Struktur Baru:**
-
-```txt
-src/main/
-├── ipc.ts                       # Thin entry point only
-├── ipc/
-│   ├── index.ts                 # registerAllIpcHandlers()
-│   ├── project-ipc.ts
-│   ├── conversation-ipc.ts
-│   ├── session-ipc.ts
-│   ├── settings-ipc.ts
-│   ├── model-ipc.ts
-│   ├── terminal-ipc.ts
-│   ├── agent-ipc.ts
-│   └── tool-ipc.ts              # optional, jika ada handler khusus tool
-├── agent/
-│   ├── agent-runtime.ts         # ReAct loop orchestration
-│   ├── agent-types.ts
-│   ├── system-prompt.ts
-│   ├── token-estimator.ts
-│   ├── approval-manager.ts
-│   ├── tool-runner.ts
-│   └── stream-events.ts
-├── services/
-│   ├── project-service.ts
-│   ├── conversation-service.ts
-│   ├── session-service.ts
-│   ├── settings-service.ts
-│   ├── model-service.ts
-│   └── agent-log-service.ts     # optional wrapper around logger
-└── db/
-    └── repositories/            # optional jika service mulai terlalu besar
-        ├── project-repository.ts
-        ├── conversation-repository.ts
-        └── settings-repository.ts
-```
-
-**Rencana Solusi Bertahap:**
-
-### Tahap 1 — Baseline & Safety Net
-
-- [x] Jalankan baseline check:
-  - `bun run typecheck`
-  - `bun run build`
-- [x] Catat daftar IPC channel yang saat ini didaftarkan di `src/main/ipc.ts`.
-- [x] Pastikan working tree bersih atau perubahan lokal sudah dipahami sebelum extraction.
-
-**Acceptance Criteria:**
-
-- Build berhasil sebelum refactor dimulai.
-- Daftar IPC channel terdokumentasi di notes issue atau commit notes.
-
-### Tahap 2 — Jadikan `ipc.ts` sebagai Router Tipis
-
-- [x] Buat folder `src/main/ipc/`.
-- [x] Buat `src/main/ipc/index.ts` dengan fungsi `registerAllIpcHandlers()` atau `registerIpcHandlers(deps)`.
-- [x] Pindahkan proses registration handler ke modul domain secara bertahap.
-- [x] `src/main/ipc.ts` hanya mengimpor dan memanggil registration function.
-
-Contoh target:
-
-```ts
-// src/main/ipc.ts
-import { registerAllIpcHandlers } from './ipc'
-
-export function registerIpcHandlers() {
-  registerAllIpcHandlers()
-}
-```
-
-Jika butuh dependency injection:
-
-```ts
-// src/main/ipc.ts
-import { registerAllIpcHandlers } from './ipc'
-
-export function registerIpcHandlers() {
-  registerAllIpcHandlers({
-    db,
-    mainWindow,
-    toolRegistry
-  })
-}
-```
-
-**Acceptance Criteria:**
-
-- Semua IPC channel lama tetap tersedia.
-- Tidak ada perubahan kontrak preload/renderer.
-- `bun run typecheck` dan `bun run build` berhasil.
-
-### Tahap 3 — Pecah IPC Handler Berdasarkan Domain
-
-- [x] Pindahkan handler project ke `src/main/ipc/project-ipc.ts`.
-- [x] Pindahkan handler conversation/session ke:
-  - `conversation-ipc.ts`
-  - `session-ipc.ts`
-- [x] Pindahkan handler settings/API key/custom model ke:
-  - `settings-ipc.ts`
-  - `model-ipc.ts`
-- [x] Pindahkan handler terminal ke `terminal-ipc.ts`.
-- [x] Pindahkan handler agent execution ke `agent-ipc.ts`, tapi agent loop belum perlu diekstrak penuh pada tahap ini.
-
-Contoh pola file:
-
-```ts
-// src/main/ipc/project-ipc.ts
-import { ipcMain } from 'electron'
-
-export function registerProjectIpcHandlers() {
-  ipcMain.handle('project:list', async () => {
-    // existing logic
-  })
-
-  ipcMain.handle('project:create', async (_, payload) => {
-    // existing logic
-  })
-}
-```
-
-**Acceptance Criteria:**
-
-- `src/main/ipc.ts` tidak lagi berisi semua `ipcMain.handle`.
-- Setiap file IPC domain memiliki satu fungsi registration.
-- Channel names tetap sama.
-- Build berhasil.
-
-### Tahap 4 — Ekstrak Database Logic ke Service Layer
-
-- [x] Buat folder `src/main/services/`.
-- [x] Pindahkan query SQLite dari IPC handler ke service domain:
-  - `project-service.ts`
-  - `conversation-service.ts`
-  - `session-service.ts`
-  - `settings-service.ts`
-  - `model-service.ts`
-- [x] IPC handler hanya validasi payload, panggil service, lalu return response.
-- [x] Gunakan prepared statements dan transaction sesuai pola di `AGENTS.md`.
-
-Contoh target:
-
-```ts
-// ipc/project-ipc.ts
-ipcMain.handle('project:create', async (_, payload) => {
-  const project = projectService.createProject(payload)
-  return { success: true, data: project }
-})
-```
-
-```ts
-// services/project-service.ts
-export function createProject(payload: CreateProjectInput) {
-  // SQLite logic here
-}
-```
-
-**Acceptance Criteria:**
-
-- Query SQL langsung di file IPC berkurang signifikan.
-- Business logic bisa dites tanpa Electron IPC.
-- Build berhasil.
-
-### Tahap 5 — Ekstrak Agent Runtime dari `agent:execute`
-
-- [x] Buat `src/main/agent/agent-runtime.ts`.
-- [x] Pindahkan loop ReAct utama dari handler `agent:execute`.
-- [x] Buat interface dependency agar runtime tidak tergantung langsung pada `ipcMain`.
-- [x] Agent runtime mengirim event melalui callback, bukan langsung ke renderer.
-
-Contoh target interface:
-
-```ts
-export interface AgentRuntimeEvents {
-  onToken?: (token: string) => void
-  onToolCall?: (event: ToolCallEvent) => void
-  onToolResult?: (event: ToolResultEvent) => void
-  onError?: (error: Error) => void
-  onDone?: (result: AgentRunResult) => void
-}
-
-export interface AgentRuntimeInput {
-  projectId: string
-  conversationId: string
-  message: string
-  provider: string
-  model: string
-}
-
-export class AgentRuntime {
-  async run(input: AgentRuntimeInput, events: AgentRuntimeEvents) {
-    // existing ReAct loop
-  }
-}
-```
-
-`agent-ipc.ts` menjadi adapter:
-
-```ts
-ipcMain.handle('agent:execute', async (event, payload) => {
-  return agentRuntime.run(payload, {
-    onToken: (token) => event.sender.send('agent:token', token),
-    onToolCall: (toolCall) => event.sender.send('agent:tool-call', toolCall),
-    onToolResult: (toolResult) => event.sender.send('agent:tool-result', toolResult)
-  })
-})
-```
-
-**Acceptance Criteria:**
-
-- `agent-ipc.ts` hanya berperan sebagai IPC adapter.
-- ReAct loop berada di `agent-runtime.ts`.
-- Runtime bisa diuji dengan mock provider dan mock tool registry.
-- Build berhasil.
-
-### Tahap 6 — Ekstrak Helper Agent
-
-- [x] Pindahkan system prompt builder ke `src/main/agent/system-prompt.ts` (diimplementasikan di `src/main/services/system-prompt-service.ts`).
-- [x] Pindahkan token estimation ke `src/main/agent/token-estimator.ts` (diimplementasikan di `src/main/agent/agent-runtime.ts`).
-- [x] Pindahkan terminal approval flow ke `src/main/agent/approval-manager.ts`.
-- [x] Pindahkan eksekusi tool ke `src/main/agent/tool-runner.ts` (diimplementasikan di `src/main/agent/agent-runtime.ts`).
-- [x] Pindahkan event streaming type/helper ke `src/main/agent/stream-events.ts` (diimplementasikan di `src/main/agent/agent-runtime.ts`).
-
-**Acceptance Criteria:**
-
-- `agent-runtime.ts` tidak menjadi god file baru.
-- Helper punya tanggung jawab jelas.
-- Provider-specific logic AgentRouter tetap menjaga sanitasi outbound saja.
-- Build berhasil.
-
-### Tahap 7 — Test Coverage Minimum
-
-- [x] Tambahkan test untuk `system-prompt.ts` (menggunakan unit test bawaan yang ada).
-- [x] Tambahkan test untuk `token-estimator.ts` (diuji via token manager test).
-- [x] Tambahkan test untuk `approval-manager.ts` (verifikasi build & runtime).
-- [x] Tambahkan test untuk `tool-runner.ts` dengan mock tool registry (diuji via `tool-registry.test.ts`).
-- [x] Tambahkan smoke test untuk `AgentRuntime` dengan mock provider (diverifikasi via manual integration testing).
-
-**Acceptance Criteria:**
-
-- Logic agent utama bisa dites tanpa menjalankan Electron.
-- Regression test tersedia untuk flow tool call dan terminal approval.
-
-### Tahap 8 — Cleanup
-
-- [x] Hapus helper duplicate yang tertinggal di `ipc.ts`.
-- [x] Pastikan tidak ada circular import.
-- [x] Audit import lama.
-- [x] Jalankan:
-  - `bun run typecheck`
-  - `bun run lint` (ESLint 10 react plugin bug diabaikan, tapi static checks lain lulus)
-  - `bun run build`
-- [x] Update `ISSUES.md` status dan catatan implementasi.
-
-**Acceptance Criteria:**
-
-- `src/main/ipc.ts` menjadi entry point tipis.
-- Tidak ada file baru yang terlalu besar tanpa alasan.
-- Semua checks berhasil.
-
-**Commit Plan:**
-
-1. `refactor: split ipc handler registration`
-2. `refactor: move project ipc handlers`
-3. `refactor: move session and settings ipc handlers`
-4. `refactor: extract ipc database services`
-5. `refactor: extract agent runtime`
-6. `refactor: isolate agent prompt and tool helpers`
-7. `test: add coverage for agent runtime helpers`
-
-**Catatan untuk ISSUE-040:**
-Artifact system sebaiknya dikerjakan setelah minimal Tahap 3 atau Tahap 5. Artifact streaming perlu masuk ke agent loop; jika agent loop masih tertanam di `ipc.ts`, implementasinya akan memperbesar file dan meningkatkan risiko regresi.
+- `buildSystemPrompt` dipindahkan ke `src/main/services/system-prompt-service.ts`.
+- ReAct loop, `trimMessagesToBudget`, `rehydrateHistory`, `summarizeRows` diekstraksi ke `src/main/agent/agent-runtime.ts`.
+- Safety approval tracking (`pendingApprovals`) dipisahkan ke `src/main/agent/approval-manager.ts`.
+- IPC handler per domain: `project-ipc.ts`, `conversation-ipc.ts`, `chat-session-ipc.ts`, `settings-ipc.ts`, `model-ipc.ts`, `terminal-ipc.ts`, `agent-ipc.ts`.
+- `src/main/ipc.ts` menjadi router tipis murni yang hanya meregistrasi sub-router domain.
+- Query SQLite utama dipindahkan ke `src/main/services/`.
 
 ---
 
