@@ -214,3 +214,21 @@ export function sanitizeToolsForAgentRouter(tools: unknown[]): unknown[] {
     }
   })
 }
+
+/**
+ * Strips DSML tool_calls blocks and other DSML tags from AgentRouter assistant responses
+ * to prevent raw XML-like DSML text from being rendered in the chat bubble.
+ */
+export function stripDsml(text: string): string {
+  if (!text) return text
+  // Remove full tool_calls blocks
+  let cleaned = text.replace(
+    /<\s*\|\s*DSML\s*\|\s*\|\s*tool_calls\b[\s\S]*?<\/\s*\|\s*DSML\s*\|\s*\|\s*tool_calls\s*>/gi,
+    ''
+  )
+  // Remove unclosed tool_calls blocks at the end
+  cleaned = cleaned.replace(/<\s*\|\s*DSML\s*\|\s*\|\s*tool_calls\b[\s\S]*$/gi, '')
+  // Remove any remaining individual DSML tags
+  cleaned = cleaned.replace(/<\/?\s*\|\s*DSML\s*\|\s*\|[\s\S]*?>/gi, '')
+  return cleaned.trim()
+}

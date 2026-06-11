@@ -1,74 +1,168 @@
-# Rencana Implementasi: Dynamic Chart Data Sandbox
+# Handoff Plan: Message UI/UX Finalization
 
-# Rencana ini dibuat setelah selesai fitur Mermaid dan Chart Rendering.
+## Current State
 
-Rencana ini menambahkan fitur **Interactive Data Sandbox** untuk visualisasi grafik (Chart). Fitur ini memungkinkan pengguna mengedit data angka dan label secara langsung di dalam tabel pada tab **Data**, yang secara instan memperbarui render grafik visual secara _real-time_, memperbarui ekspor berkas CSV, serta memperbarui unduhan gambar PNG chart.
+Perubahan UI/UX message sedang berada di working tree dan **belum boleh dianggap selesai**.
+Turn terakhir terputus setelah implementasi outline response, reduced motion, serta metadata
+tool-call. Formatter, typecheck, test, build, dan smoke test belum dijalankan untuk patch terakhir.
 
-## Keputusan Desain & Alur Data (State Hoisting)
+Jangan revert perubahan yang sudah ada. Lanjutkan dari working tree saat ini.
 
-Untuk mengimplementasikan sandbox data interaktif ini secara bersih dan mengikuti prinsip arsitektur React, alur data diatur sebagai berikut:
+## Fitur yang Sudah Diimplementasikan
 
-1. **State Hoisting ke Parent (`ChartPreview`)**:
-   - `ChartPreview` akan mengelola state `localSpec` (bertipe `NormalizedChartSpec | null`).
-   - State ini diinisialisasi ketika spesifikasi JSON grafik dari model berhasil divalidasi dan dinormalisasi.
-   - Jika prop `source` berubah (misalnya ada pesan baru atau pembaruan prompt dari user), state `localSpec` akan diatur ulang (_reset_) ke spesifikasi awal yang baru.
+### Response Markdown
 
-2. **Kompilasi Dinamis**:
-   - Konfigurasi rendering Chart.js (`chartConfig`) akan dihitung secara dinamis menggunakan React `useMemo` dengan dependensi state `localSpec`.
-   - Perubahan data pada `localSpec` akan langsung memicu penghitungan ulang opsi dan data grafik untuk kemudian di-render ulang oleh canvas.
+- Lebar baca teks dibatasi sekitar `76ch`, sedangkan tabel dan code block tetap dapat memakai
+  lebar message.
+- Heading, paragraph, list, blockquote, inline code, dan separator memiliki spacing lebih rapat.
+- Tabel menggunakan minimum width dan horizontal scroll agar kolom tidak gepeng.
+- Tabel panjang memiliki vertical viewport dan sticky header.
+- Tabel memiliki tombol copy.
+- Respons dengan minimal tiga heading memiliki collapsible response outline.
 
-3. **Callback Pembaruan Tabel**:
-   - `ChartPreview` akan meneruskan fungsi handler `onCellChange(rowIndex: number, colIndex: number, newValue: string)` ke `RichPreviewShell` sebagai properti opsional.
-   - Di dalam `RichPreviewShell` (tab **Data**), baris-baris tabel tidak lagi bersifat statis melainkan dirender menggunakan elemen `<input>` dengan border tipis transparan yang akan memicu `onCellChange` saat mendeteksi event `onChange` atau `onBlur`.
-   - **Validasi Tipe Data**:
-     - Kolom pertama (`colIndex === 0`) menerima input teks biasa untuk mengedit **Label** kategori grafik.
-     - Kolom berikutnya (`colIndex > 0`) menerima input tipe `number` untuk mengedit **Nilai Kuantitatif** pada dataset terkait. Input kosong atau tidak valid akan secara otomatis dinormalisasi menjadi `null` atau `0`.
+### Thinking dan Tool Calls
 
-4. **Sinkronisasi Ekspor & Unduhan**:
-   - Tombol **Export CSV** di `RichPreviewShell` menggunakan properti `tableData` yang diperbarui secara dinamis oleh `localSpec`. Berkas CSV yang diunduh akan otomatis berisi modifikasi terbaru.
-   - Tombol **Download PNG** mereferensikan elemen `<canvas>` dari DOM. Karena kanvas secara otomatis di-render ulang berdasarkan state grafik yang ter-update, berkas gambar PNG yang diunduh akan otomatis merefleksikan perubahan visual terbaru.
+- Urutan message: `Thinking -> Tool calls -> Answer`.
+- Thinking dan tool-call panel memakai lebar 60% pada layar lebar dan 100% pada layar sempit.
+- Reasoning panjang memiliki preview delapan baris, expand/collapse per step, dan expand all.
+- Tool calls panjang memiliki internal vertical scroll.
+- Tool arguments dan result memiliki horizontal overflow indicator serta tombol copy.
+- Helper baru:
+  `src/renderer/src/components/ui/horizontal-overflow.tsx`.
 
----
+### Patch Terakhir yang Belum Diverifikasi
 
-## Rencana Perubahan Kode
+- Migration `016_add_tool_call_metadata` menambah:
+  - `tool_calls.duration_ms`
+  - `tool_calls.result_size_bytes`
+- Runtime meneruskan `toolCallId`, duration, result size, dan status `failed`.
+- Renderer menampilkan metadata seperti `completed · 180 ms · 4.2 KB`.
+- Tool result yang memiliki field `error` ditandai failed dan otomatis dibuka satu kali.
+- Global `prefers-reduced-motion` ditambahkan.
+- Response outline ditambahkan ke Markdown renderer.
 
-### Component Layer
+## Langkah Berikutnya
 
-#### [MODIFY] [RichPreviewShell.tsx](file:///Users/laluibnu/Ngoding/personal/MyAgent/src/renderer/src/components/rich-preview/RichPreviewShell.tsx)
+### 1. Format dan Periksa Patch
 
-- Menambahkan opsional prop `onCellChange?: (rIdx: number, cIdx: number, val: string) => void` pada interface `RichPreviewShellProps`.
-- Mengubah tabel render di tab **Data**:
-  - Kolom label (`cIdx === 0`): Merender `<input type="text" className="w-full bg-transparent border-0 border-b border-transparent focus:border-border focus:ring-0 focus:outline-hidden py-0.5 px-1 font-sans text-foreground" />`
-  - Kolom nilai (`cIdx > 0`): Merender `<input type="number" className="w-full bg-transparent border-0 border-b border-transparent focus:border-border focus:ring-0 focus:outline-hidden py-0.5 px-1 font-mono text-foreground" />`
-  - Menghubungkan input dengan callback `onCellChange(rIdx, cIdx, e.target.value)`.
-- Menambahkan indikator visual halus berupa teks ketikan _"Modifikasi Aktif"_ di sebelah kanan judul grafik jika data terdeteksi telah disunting oleh pengguna.
+```bash
+bunx prettier --write \
+  packages/shared/src/types/ipc.d.ts \
+  src/main/agent/agent-runtime.ts \
+  src/main/db.ts \
+  src/main/ipc/tool-call-ipc.ts \
+  src/main/services/conversation-service.ts \
+  src/preload/index.ts \
+  src/renderer/src/components/ToolCallsAccordion.tsx \
+  src/renderer/src/components/chat/ChatMessageList.tsx \
+  src/renderer/src/components/chat/MessageItem.tsx \
+  src/renderer/src/components/markdown/MarkdownRenderer.tsx \
+  src/renderer/src/components/markdown/StandardCodeBlock.tsx \
+  src/renderer/src/components/ui/horizontal-overflow.tsx \
+  src/renderer/src/hooks/chat/useAgentExecution.ts \
+  src/renderer/src/hooks/chat/useChatToolCalls.ts \
+  src/renderer/src/index.css \
+  src/renderer/src/types/chat.ts
 
-#### [MODIFY] [ChartPreview.tsx](file:///Users/laluibnu/Ngoding/personal/MyAgent/src/renderer/src/components/rich-preview/ChartPreview.tsx)
+git diff --check
+```
 
-- Mengubah state `normalized` menjadi state dinamis `localSpec`.
-- Menambahkan fungsi callback `handleCellChange(rIdx: number, cIdx: number, val: string)`:
-  - Membuat salinan mendalam (_deep copy_) dari `localSpec`.
-  - Jika `cIdx === 0`, ubah label pada indeks `rIdx` di `labels` dan sinkronisasikan dengan baris pertama data tabel.
-  - Jika `cIdx > 0`, ubah nilai numerik pada dataset indeks `cIdx - 1` di baris `rIdx`. Konversi nilai masukan ke `number` atau `null`.
-  - Regenerasi `tableData` di dalam salinan spesifikasi tersebut.
-  - Perbarui state `localSpec`.
-- Meneruskan `localSpec.tableData` dan callback `handleCellChange` ke `<RichPreviewShell>`.
+### 2. Jalankan Verifikasi Otomatis
 
----
+```bash
+bun run typecheck
+bun run test:run
+bun run build
+```
 
-## Rencana Verifikasi
+`bun run lint` kemungkinan masih gagal karena incompatibility existing antara ESLint 10 dan
+`eslint-plugin-react`. Catat error tersebut, tetapi jangan menganggapnya sebagai regresi patch
+sebelum rule berhasil memindai source.
 
-### Pengujian Otomatis
+### 3. Perbaiki Error yang Paling Mungkin
 
-- Jalankan pemeriksaan tipe: `npm run typecheck`
-- Jalankan unit test: `npm run test:run`
-- Jalankan build produksi: `npm run build`
+Periksa area berikut jika typecheck/build gagal:
 
-### Verifikasi Manual
+1. `useAgentExecution.ts`
+   - Pastikan object mapping persisted tool calls memiliki comma yang benar.
+   - Pastikan event `onToolCall` dan `onToolCallComplete` memakai `toolCallId`.
 
-1. Minta asisten AI membuat grafik data, contoh: grafik garis penjualan bulanan.
-2. Buka tab **Data** pada visualizer grafik tersebut.
-3. Coba ubah salah satu nilai angka penjualan bulan tertentu (misal dari `150` menjadi `500`).
-4. Pastikan grafik visual pada tab **Preview** langsung ber-update menampilkan grafik yang melesat tinggi di bulan tersebut secara instan.
-5. Unduh grafik tersebut sebagai gambar PNG, dan pastikan gambar yang diunduh menampilkan grafik hasil modifikasi (`500`).
-6. Ekspor data ke CSV, dan pastikan file CSV berisi angka terbaru (`500`).
+2. `packages/shared/src/types/ipc.d.ts` dan `src/preload/index.ts`
+   - Sinkronkan status tool menjadi `'executing' | 'completed' | 'failed'`.
+   - Sinkronkan `durationMs` dan `resultSizeBytes`.
+
+3. `MarkdownRenderer.tsx`
+   - Periksa penggunaan `useId`, heading ID, dan response outline.
+   - Pastikan heading dengan nama sama mendapat ID unik.
+
+4. Migration 016
+   - Jalankan aplikasi sekali dan pastikan migration berhasil.
+   - Jangan mengubah migration lama yang sudah pernah dijalankan.
+
+### 4. Tambahkan Test Terfokus
+
+Minimal tambahkan test untuk helper yang mudah dipisahkan:
+
+- Parsing Markdown heading:
+  - mengabaikan heading di fenced code block;
+  - hanya mengambil `h1` sampai `h3`;
+  - menangani duplicate heading ID.
+- Formatting tool metadata:
+  - duration dalam ms dan detik;
+  - ukuran B, KB, dan MB;
+  - result dengan field `error` menghasilkan status failed.
+
+Jika helper masih berada di dalam component, ekstrak ke file utility kecil agar dapat dites tanpa
+merender seluruh Electron UI.
+
+### 5. Smoke Test Electron
+
+```bash
+bun run dev
+```
+
+Uji skenario berikut:
+
+1. Respons memiliki minimal tiga heading:
+   - outline muncul;
+   - klik item menuju heading yang benar;
+   - duplicate heading tidak menuju elemen yang sama.
+
+2. Tabel besar:
+   - sticky header tetap terlihat ketika scroll vertikal;
+   - fade/arrow horizontal muncul hanya ketika overflow;
+   - tombol copy menghasilkan isi tabel.
+
+3. Tool sukses:
+   - duration dan result size tampil;
+   - arguments/result dapat dicopy;
+   - tool dengan nama sama pada step yang sama tidak saling menimpa.
+
+4. Tool gagal:
+   - status merah `failed`;
+   - detail otomatis terbuka satu kali;
+   - error utama terlihat tanpa membaca JSON penuh;
+   - pengguna tetap dapat menutup detail secara manual.
+
+5. Reduced motion:
+   - aktifkan reduce motion di OS;
+   - pulse, smooth scroll, dan accordion tidak memakai animasi panjang.
+
+### 6. Review Akhir
+
+```bash
+git status --short
+git diff --stat
+git diff
+```
+
+Pastikan tidak ada file preview sementara di `scratch/`, tidak ada generated build artifact yang
+ikut berubah, dan jangan membuat commit kecuali diminta user.
+
+## Catatan Arsitektur
+
+- Penyatuan reasoning dan tool calls menjadi satu chronological activity timeline belum dilakukan.
+  Itu membutuhkan schema event ordering dan persistensi baru, sehingga sebaiknya menjadi task
+  terpisah.
+- Collapse untuk respons ekstrem lebih dari sekitar 200 baris juga belum dibuat.
+- Keyboard navigation antar-heading/tool-step belum dibuat.

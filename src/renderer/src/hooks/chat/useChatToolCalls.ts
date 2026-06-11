@@ -37,7 +37,9 @@ export function useChatToolCalls({ messages, projectId }: Options) {
                     ? JSON.parse(tc.tool_result)
                     : tc.tool_result
                   : undefined,
-                status: tc.status
+                status: tc.status,
+                durationMs: tc.duration_ms ?? undefined,
+                resultSizeBytes: tc.result_size_bytes ?? undefined
               }))
             }
           } catch (error) {

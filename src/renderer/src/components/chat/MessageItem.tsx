@@ -175,13 +175,11 @@ const MessageItem = memo(function MessageItem({
       ) : (
         <div
           className={`group flex flex-col gap-1 min-w-0 ${
-            msg.role === 'user' ? 'max-w-[80%] items-end' : 'max-w-[90%] items-start'
+            msg.role === 'user'
+              ? 'max-w-[80%] items-end'
+              : 'w-full max-w-[88rem] self-center items-start'
           }`}
         >
-          {msg.role === 'assistant' && toolCalls && toolCalls.length > 0 && (
-            <ToolCallsAccordion toolCalls={toolCalls} />
-          )}
-
           {msg.role === 'assistant' &&
             ((msg.reasoningParts && msg.reasoningParts.length > 0) || msg.reasoning) && (
               <ReasoningBlock
@@ -200,6 +198,10 @@ const MessageItem = memo(function MessageItem({
                 responseDurationMs={msg.responseDurationMs}
               />
             )}
+
+          {msg.role === 'assistant' && toolCalls && toolCalls.length > 0 && (
+            <ToolCallsAccordion toolCalls={toolCalls} />
+          )}
 
           <div
             className={`w-full text-sm leading-relaxed break-words [word-break:break-word] ${
@@ -339,7 +341,7 @@ function ReasoningBlock({
   }
 
   return (
-    <div className="w-full border-l border-border/70 pl-3">
+    <div className="w-full min-w-0 self-start border-l border-border/70 pl-2.5 xl:w-3/5">
       <button
         type="button"
         onClick={() => setOpen((prev) => !prev)}
@@ -376,7 +378,7 @@ function ReasoningBlock({
       </button>
 
       {open && (
-        <div className="mb-1 ml-[18px] mt-0.5 border-l border-border/50 pl-3">
+        <div className="mb-0.5 ml-[18px] mt-0.5 min-w-0 border-l border-border/50 pl-3">
           {longPartIds.size >= 2 && (
             <div className="mb-2 flex justify-end">
               <button
@@ -499,9 +501,9 @@ function ReasoningPartSection({
 
           <p
             ref={contentRef}
-            className={`whitespace-pre-wrap px-2 py-2 text-muted-foreground/90 ${
+            className={`max-w-full overflow-x-auto overscroll-contain px-2 py-2 whitespace-pre-wrap text-muted-foreground/90 [overflow-wrap:normal] [scrollbar-gutter:stable] ${
               isCollapsible && !isExpanded
-                ? 'overflow-hidden [display:-webkit-box] [-webkit-box-orient:vertical] [-webkit-line-clamp:8]'
+                ? 'overflow-x-hidden [display:-webkit-box] [-webkit-box-orient:vertical] [-webkit-line-clamp:8]'
                 : ''
             }`}
           >
@@ -517,7 +519,10 @@ function ReasoningPartSection({
             />
             {label}
           </p>
-          <p ref={contentRef} className="whitespace-pre-wrap text-muted-foreground/90">
+          <p
+            ref={contentRef}
+            className="max-w-full overflow-x-auto overscroll-contain whitespace-pre-wrap text-muted-foreground/90 [overflow-wrap:normal] [scrollbar-gutter:stable]"
+          >
             {part.content}
           </p>
         </>

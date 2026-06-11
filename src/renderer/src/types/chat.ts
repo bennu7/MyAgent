@@ -5,6 +5,8 @@ export interface ToolCall {
   toolArgs: Record<string, unknown>
   toolResult?: unknown
   status: 'executing' | 'completed' | 'failed'
+  durationMs?: number
+  resultSizeBytes?: number
 }
 
 export interface ReasoningPart {

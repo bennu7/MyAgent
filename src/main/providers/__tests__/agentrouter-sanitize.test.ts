@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { detectBlockedPatterns, sanitizeForAgentRouter } from '../agentrouter-sanitize'
+import { detectBlockedPatterns, sanitizeForAgentRouter, stripDsml } from '../agentrouter-sanitize'
 
 const cases: Array<{ label: string; input: string }> = [
   {
@@ -63,5 +63,28 @@ describe('AgentRouter Sanitization (ISSUE-032)', () => {
     const isOk = blockedAfter.length === 0 || isAllowedStandalone
 
     expect(isOk).toBe(true)
+  })
+})
+
+describe('stripDsml', () => {
+  it('should return empty/original if input is empty or has no DSML tags', () => {
+    expect(stripDsml('')).toBe('')
+    expect(stripDsml('Hello World')).toBe('Hello World')
+  })
+
+  it('should remove completed tool_calls blocks', () => {
+    const input =
+      'Hello < | DSML | | tool_calls> < | DSML | | invoke name="foo">... </ | DSML | | invoke> </ | DSML | | tool_calls> World'
+    expect(stripDsml(input)).toBe('Hello  World')
+  })
+
+  it('should remove incomplete tool_calls blocks at the end', () => {
+    const input = 'Hello < | DSML | | tool_calls> < | DSML | | invoke name="foo">...'
+    expect(stripDsml(input)).toBe('Hello')
+  })
+
+  it('should remove remaining individual DSML tags', () => {
+    const input = 'Hello < | DSML | | tag> World'
+    expect(stripDsml(input)).toBe('Hello  World')
   })
 })

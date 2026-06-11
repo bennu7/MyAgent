@@ -1,15 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
-import { ChevronDown, ChevronRight, Wrench } from 'lucide-react'
+import { Check, ChevronDown, ChevronRight, Copy, Wrench } from 'lucide-react'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from './ui/collapsible'
-
-interface ToolCall {
-  id: string
-  step: number
-  toolName: string
-  toolArgs: Record<string, unknown>
-  toolResult?: unknown
-  status: 'executing' | 'completed' | 'failed'
-}
+import { HorizontalOverflow } from './ui/horizontal-overflow'
+import { ToolCall } from '../types/chat'
 
 interface Props {
   toolCalls: ToolCall[]
@@ -31,12 +24,65 @@ function StatusDot({ status }: { status: ToolCall['status'] }): React.JSX.Elemen
   return <span className="size-1.5 rounded-full bg-success" aria-hidden />
 }
 
+function formatToolDetail(value: unknown): string {
+  return typeof value === 'string' ? value : JSON.stringify(value ?? null, null, 2)
+}
+
+import {
+  formatToolDuration,
+  formatResultSize,
+  getToolErrorSummary
+} from '../lib/tool-metadata-utils'
+
+function ToolDetailBlock({ label, value }: { label: string; value: unknown }): React.JSX.Element {
+  const [copied, setCopied] = useState(false)
+  const formattedValue = formatToolDetail(value)
+
+  const handleCopy = async () => {
+    try {
+      await navigator.clipboard.writeText(formattedValue)
+      setCopied(true)
+      window.setTimeout(() => setCopied(false), 1600)
+    } catch (error) {
+      console.error('Failed to copy tool detail:', error)
+    }
+  }
+
+  return (
+    <div className="min-w-0">
+      <div className="mb-1 flex items-center justify-between gap-2">
+        <p className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground/70">
+          {label}
+        </p>
+        <button
+          type="button"
+          onClick={handleCopy}
+          aria-label={`Copy tool ${label.toLowerCase()}`}
+          title={`Copy ${label.toLowerCase()}`}
+          className="rounded p-1 text-muted-foreground/60 transition-colors hover:bg-foreground/[0.05] hover:text-foreground"
+        >
+          {copied ? <Check className="size-3 text-success" /> : <Copy className="size-3" />}
+        </button>
+      </div>
+      <HorizontalOverflow
+        ariaLabel={`${label} content`}
+        className="max-h-40 rounded-md border border-border/40 bg-foreground/[0.03]"
+      >
+        <pre className="min-w-max p-2 font-mono text-[10px] leading-relaxed whitespace-pre text-foreground/90">
+          {formattedValue}
+        </pre>
+      </HorizontalOverflow>
+    </div>
+  )
+}
+
 export default function ToolCallsAccordion({ toolCalls }: Props): React.JSX.Element {
   const hasRunningTool = toolCalls.some((toolCall) => toolCall.status === 'executing')
   const isLongList = toolCalls.length > LONG_TOOL_CALL_LIST_THRESHOLD
   const [isOpen, setIsOpen] = useState(hasRunningTool || !isLongList)
   const [expandedToolCalls, setExpandedToolCalls] = useState<Set<string>>(new Set())
   const listRef = useRef<HTMLDivElement>(null)
+  const autoExpandedFailuresRef = useRef<Set<string>>(new Set())
   const latestToolCallId = toolCalls.at(-1)?.id
 
   useEffect(() => {
@@ -55,6 +101,24 @@ export default function ToolCallsAccordion({ toolCalls }: Props): React.JSX.Elem
 
     return () => cancelAnimationFrame(frame)
   }, [hasRunningTool, isOpen, latestToolCallId])
+
+  useEffect(() => {
+    const failedToolCallIds = toolCalls
+      .filter(
+        (toolCall) =>
+          toolCall.status === 'failed' && !autoExpandedFailuresRef.current.has(toolCall.id)
+      )
+      .map((toolCall) => toolCall.id)
+    if (failedToolCallIds.length === 0) return
+
+    setIsOpen(true)
+    failedToolCallIds.forEach((toolCallId) => autoExpandedFailuresRef.current.add(toolCallId))
+    setExpandedToolCalls((current) => {
+      const next = new Set(current)
+      failedToolCallIds.forEach((toolCallId) => next.add(toolCallId))
+      return next
+    })
+  }, [toolCalls])
 
   const toggleToolCall = (toolCallId: string) => {
     setExpandedToolCalls((prev) => {
@@ -75,7 +139,7 @@ export default function ToolCallsAccordion({ toolCalls }: Props): React.JSX.Elem
     <Collapsible
       open={isOpen}
       onOpenChange={setIsOpen}
-      className="mt-2 mb-1 w-full border-l border-border/70 pl-3"
+      className="mt-1 mb-0.5 w-full min-w-0 self-start border-l border-border/70 pl-2.5 xl:w-3/5"
     >
       <CollapsibleTrigger asChild>
         <button
@@ -109,6 +173,9 @@ export default function ToolCallsAccordion({ toolCalls }: Props): React.JSX.Elem
         >
           {toolCalls.map((toolCall) => {
             const isExpanded = expandedToolCalls.has(toolCall.id)
+            const durationLabel = formatToolDuration(toolCall.durationMs)
+            const sizeLabel = formatResultSize(toolCall.resultSizeBytes)
+            const errorSummary = getToolErrorSummary(toolCall.toolResult)
 
             return (
               <div key={toolCall.id} data-tool-call-id={toolCall.id}>
@@ -132,32 +199,23 @@ export default function ToolCallsAccordion({ toolCalls }: Props): React.JSX.Elem
                       ? 'running'
                       : toolCall.status === 'failed'
                         ? 'failed'
-                        : `step ${toolCall.step}`}
+                        : 'completed'}
+                    {durationLabel ? ` · ${durationLabel}` : ''}
+                    {sizeLabel ? ` · ${sizeLabel}` : ''}
                   </span>
                 </button>
 
                 {isExpanded && (
-                  <div className="mb-1 ml-[18px] mt-0.5 space-y-2 border-l border-border/50 pl-3">
-                    <div>
-                      <p className="mb-1 text-[10px] font-medium uppercase tracking-wide text-muted-foreground/70">
-                        Arguments
-                      </p>
-                      <pre className="max-h-40 overflow-auto rounded-md bg-foreground/[0.03] p-2 text-[10px] leading-relaxed text-foreground/90">
-                        {JSON.stringify(toolCall.toolArgs, null, 2)}
-                      </pre>
-                    </div>
+                  <div className="mb-1 ml-[18px] mt-0.5 min-w-0 space-y-2 border-l border-border/50 pl-3">
+                    {errorSummary && (
+                      <div className="rounded-md border border-destructive/30 bg-destructive/10 px-2.5 py-2 text-[11px] leading-relaxed text-destructive">
+                        {errorSummary}
+                      </div>
+                    )}
+                    <ToolDetailBlock label="Arguments" value={toolCall.toolArgs} />
 
                     {toolCall.toolResult !== undefined && (
-                      <div>
-                        <p className="mb-1 text-[10px] font-medium uppercase tracking-wide text-muted-foreground/70">
-                          Result
-                        </p>
-                        <pre className="max-h-40 overflow-auto rounded-md bg-foreground/[0.03] p-2 text-[10px] leading-relaxed text-foreground/90">
-                          {typeof toolCall.toolResult === 'string'
-                            ? toolCall.toolResult
-                            : JSON.stringify(toolCall.toolResult ?? null, null, 2)}
-                        </pre>
-                      </div>
+                      <ToolDetailBlock label="Result" value={toolCall.toolResult} />
                     )}
                   </div>
                 )}

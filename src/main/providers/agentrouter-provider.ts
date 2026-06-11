@@ -13,7 +13,8 @@ import {
   AGENTROUTER_MAX_TOOL_MESSAGE_CHARS,
   capAgentRouterMessages,
   sanitizeForAgentRouter,
-  sanitizeToolsForAgentRouter
+  sanitizeToolsForAgentRouter,
+  stripDsml
 } from './agentrouter-sanitize'
 import { firstNonBlank, shouldPreserveReasoningContent } from './reasoning-utils'
 
@@ -312,7 +313,7 @@ export class AgentRouterProvider implements ModelProvider {
     const toolCalls: ToolCall[] = []
 
     if (choice.message.content) {
-      text = choice.message.content.replace(/deep-seek/gi, 'DeepSeek')
+      text = stripDsml(choice.message.content.replace(/deep-seek/gi, 'DeepSeek'))
     }
 
     const rawReasoning = firstNonBlank(choice.message.reasoning_content, choice.message.reasoning)

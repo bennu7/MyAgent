@@ -85,6 +85,7 @@ export function useAgentExecution({
 
     const unsubscribeToolCall = window.api.agent.onToolCall(
       (data: {
+        toolCallId: string
         step: number
         toolName: string
         toolArgs: Record<string, unknown>
@@ -98,7 +99,7 @@ export function useAgentExecution({
         if (!assistantMsgId) return
 
         const sessionToolCalls = toolCallsRef.current[sid] || {}
-        const toolCallId = `tool-${data.step}-${data.toolName}`
+        const toolCallId = data.toolCallId
         sessionToolCalls[toolCallId] = {
           id: toolCallId,
           step: data.step,
@@ -113,12 +114,15 @@ export function useAgentExecution({
 
     const unsubscribeToolCallComplete = window.api.agent.onToolCallComplete(
       (data: {
+        toolCallId: string
         step: number
         toolName: string
         toolArgs: Record<string, unknown>
         messageId: string
-        status: 'completed'
+        status: 'completed' | 'failed'
         result: unknown
+        durationMs: number
+        resultSizeBytes: number
         sessionId?: string
       }) => {
         const sid = data.sessionId || activeSessionId
@@ -127,10 +131,12 @@ export function useAgentExecution({
         if (!assistantMsgId) return
 
         const sessionToolCalls = toolCallsRef.current[sid] || {}
-        const toolCallId = `tool-${data.step}-${data.toolName}`
+        const toolCallId = data.toolCallId
         if (sessionToolCalls[toolCallId]) {
-          sessionToolCalls[toolCallId].status = 'completed'
+          sessionToolCalls[toolCallId].status = data.status
           sessionToolCalls[toolCallId].toolResult = data.result
+          sessionToolCalls[toolCallId].durationMs = data.durationMs
+          sessionToolCalls[toolCallId].resultSizeBytes = data.resultSizeBytes
           setLiveToolCalls(assistantMsgId, Object.values(sessionToolCalls))
         }
       }
@@ -220,7 +226,9 @@ export function useAgentExecution({
                       ? JSON.parse(tc.tool_result)
                       : tc.tool_result
                     : undefined,
-                  status: tc.status
+                  status: tc.status,
+                  durationMs: tc.duration_ms ?? undefined,
+                  resultSizeBytes: tc.result_size_bytes ?? undefined
                 }))
 
                 replacePersistedToolCalls(persistedAssistantId, formattedToolCalls)
