@@ -174,6 +174,8 @@ export class OpenRouterProvider implements ModelProvider {
       choices: Array<{
         message: {
           content: string | null
+          reasoning?: string | null
+          reasoning_content?: string | null
           tool_calls?: Array<{
             id: string
             type: string
@@ -192,6 +194,9 @@ export class OpenRouterProvider implements ModelProvider {
       text = choice.message.content
     }
 
+    const rawReasoning = choice.message.reasoning ?? choice.message.reasoning_content
+    const reasoning = rawReasoning?.trim() ? rawReasoning : undefined
+
     if (choice.message.tool_calls) {
       for (const tc of choice.message.tool_calls) {
         if (tc.type === 'function') {
@@ -206,6 +211,7 @@ export class OpenRouterProvider implements ModelProvider {
 
     return {
       text,
+      reasoning,
       toolCalls: toolCalls.length > 0 ? toolCalls : undefined,
       finishReason: 'stop',
       usage: {

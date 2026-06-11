@@ -78,6 +78,7 @@ export default function ChatPanel({
   const messagesEndRef = useRef<HTMLDivElement>(null)
   const scrollContainerRef = useRef<HTMLDivElement>(null)
   const prevMessageCountRef = useRef<number>(0)
+  const forceScrollOnNextMessageRef = useRef(false)
   const prevSessionIdRef = useRef<string | null>(null)
   const scrollRafRef = useRef<number | null>(null)
   const prevIsSearchActiveRef = useRef(false)
@@ -619,7 +620,13 @@ export default function ChatPanel({
       const isNear = isNearBottom(el)
       const hasNewMessages = messages.length > prevMessageCountRef.current
 
-      if (isNear) {
+      // A freshly sent user prompt always pulls the view to the bottom smoothly,
+      // even if the user had scrolled up (mirrors the scroll-to-bottom button).
+      if (forceScrollOnNextMessageRef.current && hasNewMessages) {
+        forceScrollOnNextMessageRef.current = false
+        setHasUnreadNewMessages(false)
+        scrollContainerToBottom(el, 'smooth')
+      } else if (isNear) {
         if (hasNewMessages) {
           scrollContainerToBottom(el, 'smooth')
         } else if (isLoading) {
@@ -751,6 +758,7 @@ export default function ChatPanel({
       }
 
       refreshTokenBase()
+      forceScrollOnNextMessageRef.current = true
       await handleSend(trimmed, () => {})
     } catch (err: unknown) {
       const errMsg = err instanceof Error ? err.message : 'Unknown error'
@@ -788,6 +796,7 @@ export default function ChatPanel({
     }
 
     handleSend(rawVal, () => setInput(''))
+    forceScrollOnNextMessageRef.current = true
   }
 
   const hasApiKey = Object.values(providers).some((p: any) => p.apiKey)

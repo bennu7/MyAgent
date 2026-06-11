@@ -11,6 +11,8 @@ export interface Message {
   id: string
   role: 'user' | 'assistant' | 'tool'
   content: string
+  /** Model reasoning / chain-of-thought, shown in a collapsible block above the answer. */
+  reasoning?: string
   agentName?: string
   timestamp: Date
   toolName?: string

@@ -18,6 +18,7 @@ export interface ConversationRow {
   is_archived?: number | null
   is_compacted?: number | null
   duration_ms?: number | null
+  reasoning?: string | null
 }
 
 export class ConversationService {
@@ -31,11 +32,12 @@ export class ConversationService {
     outputTokens?: number,
     isSummary: boolean = false,
     durationMs?: number,
-    messageId?: string
+    messageId?: string,
+    reasoning?: string
   ): string {
     const id = messageId ?? randomUUID()
     db.prepare(
-      'INSERT INTO conversations (id, session_id, project_id, agent_id, role, content, input_tokens, output_tokens, is_summary, is_archived, duration_ms, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, CURRENT_TIMESTAMP)'
+      'INSERT INTO conversations (id, session_id, project_id, agent_id, role, content, input_tokens, output_tokens, is_summary, is_archived, duration_ms, reasoning, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, CURRENT_TIMESTAMP)'
     ).run(
       id,
       sessionId,
@@ -46,7 +48,8 @@ export class ConversationService {
       inputTokens ?? null,
       outputTokens ?? null,
       isSummary ? 1 : 0,
-      durationMs ?? null
+      durationMs ?? null,
+      reasoning ?? null
     )
     logConversationSave(projectId, agentId, id, role, content.length)
     chatSessionService.touchSession(sessionId)

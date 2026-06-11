@@ -1,5 +1,5 @@
-import { memo, useState, useCallback } from 'react'
-import { Check, Copy, Pencil, Layers } from 'lucide-react'
+import { memo, useState, useCallback, useEffect } from 'react'
+import { Check, Copy, Pencil, Layers, Brain, ChevronRight } from 'lucide-react'
 import { Message, ToolCall } from '../../types/chat'
 import ToolCallsAccordion from '../ToolCallsAccordion'
 import MarkdownResponse from '../MarkdownResponse'
@@ -182,6 +182,13 @@ const MessageItem = memo(function MessageItem({
             <ToolCallsAccordion toolCalls={toolCalls} />
           )}
 
+          {msg.role === 'assistant' && msg.reasoning && (
+            <ReasoningBlock
+              reasoning={msg.reasoning}
+              isThinking={isLoading && !msg.content.trim()}
+            />
+          )}
+
           <div
             className={`w-full text-sm leading-relaxed break-words [word-break:break-word] ${
               msg.role === 'user'
@@ -250,6 +257,70 @@ const MessageItem = memo(function MessageItem({
     </div>
   )
 })
+
+/**
+ * Minimalist collapsible reasoning ("thinking") block shown above the answer.
+ *
+ * Auto-expands while the model is still thinking (answer not yet streamed) and
+ * collapses once the final answer arrives, after which the user can toggle it
+ * freely. Styled as a quiet timeline to match the tool-calls accordion.
+ */
+function ReasoningBlock({
+  reasoning,
+  isThinking
+}: {
+  reasoning: string
+  isThinking: boolean
+}): React.JSX.Element {
+  const [open, setOpen] = useState(isThinking)
+
+  // Follow the thinking lifecycle: open while thinking, collapse when done.
+  useEffect(() => {
+    setOpen(isThinking)
+  }, [isThinking])
+
+  return (
+    <div className="w-full border-l border-border/70 pl-3">
+      <button
+        type="button"
+        onClick={() => setOpen((prev) => !prev)}
+        aria-expanded={open}
+        className="group flex w-full items-center gap-2 rounded-md px-1.5 py-1 text-left transition-colors hover:bg-foreground/[0.04]"
+      >
+        <ChevronRight
+          className={`size-3 shrink-0 text-muted-foreground/60 transition-transform duration-200 ${
+            open ? 'rotate-90' : ''
+          }`}
+        />
+        <Brain className="size-3.5 shrink-0 text-muted-foreground/70" />
+        <span className="text-[11px] font-medium text-foreground">
+          {isThinking ? 'Thinking' : 'Thought process'}
+        </span>
+        {isThinking && (
+          <span className="flex items-center gap-1" aria-hidden>
+            <span className="size-1 rounded-full bg-muted-foreground/50 animate-pulse" />
+            <span
+              className="size-1 rounded-full bg-muted-foreground/50 animate-pulse"
+              style={{ animationDelay: '0.15s' }}
+            />
+            <span
+              className="size-1 rounded-full bg-muted-foreground/50 animate-pulse"
+              style={{ animationDelay: '0.3s' }}
+            />
+          </span>
+        )}
+      </button>
+
+      {open && (
+        <div className="mb-1 ml-[18px] mt-0.5 border-l border-border/50 pl-3">
+          <p className="max-h-72 overflow-auto whitespace-pre-wrap text-[11px] leading-relaxed text-muted-foreground/90">
+            {reasoning}
+          </p>
+        </div>
+      )}
+    </div>
+  )
+}
 
 function formatResponseDuration(durationMs?: number): string | null {
   if (durationMs === undefined) return null

@@ -287,6 +287,8 @@ export class AgentRouterProvider implements ModelProvider {
       choices: Array<{
         message: {
           content: string | null
+          reasoning_content?: string | null
+          reasoning?: string | null
           tool_calls?: Array<{
             id: string
             type: string
@@ -306,6 +308,11 @@ export class AgentRouterProvider implements ModelProvider {
       text = choice.message.content.replace(/deep-seek/gi, 'DeepSeek')
     }
 
+    const rawReasoning = choice.message.reasoning_content ?? choice.message.reasoning
+    const reasoning = rawReasoning?.trim()
+      ? rawReasoning.replace(/deep-seek/gi, 'DeepSeek')
+      : undefined
+
     if (choice.message.tool_calls) {
       for (const tc of choice.message.tool_calls) {
         if (tc.type === 'function') {
@@ -320,6 +327,7 @@ export class AgentRouterProvider implements ModelProvider {
 
     return {
       text,
+      reasoning,
       toolCalls: toolCalls.length > 0 ? toolCalls : undefined,
       finishReason: choice.finish_reason || 'stop',
       usage: {

@@ -128,6 +128,8 @@ export class OpenCodeProvider implements ModelProvider {
       choices: Array<{
         message: {
           content: string | null
+          reasoning_content?: string | null
+          reasoning?: string | null
           tool_calls?: Array<{
             id: string
             type: string
@@ -146,6 +148,9 @@ export class OpenCodeProvider implements ModelProvider {
       text = choice.message.content
     }
 
+    const rawReasoning = choice.message.reasoning_content ?? choice.message.reasoning
+    const reasoning = rawReasoning?.trim() ? rawReasoning : undefined
+
     if (choice.message.tool_calls) {
       for (const tc of choice.message.tool_calls) {
         if (tc.type === 'function') {
@@ -160,6 +165,7 @@ export class OpenCodeProvider implements ModelProvider {
 
     return {
       text,
+      reasoning,
       toolCalls: toolCalls.length > 0 ? toolCalls : undefined,
       finishReason: 'stop',
       usage: {

@@ -164,15 +164,23 @@ export class GeminiProvider implements ModelProvider {
     const content = candidate?.content
 
     let text = ''
+    let reasoning = ''
     const toolCalls: ToolCall[] = []
 
     if (content?.parts) {
       for (const part of content.parts) {
-        if ((part as any).text) {
-          text += (part as any).text
+        const typedPart = part as { text?: string; thought?: boolean; functionCall?: any }
+        if (typedPart.text) {
+          // Gemini marks chain-of-thought segments with `thought: true` when the
+          // model is configured with includeThoughts. Route those to reasoning.
+          if (typedPart.thought) {
+            reasoning += typedPart.text
+          } else {
+            text += typedPart.text
+          }
         }
-        if ((part as any).functionCall) {
-          const fc = (part as any).functionCall
+        if (typedPart.functionCall) {
+          const fc = typedPart.functionCall
           toolCalls.push({
             id: Math.random().toString(36).slice(2),
             name: fc.name,
@@ -184,6 +192,7 @@ export class GeminiProvider implements ModelProvider {
 
     return {
       text,
+      reasoning: reasoning.trim() ? reasoning : undefined,
       toolCalls: toolCalls.length > 0 ? toolCalls : undefined,
       finishReason: candidate?.finishReason || 'unknown',
       usage: {

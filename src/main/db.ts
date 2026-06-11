@@ -251,6 +251,12 @@ export function initDb(): void {
       sql: `
         ALTER TABLE conversations ADD COLUMN is_compacted INTEGER DEFAULT 0;
       `
+    },
+    {
+      name: '014_add_reasoning_to_conversations',
+      sql: `
+        ALTER TABLE conversations ADD COLUMN reasoning TEXT;
+      `
     }
   ]
 

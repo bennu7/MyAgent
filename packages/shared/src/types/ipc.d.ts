@@ -78,7 +78,12 @@ export interface IpcApi {
       options?: { projectId?: string; messageId?: string; sessionId?: string; maxSteps?: number }
     ) => Promise<unknown>
     onStream: (
-      callback: (data: { chunk: string; messageId: string; sessionId?: string }) => void
+      callback: (data: {
+        chunk: string
+        messageId: string
+        sessionId?: string
+        isReasoning?: boolean
+      }) => void
     ) => () => void
     onStreamEnd: (
       callback: (data: {
@@ -213,6 +218,7 @@ export interface IpcApi {
         is_archived?: number | null
         is_compacted?: number | null
         duration_ms?: number | null
+        reasoning?: string | null
       }>
     >
     save: (data: {

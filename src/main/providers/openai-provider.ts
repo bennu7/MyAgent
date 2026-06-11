@@ -119,6 +119,12 @@ export class OpenAIProvider implements ModelProvider {
       text = choice.message.content
     }
 
+    // DeepSeek-R1 / o-series style reasoning is returned outside the official
+    // SDK typings, so read it defensively from either known field name.
+    const reasoning =
+      (choice.message as { reasoning_content?: string; reasoning?: string }).reasoning_content ??
+      (choice.message as { reasoning?: string }).reasoning
+
     if (choice.message.tool_calls) {
       for (const tc of choice.message.tool_calls) {
         if (tc.type === 'function') {
@@ -133,6 +139,7 @@ export class OpenAIProvider implements ModelProvider {
 
     return {
       text,
+      reasoning: reasoning?.trim() ? reasoning : undefined,
       toolCalls: toolCalls.length > 0 ? toolCalls : undefined,
       finishReason: choice.finish_reason || 'unknown',
       usage: {

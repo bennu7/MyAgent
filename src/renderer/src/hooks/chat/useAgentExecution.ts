@@ -48,14 +48,18 @@ export function useAgentExecution({
   // Setup streaming listeners once on mount (context-aware based on data.sessionId)
   useEffect(() => {
     const unsubscribeStream = window.api.agent.onStream(
-      (data: { chunk: string; messageId: string; sessionId?: string }) => {
+      (data: { chunk: string; messageId: string; sessionId?: string; isReasoning?: boolean }) => {
         const sid = data.sessionId || activeSessionId
         if (!sid) return
         const assistantMsgId = activeAssistantMsgIdsRef.current[sid]
         if (assistantMsgId) {
           updateSessionMessages(sid, (prev) =>
             prev.map((msg) =>
-              msg.id === assistantMsgId ? { ...msg, content: msg.content + data.chunk } : msg
+              msg.id === assistantMsgId
+                ? data.isReasoning
+                  ? { ...msg, reasoning: (msg.reasoning || '') + data.chunk }
+                  : { ...msg, content: msg.content + data.chunk }
+                : msg
             )
           )
         }

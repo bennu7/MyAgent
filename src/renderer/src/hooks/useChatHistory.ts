@@ -33,6 +33,7 @@ export function useChatHistory() {
             id: row.id,
             role: row.role as 'user' | 'assistant',
             content: displayContent,
+            reasoning: row.reasoning || undefined,
             agentName:
               row.role === 'assistant'
                 ? displayContent.startsWith('Error:')

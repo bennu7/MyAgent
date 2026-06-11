@@ -168,6 +168,32 @@ function isWebToolName(name: string): boolean {
   return WEB_TOOL_NAMES.has(name)
 }
 
+/**
+ * Split reasoning text into modest chunks so the final pre-answer reasoning can
+ * "type out" in the UI before the answer streams. Preserves newlines.
+ */
+function chunkReasoningForStream(reasoning: string, maxChunkChars = 90): string[] {
+  const chunks: string[] = []
+  for (const line of reasoning.split(/(\n+)/)) {
+    if (line === '') continue
+    if (line.length <= maxChunkChars) {
+      chunks.push(line)
+      continue
+    }
+    const words = line.split(/(\s+)/)
+    let buffer = ''
+    for (const word of words) {
+      if (buffer.length + word.length > maxChunkChars && buffer) {
+        chunks.push(buffer)
+        buffer = ''
+      }
+      buffer += word
+    }
+    if (buffer) chunks.push(buffer)
+  }
+  return chunks
+}
+
 function normalizeWebBudgetQuery(value: unknown): string | null {
   const query = String(value ?? '')
     .trim()
@@ -672,6 +698,53 @@ class AgentRuntime {
         }
       }
 
+      const reasoningParts: string[] = []
+      /**
+       * Surface the model's "process" (chain-of-thought + intermediate narration)
+       * to the renderer in real time via the existing isReasoning stream channel.
+       * Sent as whole blocks (no artificial delay) so the agentic loop is not
+       * slowed down; each block accumulates into the persisted reasoning.
+       */
+      const emitThinking = (text?: string): void => {
+        const trimmed = text?.trim()
+        if (!trimmed) return
+        const isFirst = reasoningParts.length === 0
+        reasoningParts.push(trimmed)
+        if (this.isCancelled(messageId)) return
+        event.sender.send('agent:stream', {
+          chunk: isFirst ? trimmed : `\n\n${trimmed}`,
+          isReasoning: true,
+          messageId,
+          sessionId
+        })
+      }
+
+      /**
+       * Like emitThinking but "types out" the text in small chunks. Used only for
+       * the final pre-answer reasoning so the Thinking block visibly fills before
+       * the answer arrives (the provider is non-streaming, so without this the
+       * reasoning would otherwise pop in at the same instant as the answer).
+       */
+      const streamThinking = async (text?: string): Promise<void> => {
+        const trimmed = text?.trim()
+        if (!trimmed) return
+        const isFirst = reasoningParts.length === 0
+        reasoningParts.push(trimmed)
+        const chunks = chunkReasoningForStream(`${isFirst ? '' : '\n\n'}${trimmed}`)
+        for (const chunk of chunks) {
+          if (this.isCancelled(messageId)) {
+            throw new Error('Agent execution cancelled by user')
+          }
+          event.sender.send('agent:stream', {
+            chunk,
+            isReasoning: true,
+            messageId,
+            sessionId
+          })
+          await new Promise((resolve) => setTimeout(resolve, 14))
+        }
+      }
+
       let response = await generateWithLogging(messages, tools)
       let forcedFinalSynthesis = false
       if (this.isCancelled(messageId)) {
@@ -703,6 +776,12 @@ class AgentRuntime {
             toolCalls: executableToolCalls
           }
         }
+
+        // Surface this step's reasoning and intermediate narration (the text the
+        // model emits alongside its tool calls, e.g. "Let me search the code…")
+        // so the user sees what the agent is doing before each tool executes.
+        emitThinking(response.reasoning)
+        emitThinking(response.text)
 
         // Add model response to history
         messages.push({
@@ -1147,6 +1226,12 @@ class AgentRuntime {
       if (stoppedReason === 'max_steps') {
         fullResponse += `\n\n---\n*Reached maximum tool steps (${steps}/${maxSteps}).*`
       }
+
+      // Emit the final pre-answer reasoning (the thinking that produced the
+      // answer) before the answer streams, typed out so the Thinking block
+      // visibly fills first. Intermediate steps were emitted instantly above.
+      await streamThinking(response.reasoning)
+      const fullReasoning = reasoningParts.join('\n\n')
       const executionDuration = Date.now() - executionStartTime
 
       // ── 6. Stream response ───────────────────────────────────
@@ -1173,7 +1258,9 @@ class AgentRuntime {
           totalUsage.inputTokens,
           totalUsage.outputTokens,
           false,
-          executionDuration
+          executionDuration,
+          undefined,
+          fullReasoning || undefined
         )
       }
 

@@ -39,6 +39,7 @@ export interface GenerateRequest {
 
 export interface GenerateResult {
   text: string
+  reasoning?: string
   toolCalls?: ToolCall[]
   finishReason: string
   usage?: { inputTokens: number; outputTokens: number }
