@@ -1,4 +1,4 @@
-import { memo, useState, useCallback, useEffect } from 'react'
+import { memo, useState, useCallback, useEffect, useLayoutEffect, useRef } from 'react'
 import { Check, Copy, Pencil, Layers, Brain, ChevronRight } from 'lucide-react'
 import { Message, ReasoningPart, ToolCall } from '../../types/chat'
 import ToolCallsAccordion from '../ToolCallsAccordion'
@@ -196,6 +196,8 @@ const MessageItem = memo(function MessageItem({
                   ]
                 }
                 isThinking={isLoading && !msg.content.trim()}
+                toolCallCount={toolCalls?.length ?? 0}
+                responseDurationMs={msg.responseDurationMs}
               />
             )}
 
@@ -277,17 +279,64 @@ const MessageItem = memo(function MessageItem({
  */
 function ReasoningBlock({
   reasoningParts,
-  isThinking
+  isThinking,
+  toolCallCount,
+  responseDurationMs
 }: {
   reasoningParts: ReasoningPart[]
   isThinking: boolean
+  toolCallCount: number
+  responseDurationMs?: number
 }): React.JSX.Element {
   const [open, setOpen] = useState(isThinking)
+  const [partExpansionOverrides, setPartExpansionOverrides] = useState<Record<string, boolean>>({})
+  const [longPartIds, setLongPartIds] = useState<Set<string>>(new Set())
+  const wasThinkingRef = useRef(isThinking)
+  const latestPartId = reasoningParts.at(-1)?.id
+  const stepCount = new Set(reasoningParts.map((part) => part.step).filter((step) => step > 0)).size
+  const activityCount = stepCount || reasoningParts.length
+  const durationLabel = formatResponseDuration(responseDurationMs)
 
-  // Follow the thinking lifecycle: open while thinking, collapse when done.
   useEffect(() => {
-    setOpen(isThinking)
+    if (isThinking) {
+      setOpen(true)
+    } else if (wasThinkingRef.current) {
+      setOpen(false)
+    }
+    wasThinkingRef.current = isThinking
   }, [isThinking])
+
+  const handlePartToggle = useCallback((partId: string, expanded: boolean) => {
+    setPartExpansionOverrides((current) => ({ ...current, [partId]: expanded }))
+  }, [])
+
+  const handleCollapsibleChange = useCallback((partId: string, collapsible: boolean) => {
+    setLongPartIds((current) => {
+      const next = new Set(current)
+      if (collapsible) next.add(partId)
+      else next.delete(partId)
+      return next
+    })
+  }, [])
+
+  const isPartExpanded = useCallback(
+    (partId: string) => partExpansionOverrides[partId] ?? (isThinking && partId === latestPartId),
+    [isThinking, latestPartId, partExpansionOverrides]
+  )
+
+  const allLongPartsExpanded =
+    longPartIds.size > 0 && [...longPartIds].every((partId) => isPartExpanded(partId))
+
+  const toggleAllLongParts = () => {
+    const nextExpanded = !allLongPartsExpanded
+    setPartExpansionOverrides((current) => {
+      const next = { ...current }
+      longPartIds.forEach((partId) => {
+        next[partId] = nextExpanded
+      })
+      return next
+    })
+  }
 
   return (
     <div className="w-full border-l border-border/70 pl-3">
@@ -306,6 +355,11 @@ function ReasoningBlock({
         <span className="text-[11px] font-medium text-foreground">
           {isThinking ? 'Thinking' : 'Reasoning and activity'}
         </span>
+        <span className="min-w-0 truncate text-[10px] tabular-nums text-muted-foreground/60">
+          {activityCount} {activityCount === 1 ? 'step' : 'steps'}
+          {toolCallCount > 0 ? ` · ${toolCallCount} tools` : ''}
+          {!isThinking && durationLabel ? ` · ${durationLabel}` : ''}
+        </span>
         {isThinking && (
           <span className="flex items-center gap-1" aria-hidden>
             <span className="size-1 rounded-full bg-muted-foreground/50 animate-pulse" />
@@ -323,20 +377,159 @@ function ReasoningBlock({
 
       {open && (
         <div className="mb-1 ml-[18px] mt-0.5 border-l border-border/50 pl-3">
-          <div className="max-h-72 space-y-3 overflow-auto text-[11px] leading-relaxed">
+          {longPartIds.size >= 2 && (
+            <div className="mb-2 flex justify-end">
+              <button
+                type="button"
+                onClick={toggleAllLongParts}
+                className="rounded-md px-2 py-1 text-[10px] font-medium text-muted-foreground transition-colors hover:bg-foreground/[0.04] hover:text-foreground"
+              >
+                {allLongPartsExpanded ? 'Collapse all' : 'Expand all'}
+              </button>
+            </div>
+          )}
+          <div className="space-y-3 text-[11px] leading-relaxed">
             {reasoningParts.map((part) => (
-              <section key={part.id}>
-                <p className="mb-1 font-medium text-foreground/80">
-                  {formatReasoningPartLabel(part)}
-                </p>
-                <p className="whitespace-pre-wrap text-muted-foreground/90">{part.content}</p>
-              </section>
+              <ReasoningPartSection
+                key={part.id}
+                part={part}
+                isExpanded={isPartExpanded(part.id)}
+                onExpandedChange={handlePartToggle}
+                onCollapsibleChange={handleCollapsibleChange}
+              />
             ))}
           </div>
         </div>
       )}
     </div>
   )
+}
+
+const REASONING_COLLAPSE_LINE_THRESHOLD = 8
+
+/**
+ * Keeps long reasoning steps compact based on their rendered height.
+ *
+ * Measuring the rendered line count also catches wrapped paragraphs on narrow
+ * windows, where counting newline characters would underestimate the height.
+ */
+function ReasoningPartSection({
+  part,
+  isExpanded,
+  onExpandedChange,
+  onCollapsibleChange
+}: {
+  part: ReasoningPart
+  isExpanded: boolean
+  onExpandedChange: (partId: string, expanded: boolean) => void
+  onCollapsibleChange: (partId: string, collapsible: boolean) => void
+}): React.JSX.Element {
+  const contentRef = useRef<HTMLParagraphElement>(null)
+  const [renderedLineCount, setRenderedLineCount] = useState(0)
+  const isCollapsible = renderedLineCount > REASONING_COLLAPSE_LINE_THRESHOLD
+
+  useLayoutEffect(() => {
+    const content = contentRef.current
+    if (!content) return
+
+    const updateRenderedLineCount = () => {
+      const computedStyle = window.getComputedStyle(content)
+      const lineHeight = Number.parseFloat(computedStyle.lineHeight)
+      if (!Number.isFinite(lineHeight) || lineHeight <= 0) return
+
+      const verticalPadding =
+        Number.parseFloat(computedStyle.paddingTop) + Number.parseFloat(computedStyle.paddingBottom)
+      const contentHeight = Math.max(0, content.scrollHeight - verticalPadding)
+      setRenderedLineCount(Math.max(1, Math.ceil(contentHeight / lineHeight)))
+    }
+
+    updateRenderedLineCount()
+    const observer = new ResizeObserver(updateRenderedLineCount)
+    observer.observe(content)
+
+    return () => observer.disconnect()
+  }, [isCollapsible, part.content])
+
+  useEffect(() => {
+    onCollapsibleChange(part.id, isCollapsible)
+  }, [isCollapsible, onCollapsibleChange, part.id])
+
+  const label = formatReasoningPartLabel(part)
+
+  return (
+    <section>
+      {isCollapsible ? (
+        <div
+          className={`rounded-md border transition-colors ${
+            isExpanded ? 'border-border bg-foreground/[0.035]' : 'border-border/60 bg-muted/30'
+          }`}
+        >
+          <button
+            type="button"
+            onClick={() => onExpandedChange(part.id, !isExpanded)}
+            aria-expanded={isExpanded}
+            className={`group flex w-full items-center gap-1.5 rounded-t-md px-2 py-1.5 text-left transition-colors hover:bg-foreground/[0.04] ${
+              isExpanded ? 'border-b border-border/60' : ''
+            }`}
+          >
+            <ChevronRight
+              className={`size-3 shrink-0 transition-transform duration-200 ${
+                isExpanded ? 'rotate-90 text-foreground/80' : 'text-muted-foreground/60'
+              }`}
+              aria-hidden
+            />
+            <span
+              className={`size-1.5 shrink-0 rounded-full ${getReasoningPartAccentClass(part.kind)}`}
+              aria-hidden
+            />
+            <span className="min-w-0 truncate font-medium text-foreground/80">{label}</span>
+            <span
+              className={`ml-auto shrink-0 rounded-sm px-1.5 py-0.5 text-[9px] font-medium uppercase ${
+                isExpanded
+                  ? 'bg-accent/15 text-accent-foreground'
+                  : 'bg-foreground/[0.06] text-muted-foreground'
+              }`}
+            >
+              {isExpanded ? 'Expanded' : '8-line preview'}
+            </span>
+            <span className="shrink-0 text-[10px] tabular-nums text-muted-foreground/60">
+              {renderedLineCount} lines
+            </span>
+          </button>
+
+          <p
+            ref={contentRef}
+            className={`whitespace-pre-wrap px-2 py-2 text-muted-foreground/90 ${
+              isCollapsible && !isExpanded
+                ? 'overflow-hidden [display:-webkit-box] [-webkit-box-orient:vertical] [-webkit-line-clamp:8]'
+                : ''
+            }`}
+          >
+            {part.content}
+          </p>
+        </div>
+      ) : (
+        <>
+          <p className="mb-1 flex items-center gap-1.5 font-medium text-foreground/80">
+            <span
+              className={`size-1.5 shrink-0 rounded-full ${getReasoningPartAccentClass(part.kind)}`}
+              aria-hidden
+            />
+            {label}
+          </p>
+          <p ref={contentRef} className="whitespace-pre-wrap text-muted-foreground/90">
+            {part.content}
+          </p>
+        </>
+      )}
+    </section>
+  )
+}
+
+function getReasoningPartAccentClass(kind: ReasoningPart['kind']): string {
+  if (kind === 'assistant_narration') return 'bg-blue-500'
+  if (kind === 'provider_summary') return 'bg-success'
+  return 'bg-accent'
 }
 
 function formatReasoningPartLabel(part: ReasoningPart): string {
