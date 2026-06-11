@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { ChevronRight } from 'lucide-react'
 
 interface ToolCall {
   id: string
@@ -13,132 +14,106 @@ interface Props {
   toolCalls: ToolCall[]
 }
 
+/**
+ * Small status dot. Color carries the only status signal in the collapsed
+ * state, keeping the timeline quiet instead of using full colored rows.
+ */
+function StatusDot({ status }: { status: ToolCall['status'] }): React.JSX.Element {
+  if (status === 'executing') {
+    return <span className="size-1.5 rounded-full bg-warning animate-pulse" aria-hidden />
+  }
+  if (status === 'failed') {
+    return <span className="size-1.5 rounded-full bg-destructive" aria-hidden />
+  }
+  return <span className="size-1.5 rounded-full bg-success" aria-hidden />
+}
+
 export default function ToolCallsAccordion({ toolCalls }: Props): React.JSX.Element {
   const [expandedSteps, setExpandedSteps] = useState<Set<number>>(new Set())
 
   const toggleStep = (step: number) => {
-    const newExpanded = new Set(expandedSteps)
-    if (newExpanded.has(step)) {
-      newExpanded.delete(step)
-    } else {
-      newExpanded.add(step)
-    }
-    setExpandedSteps(newExpanded)
+    setExpandedSteps((prev) => {
+      const next = new Set(prev)
+      if (next.has(step)) {
+        next.delete(step)
+      } else {
+        next.add(step)
+      }
+      return next
+    })
   }
 
-  const getStatusColor = (status: string) => {
-    switch (status) {
-      case 'completed':
-        return 'text-green-400'
-      case 'executing':
-        return 'text-yellow-400'
-      case 'failed':
-        return 'text-red-400'
-      default:
-        return 'text-muted-foreground'
-    }
-  }
-
-  const getStatusBgColor = (status: string) => {
-    switch (status) {
-      case 'completed':
-        return 'bg-green-500/10 border-green-500/20'
-      case 'executing':
-        return 'bg-yellow-500/10 border-yellow-500/20'
-      case 'failed':
-        return 'bg-red-500/10 border-red-500/20'
-      default:
-        return 'bg-muted-foreground/10 border-muted-foreground/20'
-    }
-  }
-
-  // Generate summary when all collapsed
-  const allCollapsed = expandedSteps.size === 0
-  const summaryText = allCollapsed
-    ? `Tool Calls (${toolCalls.length} steps): ${toolCalls.map((tc) => tc.toolName).join(', ')}`
-    : null
+  const runningCount = toolCalls.filter((tc) => tc.status === 'executing').length
+  const failedCount = toolCalls.filter((tc) => tc.status === 'failed').length
 
   return (
-    <div className="mt-3 space-y-1.5 border-l-2 border-border/50 pl-3">
-      {/* Summary when all collapsed */}
-      {summaryText && (
-        <div className="text-[11px] text-muted-foreground italic py-1.5">{summaryText}</div>
-      )}
+    <div className="mt-2 mb-1 w-full border-l border-border/70 pl-3">
+      <div className="mb-1.5 flex items-center gap-2 text-[11px] text-muted-foreground">
+        <span className="font-medium">
+          {toolCalls.length} tool {toolCalls.length === 1 ? 'call' : 'calls'}
+        </span>
+        {runningCount > 0 && <span className="text-warning">· {runningCount} running</span>}
+        {failedCount > 0 && <span className="text-destructive">· {failedCount} failed</span>}
+      </div>
 
-      {/* Accordion items */}
-      {toolCalls.map((toolCall) => {
-        const isExpanded = expandedSteps.has(toolCall.step)
+      <div className="space-y-0.5">
+        {toolCalls.map((toolCall) => {
+          const isExpanded = expandedSteps.has(toolCall.step)
 
-        return (
-          <div
-            key={toolCall.id}
-            className={`border rounded-md transition-all duration-200 ${getStatusBgColor(toolCall.status)}`}
-          >
-            {/* Header */}
-            <button
-              onClick={() => toggleStep(toolCall.step)}
-              className="w-full px-3 py-2 flex items-center justify-between hover:bg-foreground/5 transition-colors"
-            >
-              <div className="flex items-center gap-2 flex-1 text-left">
-                {/* Chevron */}
-                <svg
-                  className={`w-3.5 h-3.5 text-muted-foreground transition-transform duration-200 ${
+          return (
+            <div key={toolCall.id}>
+              <button
+                onClick={() => toggleStep(toolCall.step)}
+                aria-expanded={isExpanded}
+                className="group flex w-full items-center gap-2 rounded-md px-1.5 py-1 text-left transition-colors hover:bg-foreground/[0.04]"
+              >
+                <ChevronRight
+                  className={`size-3 shrink-0 text-muted-foreground/60 transition-transform duration-200 ${
                     isExpanded ? 'rotate-90' : ''
                   }`}
-                  fill="none"
-                  stroke="currentColor"
-                  viewBox="0 0 24 24"
-                >
-                  <path
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    strokeWidth={2}
-                    d="M9 5l7 7-7 7"
-                  />
-                </svg>
-
-                {/* Step number and tool name */}
-                <span className="text-[11px] font-mono text-muted-foreground">
-                  Step {toolCall.step}
-                </span>
-                <span className="text-[11px] font-semibold text-foreground">
+                />
+                <StatusDot status={toolCall.status} />
+                <span className="truncate text-[11px] font-medium text-foreground">
                   {toolCall.toolName}
                 </span>
-
-                {/* Status badge */}
-                <span className={`text-[10px] font-medium ${getStatusColor(toolCall.status)}`}>
-                  {toolCall.status}
+                <span className="ml-auto shrink-0 text-[10px] tabular-nums text-muted-foreground/60">
+                  {toolCall.status === 'executing'
+                    ? 'running'
+                    : toolCall.status === 'failed'
+                      ? 'failed'
+                      : `step ${toolCall.step}`}
                 </span>
-              </div>
-            </button>
+              </button>
 
-            {/* Content */}
-            {isExpanded && (
-              <div className="px-3 py-2 border-t border-foreground/5 space-y-2 bg-background/20">
-                {/* Tool Args */}
-                <div>
-                  <p className="text-[10px] text-muted-foreground mb-1">Arguments:</p>
-                  <pre className="text-[9px] bg-background/40 p-2 rounded border border-border/30 overflow-auto max-h-24 text-foreground">
-                    {JSON.stringify(toolCall.toolArgs, null, 2)}
-                  </pre>
-                </div>
-
-                {/* Tool Result */}
-                {toolCall.toolResult !== undefined && (
+              {isExpanded && (
+                <div className="mb-1 ml-[18px] mt-0.5 space-y-2 border-l border-border/50 pl-3">
                   <div>
-                    <p className="text-[10px] text-muted-foreground mb-1">Result:</p>
-                    <pre className="text-[9px] bg-background/40 p-2 rounded border border-border/30 overflow-auto max-h-24 text-foreground">
-                      {typeof toolCall.toolResult === 'string'
-                        ? toolCall.toolResult
-                        : JSON.stringify(toolCall.toolResult ?? null, null, 2)}
+                    <p className="mb-1 text-[10px] font-medium uppercase tracking-wide text-muted-foreground/70">
+                      Arguments
+                    </p>
+                    <pre className="max-h-40 overflow-auto rounded-md bg-foreground/[0.03] p-2 text-[10px] leading-relaxed text-foreground/90">
+                      {JSON.stringify(toolCall.toolArgs, null, 2)}
                     </pre>
                   </div>
-                )}
-              </div>
-            )}
-          </div>
-        )
-      })}
+
+                  {toolCall.toolResult !== undefined && (
+                    <div>
+                      <p className="mb-1 text-[10px] font-medium uppercase tracking-wide text-muted-foreground/70">
+                        Result
+                      </p>
+                      <pre className="max-h-40 overflow-auto rounded-md bg-foreground/[0.03] p-2 text-[10px] leading-relaxed text-foreground/90">
+                        {typeof toolCall.toolResult === 'string'
+                          ? toolCall.toolResult
+                          : JSON.stringify(toolCall.toolResult ?? null, null, 2)}
+                      </pre>
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          )
+        })}
+      </div>
     </div>
   )
 }

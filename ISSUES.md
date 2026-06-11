@@ -52,15 +52,18 @@
 **Status:** ✅ SELESAI
 
 **Deskripsi & Root Cause:**
+
 1. **Verbose Chat Summary**: Mekanisme kompresi obrolan (`/compact`) manual maupun otomatis menghasilkan ringkasan yang terlalu panjang dan bertele-tele karena instruksi prompt aslinya terlalu bertele-tele, sehingga model cenderung meniru gaya tersebut. Ringkasan yang terlalu panjang memboroskan token context window pada asisten di turn berikutnya.
-2. **Inline Code Overflow**: Kode inline yang panjang (seperti kalimat panjang di dalam tanda kutip kode backticks) meluber keluar dari batas kontainer gelembung obrolan (*chat bubble*). Hal ini karena elemen `<code>` inline tidak memiliki instruksi pembungkusan kata (*word wrap*) default.
+2. **Inline Code Overflow**: Kode inline yang panjang (seperti kalimat panjang di dalam tanda kutip kode backticks) meluber keluar dari batas kontainer gelembung obrolan (_chat bubble_). Hal ini karena elemen `<code>` inline tidak memiliki instruksi pembungkusan kata (_word wrap_) default.
 
 **Berkas Terdampak:**
+
 - `src/main/agent/agent-runtime.ts`
 - `src/main/providers/agentrouter-sanitize.ts`
 - `src/renderer/src/components/markdown/StandardCodeBlock.tsx`
 
 **Rencana Solusi:**
+
 1. **Aggressive Compaction Prompt**:
    - Mempersingkat `summarizerSystem` dan instruksi prompt user di `agent-runtime.ts` agar model menghasilkan ringkasan sangat padat (maksimal 200 token) terstruktur di bawah tiga tajuk: `Decisions | Fixed | Next`.
    - Menginstruksikan asisten untuk mempertahankan informasi krusial seperti path file, nama variabel, dan signature fungsi.
@@ -69,6 +72,7 @@
    - Menambahkan kelas `break-words` dan `whitespace-pre-wrap` pada elemen `<code>` inline di `StandardCodeBlock.tsx` untuk memastikan teks membungkus secara otomatis.
 
 **Acceptance Criteria:**
+
 - [x] Prompt kompresi dipersingkat dan memiliki batasan ≤200 token.
 - [x] Output asisten terstruktur di bawah `Decisions | Fixed | Next`.
 - [x] Path file, nama variabel, dan signature fungsi dipertahankan.

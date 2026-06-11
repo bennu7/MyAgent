@@ -1,5 +1,5 @@
 import { memo, useState, useCallback } from 'react'
-import { Check, Copy, Pencil } from 'lucide-react'
+import { Check, Copy, Pencil, Layers } from 'lucide-react'
 import { Message, ToolCall } from '../../types/chat'
 import ToolCallsAccordion from '../ToolCallsAccordion'
 import MarkdownResponse from '../MarkdownResponse'
@@ -49,26 +49,16 @@ const MessageItem = memo(function MessageItem({
 
     return (
       <div id={`msg-${msg.id}`} className="w-full py-2 space-y-2">
-        <div className="group mx-auto max-w-[95%] sm:max-w-[90%] bg-accent/5 border border-dashed border-accent/25 rounded-xl p-4 shadow-sm relative overflow-hidden backdrop-blur-sm">
-          <div className="absolute -right-10 -top-10 w-24 h-24 bg-accent/10 rounded-full blur-xl pointer-events-none" />
-
+        <div className="group mx-auto max-w-[95%] sm:max-w-[90%] rounded-xl border border-dashed border-border bg-foreground/[0.02] p-4">
           <Accordion type="single" collapsible defaultValue={undefined}>
             <AccordionItem value={`compact-${msg.id}`} className="border-0">
               <AccordionTrigger className="py-0 hover:no-underline">
                 <div className="flex-1">
-                  <div className="flex items-center gap-2 mb-1 text-accent">
-                    <svg
-                      className="w-4 h-4 shrink-0"
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth="2.5"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                    >
-                      <path d="M12 3v1m0 16v1m9-9h-1M4 12H3m15.364-6.364l-.707.707M6.343 17.657l-.707.707m0-12.728l.707.707m11.314 11.314l.707.707M12 7a5 5 0 100 10 5 5 0 000-10z" />
-                    </svg>
-                    <span className="text-xs font-bold uppercase tracking-wider">Compacted</span>
+                  <div className="mb-1 flex items-center gap-2 text-muted-foreground">
+                    <Layers className="size-3.5 shrink-0" />
+                    <span className="text-[11px] font-medium uppercase tracking-wider">
+                      Compacted
+                    </span>
                   </div>
 
                   <p className="text-[11px] text-muted-foreground text-left">
@@ -85,7 +75,7 @@ const MessageItem = memo(function MessageItem({
             </AccordionItem>
           </Accordion>
 
-          <div className="flex justify-between items-center gap-2 text-[10px] text-muted-foreground mt-3 pt-2 border-t border-border/40">
+          <div className="mt-3 flex items-center justify-between gap-2 border-t border-border/50 pt-2 text-[10px] text-muted-foreground">
             <span>Archived from active history to save tokens</span>
             <div className="flex items-center gap-2 shrink-0">
               <CopyMessageButton content={msg.content} />
@@ -151,34 +141,32 @@ const MessageItem = memo(function MessageItem({
       className={`flex ${msg.role === 'user' ? 'justify-end' : 'justify-start'} w-full`}
     >
       {msg.role === 'tool' ? (
-        <div className="max-w-[80%] px-3 py-2 rounded-lg text-xs bg-blue-950/40 border border-blue-900/50 text-blue-300">
-          <div className="flex items-center gap-2 mb-1">
+        <div className="max-w-[80%] rounded-lg border border-border/60 bg-foreground/[0.03] px-3 py-2 text-xs">
+          <div className="flex items-center gap-2">
             {msg.toolStatus === 'executing' ? (
-              <>
-                <span className="w-1 h-1 rounded-full bg-blue-400 animate-pulse" />
-                <span className="font-mono font-semibold">{msg.toolName}</span>
-                <span className="text-blue-500/70">executing...</span>
-              </>
+              <span className="size-1.5 rounded-full bg-warning animate-pulse" aria-hidden />
             ) : (
-              <>
-                <span className="w-1 h-1 rounded-full bg-green-400" />
-                <span className="font-mono font-semibold">{msg.toolName}</span>
-                <span className="text-green-500/70">completed</span>
-              </>
+              <span className="size-1.5 rounded-full bg-success" aria-hidden />
             )}
+            <span className="font-mono font-medium text-foreground">{msg.toolName}</span>
+            <span className="text-muted-foreground/80">
+              {msg.toolStatus === 'executing' ? 'running' : 'done'}
+            </span>
+            <span className="ml-auto shrink-0 text-[10px] tabular-nums text-muted-foreground/60">
+              step {msg.step}
+            </span>
           </div>
-          <div className="text-[10px] text-blue-400/80 font-mono mb-1">Step {msg.step}</div>
           {msg.toolArgs && (
-            <div className="text-[10px] text-blue-300/60 mb-1">
-              Args: {JSON.stringify(msg.toolArgs).substring(0, 100)}...
+            <div className="mt-1 truncate font-mono text-[10px] text-muted-foreground/70">
+              {JSON.stringify(msg.toolArgs)}
             </div>
           )}
           {msg.toolStatus === 'completed' && msg.content && (
-            <details className="mt-1">
-              <summary className="cursor-pointer text-blue-400 hover:text-blue-300">
+            <details className="mt-1.5">
+              <summary className="cursor-pointer text-muted-foreground hover:text-foreground">
                 Show result
               </summary>
-              <pre className="mt-1 text-[9px] bg-black/30 p-1 rounded overflow-auto max-h-32">
+              <pre className="mt-1 max-h-32 overflow-auto rounded-md bg-foreground/[0.04] p-2 text-[10px] text-foreground/90">
                 {msg.content}
               </pre>
             </details>
@@ -186,8 +174,8 @@ const MessageItem = memo(function MessageItem({
         </div>
       ) : (
         <div
-          className={`group flex flex-col gap-1 max-w-[80%] min-w-0 ${
-            msg.role === 'user' ? 'items-end' : 'items-start'
+          className={`group flex flex-col gap-1 min-w-0 ${
+            msg.role === 'user' ? 'max-w-[80%] items-end' : 'max-w-[90%] items-start'
           }`}
         >
           {msg.role === 'assistant' && toolCalls && toolCalls.length > 0 && (
@@ -195,19 +183,21 @@ const MessageItem = memo(function MessageItem({
           )}
 
           <div
-            className={`w-full px-4 py-3 rounded-2xl text-sm leading-relaxed break-words [word-break:break-word] ${
+            className={`w-full text-sm leading-relaxed break-words [word-break:break-word] ${
               msg.role === 'user'
-                ? 'bg-accent/20 text-accent-foreground/90 rounded-br-md border border-accent/20'
-                : 'bg-muted/80 text-muted-foreground rounded-bl-md border border-border/50'
-            } ${msg.isCompacted ? 'opacity-75 border-dashed' : ''}`}
+                ? 'px-4 py-3 rounded-2xl rounded-br-md bg-foreground/[0.05] text-foreground border border-border/60'
+                : 'text-foreground'
+            } ${msg.isCompacted ? 'opacity-75' : ''} ${
+              msg.role === 'user' && msg.isCompacted ? 'border-dashed' : ''
+            }`}
           >
             {msg.role === 'assistant' && msg.agentName && (
-              <p className="text-[10px] uppercase tracking-wider text-accent/70 font-medium mb-2">
+              <p className="text-[10px] uppercase tracking-wider text-muted-foreground/70 font-medium mb-2">
                 {msg.agentName}
               </p>
             )}
             {msg.role === 'assistant' ? (
-              <div className="mb-2">
+              <div>
                 <MarkdownResponse content={msg.content} searchKeyword={searchKeyword} />
               </div>
             ) : (
@@ -215,17 +205,21 @@ const MessageItem = memo(function MessageItem({
                 {highlightReactNode(msg.content, searchKeyword)}
               </p>
             )}
-            <div className="flex items-center justify-between gap-3 text-[10px] text-muted-foreground mt-2">
+            <div
+              className={`flex items-center gap-3 text-[10px] text-muted-foreground/70 mt-1.5 ${
+                msg.role === 'user' ? 'justify-between' : 'justify-start'
+              }`}
+            >
               <div className="flex items-center gap-1.5">
                 <span>{formatDeviceTime(msg.timestamp)}</span>
                 {msg.isCompacted && (
-                  <span className="text-[9px] font-semibold text-accent/75 uppercase tracking-wider px-1.5 py-0.5 rounded bg-accent/10 border border-accent/20">
-                    Compacted
+                  <span className="text-[9px] font-medium text-muted-foreground uppercase tracking-wider">
+                    · compacted
                   </span>
                 )}
               </div>
               {msg.role === 'assistant' && formatResponseDuration(msg.responseDurationMs) && (
-                <span>AI {formatResponseDuration(msg.responseDurationMs)}</span>
+                <span>{formatResponseDuration(msg.responseDurationMs)}</span>
               )}
             </div>
           </div>
@@ -278,7 +272,7 @@ function formatDeviceTime(date: Date): string {
 }
 
 const MESSAGE_ACTION_BTN_CLASS =
-  'p-1.5 rounded-lg border border-border text-muted-foreground opacity-0 group-hover:opacity-100 hover:text-foreground hover:bg-muted transition-all disabled:opacity-0 disabled:cursor-not-allowed shrink-0'
+  'p-1.5 rounded-md text-muted-foreground/70 opacity-0 group-hover:opacity-100 hover:text-foreground hover:bg-foreground/[0.06] transition-all disabled:opacity-0 disabled:cursor-not-allowed shrink-0'
 
 function formatCompactTime(date: Date): string {
   return date.toLocaleString(undefined, {
@@ -320,7 +314,7 @@ function CopyMessageButton({
       aria-label={copied ? 'Copied' : 'Copy message'}
       className={`${MESSAGE_ACTION_BTN_CLASS} ${className}`}
     >
-      {copied ? <Check className="w-3.5 h-3.5 text-green-500" /> : <Copy className="w-3.5 h-3.5" />}
+      {copied ? <Check className="w-3.5 h-3.5 text-success" /> : <Copy className="w-3.5 h-3.5" />}
     </button>
   )
 }
