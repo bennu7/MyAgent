@@ -34,7 +34,8 @@ export class TokenManager {
         role: message.role,
         content: message.content,
         toolCalls: message.toolCalls,
-        toolResults: message.toolResults
+        toolResults: message.toolResults,
+        providerReasoning: message.providerReasoning
       }
       return total + this.estimateTokens(JSON.stringify(serializable))
     }, 0)

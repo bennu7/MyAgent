@@ -36,18 +36,14 @@ export function registerConversationIpcHandlers(deps: RegisterConversationIpcHan
   ipcMain.handle(
     'conversation:save',
     async (_, { id, sessionId, projectId, agentId, role, content }) => {
-      conversationService.saveMessage(
+      conversationService.saveMessage({
         sessionId,
         projectId,
         agentId,
         role,
         content,
-        undefined,
-        undefined,
-        false,
-        undefined,
-        id
-      )
+        messageId: id
+      })
       return { success: true }
     }
   )
@@ -150,16 +146,14 @@ export function registerConversationIpcHandlers(deps: RegisterConversationIpcHan
         const lastIdx = history.findIndex((row) => row.id === lastCompactedMsg.id)
         const allCompactedRows = lastIdx !== -1 ? history.slice(0, lastIdx + 1) : candidates
 
-        conversationService.saveMessage(
+        conversationService.saveMessage({
           sessionId,
           projectId,
           agentId,
-          'assistant',
-          buildCompactSummaryContent(summary, allCompactedRows.length),
-          undefined,
-          undefined,
-          true
-        )
+          role: 'assistant',
+          content: buildCompactSummaryContent(summary, allCompactedRows.length),
+          isSummary: true
+        })
 
         conversationService.compactMessages(allCompactedRows.map((row) => row.id))
         const refreshedHistory = conversationService.loadHistory(sessionId, 1000)

@@ -7,12 +7,21 @@ export interface ToolCall {
   status: 'executing' | 'completed' | 'failed'
 }
 
+export interface ReasoningPart {
+  id: string
+  step: number
+  kind: 'provider_summary' | 'provider_reasoning' | 'assistant_narration'
+  content: string
+  truncated?: boolean
+}
+
 export interface Message {
   id: string
   role: 'user' | 'assistant' | 'tool'
   content: string
-  /** Model reasoning / chain-of-thought, shown in a collapsible block above the answer. */
+  /** Legacy flattened reasoning text retained for older persisted rows. */
   reasoning?: string
+  reasoningParts?: ReasoningPart[]
   agentName?: string
   timestamp: Date
   toolName?: string

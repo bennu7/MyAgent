@@ -27,6 +27,13 @@ import { classifyCommand } from '../terminal/terminal-safety'
 import { approvalManager } from './approval-manager'
 import { buildSystemPrompt } from '../services/system-prompt-service'
 import { resolveSearchReadQuota, stableStringify } from './search-read-quota'
+import { trimMessagesToBudget } from './message-budget'
+import {
+  capReasoningText,
+  MAX_REASONING_TOTAL_CHARS,
+  type ReasoningDisplayPart
+} from '../providers/reasoning-utils'
+import type { ReasoningKind } from '../providers/types'
 
 const DEFAULT_MAX_AGENT_STEPS = 50
 const MIN_MAX_AGENT_STEPS = 1
@@ -166,32 +173,6 @@ function buildEmptyResponseFallback(
 
 function isWebToolName(name: string): boolean {
   return WEB_TOOL_NAMES.has(name)
-}
-
-/**
- * Split reasoning text into modest chunks so the final pre-answer reasoning can
- * "type out" in the UI before the answer streams. Preserves newlines.
- */
-function chunkReasoningForStream(reasoning: string, maxChunkChars = 90): string[] {
-  const chunks: string[] = []
-  for (const line of reasoning.split(/(\n+)/)) {
-    if (line === '') continue
-    if (line.length <= maxChunkChars) {
-      chunks.push(line)
-      continue
-    }
-    const words = line.split(/(\s+)/)
-    let buffer = ''
-    for (const word of words) {
-      if (buffer.length + word.length > maxChunkChars && buffer) {
-        chunks.push(buffer)
-        buffer = ''
-      }
-      buffer += word
-    }
-    if (buffer) chunks.push(buffer)
-  }
-  return chunks
 }
 
 function normalizeWebBudgetQuery(value: unknown): string | null {
@@ -349,21 +330,7 @@ export function rehydrateHistory(history: ConversationRow[]): Message[] {
   return messages
 }
 
-export function trimMessagesToBudget(
-  messages: Message[],
-  systemPrompt: string,
-  tools: any[],
-  budget: number
-): Message[] {
-  const trimmed = [...messages]
-  while (
-    trimmed.length > 1 &&
-    tokenManager.estimateRequestTokens({ system: systemPrompt, messages: trimmed, tools }) > budget
-  ) {
-    trimmed.shift()
-  }
-  return trimmed
-}
+export { trimMessagesToBudget } from './message-budget'
 
 export async function loadAvailableModels(): Promise<any[]> {
   try {
@@ -491,16 +458,14 @@ async function prepareMessagesWithinBudget({
         const lastIdx = history.findIndex((row) => row.id === lastCompactedMsg.id)
         const allCompactedRows = lastIdx !== -1 ? history.slice(0, lastIdx + 1) : candidates
 
-        const summaryId = conversationService.saveMessage(
+        const summaryId = conversationService.saveMessage({
           sessionId,
           projectId,
           agentId,
-          'assistant',
-          buildCompactSummaryContent(summary, allCompactedRows.length),
-          undefined,
-          undefined,
-          true
-        )
+          role: 'assistant',
+          content: buildCompactSummaryContent(summary, allCompactedRows.length),
+          isSummary: true
+        })
         db.prepare('UPDATE conversations SET created_at = ? WHERE id = ?').run(
           newestCreatedAt,
           summaryId
@@ -533,7 +498,10 @@ async function prepareMessagesWithinBudget({
 }
 
 class AgentRuntime {
-  private activeExecutions = new Map<string, { cancelled: boolean }>()
+  private activeExecutions = new Map<
+    string,
+    { cancelled: boolean; abortController: AbortController }
+  >()
 
   async execute(
     event: any,
@@ -560,7 +528,8 @@ class AgentRuntime {
       `Executing agent ${agentId} with model: ${model || 'default'} for session: ${sessionId}`
     )
 
-    this.activeExecutions.set(messageId, { cancelled: false })
+    const abortController = new AbortController()
+    this.activeExecutions.set(messageId, { cancelled: false, abortController })
 
     try {
       const selectedModel = model
@@ -616,18 +585,14 @@ class AgentRuntime {
 
       // ── 3. Save user message after payload is built ──────────
       if (projectId && messageId && sessionId) {
-        conversationService.saveMessage(
+        conversationService.saveMessage({
           sessionId,
           projectId,
           agentId,
-          'user',
-          prompt,
-          undefined,
-          undefined,
-          false,
-          undefined,
+          role: 'user',
+          content: prompt,
           messageId
-        )
+        })
       }
 
       // ── 5. Agentic loop ──────────────────────────────────────
@@ -676,7 +641,8 @@ class AgentRuntime {
             model: selectedModel,
             system: systemPrompt,
             messages: requestMessages,
-            tools: requestTools && requestTools.length > 0 ? requestTools : undefined
+            tools: requestTools && requestTools.length > 0 ? requestTools : undefined,
+            signal: abortController.signal
           })
           logProviderAPIResponse(
             provider.id,
@@ -698,54 +664,48 @@ class AgentRuntime {
         }
       }
 
-      const reasoningParts: string[] = []
+      const reasoningParts: ReasoningDisplayPart[] = []
+      let reasoningSequence = 0
+      let reasoningChars = 0
       /**
-       * Surface the model's "process" (chain-of-thought + intermediate narration)
-       * to the renderer in real time via the existing isReasoning stream channel.
-       * Sent as whole blocks (no artificial delay) so the agentic loop is not
-       * slowed down; each block accumulates into the persisted reasoning.
+       * Emits one capped reasoning block per model stage.
+       *
+       * Provider reasoning and user-facing narration remain distinct so the UI
+       * does not present assistant narration as private model reasoning.
        */
-      const emitThinking = (text?: string): void => {
-        const trimmed = text?.trim()
-        if (!trimmed) return
-        const isFirst = reasoningParts.length === 0
-        reasoningParts.push(trimmed)
-        if (this.isCancelled(messageId)) return
+      const emitReasoningPart = ({
+        text,
+        kind,
+        step
+      }: {
+        text?: string
+        kind: ReasoningKind
+        step: number
+      }): void => {
+        if (this.isCancelled(messageId) || !text?.trim()) return
+        const remaining = MAX_REASONING_TOTAL_CHARS - reasoningChars
+        if (remaining <= 0) return
+        const capped = capReasoningText(text, remaining)
+        const part: ReasoningDisplayPart = {
+          id: `reasoning-${step}-${reasoningSequence++}`,
+          step,
+          kind,
+          content: capped.content,
+          truncated: capped.truncated || undefined
+        }
+        reasoningParts.push(part)
+        reasoningChars += part.content.length
         event.sender.send('agent:stream', {
-          chunk: isFirst ? trimmed : `\n\n${trimmed}`,
+          chunk: part.content,
           isReasoning: true,
+          reasoningPart: part,
           messageId,
           sessionId
         })
       }
 
-      /**
-       * Like emitThinking but "types out" the text in small chunks. Used only for
-       * the final pre-answer reasoning so the Thinking block visibly fills before
-       * the answer arrives (the provider is non-streaming, so without this the
-       * reasoning would otherwise pop in at the same instant as the answer).
-       */
-      const streamThinking = async (text?: string): Promise<void> => {
-        const trimmed = text?.trim()
-        if (!trimmed) return
-        const isFirst = reasoningParts.length === 0
-        reasoningParts.push(trimmed)
-        const chunks = chunkReasoningForStream(`${isFirst ? '' : '\n\n'}${trimmed}`)
-        for (const chunk of chunks) {
-          if (this.isCancelled(messageId)) {
-            throw new Error('Agent execution cancelled by user')
-          }
-          event.sender.send('agent:stream', {
-            chunk,
-            isReasoning: true,
-            messageId,
-            sessionId
-          })
-          await new Promise((resolve) => setTimeout(resolve, 14))
-        }
-      }
-
       let response = await generateWithLogging(messages, tools)
+      let responseAddedToMessages = false
       let forcedFinalSynthesis = false
       if (this.isCancelled(messageId)) {
         throw new Error('Agent execution cancelled by user')
@@ -777,19 +737,6 @@ class AgentRuntime {
           }
         }
 
-        // Surface this step's reasoning and intermediate narration (the text the
-        // model emits alongside its tool calls, e.g. "Let me search the code…")
-        // so the user sees what the agent is doing before each tool executes.
-        emitThinking(response.reasoning)
-        emitThinking(response.text)
-
-        // Add model response to history
-        messages.push({
-          role: 'assistant',
-          content: response.text,
-          toolCalls: response.toolCalls
-        })
-
         const currentToolCalls = response.toolCalls ?? executableToolCalls
         const hasWebToolCall = currentToolCalls.some((tc) => isWebToolName(tc.name))
         if (hasWebToolCall) {
@@ -799,6 +746,27 @@ class AgentRuntime {
           }
           webBudget.rounds += 1
         }
+
+        // Preserve provider continuation metadata only when the corresponding
+        // tool calls will actually execute and receive tool results.
+        messages.push({
+          role: 'assistant',
+          content: response.text,
+          toolCalls: response.toolCalls,
+          providerReasoning: response.providerReasoning
+        })
+        responseAddedToMessages = true
+
+        emitReasoningPart({
+          text: response.reasoning,
+          kind: response.reasoningKind ?? 'provider_reasoning',
+          step: steps + 1
+        })
+        emitReasoningPart({
+          text: response.text,
+          kind: 'assistant_narration',
+          step: steps + 1
+        })
 
         // Execute tools
         const toolResults: any[] = []
@@ -1146,6 +1114,7 @@ class AgentRuntime {
           throw new Error('Agent execution cancelled by user')
         }
         response = await generateWithLogging(messages, tools)
+        responseAddedToMessages = false
         if (this.isCancelled(messageId)) {
           throw new Error('Agent execution cancelled by user')
         }
@@ -1170,11 +1139,10 @@ class AgentRuntime {
         (Boolean(response.toolCalls?.length) && !response.text?.trim())
 
       if (needsFinalSynthesis) {
-        if (response.toolCalls?.length) {
+        if (response.toolCalls?.length && !responseAddedToMessages) {
           messages.push({
             role: 'assistant',
-            content: response.text,
-            toolCalls: response.toolCalls
+            content: response.text
           })
         }
 
@@ -1206,6 +1174,7 @@ class AgentRuntime {
         totalUsage.inputTokens += finalResponse.usage?.inputTokens || 0
         totalUsage.outputTokens += finalResponse.usage?.outputTokens || 0
         response = finalResponse
+        responseAddedToMessages = false
       }
 
       if (this.isCancelled(messageId)) {
@@ -1227,11 +1196,12 @@ class AgentRuntime {
         fullResponse += `\n\n---\n*Reached maximum tool steps (${steps}/${maxSteps}).*`
       }
 
-      // Emit the final pre-answer reasoning (the thinking that produced the
-      // answer) before the answer streams, typed out so the Thinking block
-      // visibly fills first. Intermediate steps were emitted instantly above.
-      await streamThinking(response.reasoning)
-      const fullReasoning = reasoningParts.join('\n\n')
+      emitReasoningPart({
+        text: response.reasoning,
+        kind: response.reasoningKind ?? 'provider_reasoning',
+        step: steps + 1
+      })
+      const fullReasoning = reasoningParts.map((part) => part.content).join('\n\n')
       const executionDuration = Date.now() - executionStartTime
 
       // ── 6. Stream response ───────────────────────────────────
@@ -1246,46 +1216,29 @@ class AgentRuntime {
         }
       }
 
-      // ── 7. Save assistant response ───────────────────────────
+      if (this.isCancelled(messageId)) {
+        throw new Error('Agent execution cancelled by user')
+      }
+
+      // ── 7. Atomically save assistant response and tool calls ──
       let assistantId = ''
       if (projectId && sessionId) {
-        assistantId = conversationService.saveMessage(
+        assistantId = conversationService.saveAssistantRun({
           sessionId,
           projectId,
           agentId,
-          'assistant',
-          fullResponse,
-          totalUsage.inputTokens,
-          totalUsage.outputTokens,
-          false,
-          executionDuration,
-          undefined,
-          fullReasoning || undefined
-        )
+          content: fullResponse,
+          inputTokens: totalUsage.inputTokens,
+          outputTokens: totalUsage.outputTokens,
+          durationMs: executionDuration,
+          reasoning: fullReasoning || undefined,
+          reasoningParts,
+          toolCalls: toolCallsToSave
+        })
       }
 
-      // ── 8. Save tool calls ───────────────────────────────────
-      if (projectId && assistantId && toolCallsToSave.length > 0) {
-        const insertToolCall = db.prepare(`
-        INSERT INTO tool_calls (id, conversation_id, project_id, agent_id, step, tool_name, tool_args, tool_result, status)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-      `)
-        for (const tc of toolCallsToSave) {
-          insertToolCall.run(
-            tc.id,
-            assistantId,
-            tc.projectId,
-            tc.agentId,
-            tc.step,
-            tc.toolName,
-            JSON.stringify(tc.toolArgs),
-            tc.toolResult ? JSON.stringify(tc.toolResult) : null,
-            tc.status
-          )
-        }
-      }
-
-      // ── 9. Send completion signal ────────────────────────────
+      // No asynchronous boundary is allowed between the final cancel check,
+      // persistence, and completion event.
       event.sender.send('agent:stream-end', {
         messageId,
         assistantId,
@@ -1301,6 +1254,9 @@ class AgentRuntime {
 
       return { success: true, response: fullResponse, usage: totalUsage }
     } catch (error: unknown) {
+      if (this.isCancelled(messageId)) {
+        throw new Error('Agent execution cancelled by user')
+      }
       console.error('Agent execution error:', error)
       const executionDuration = Date.now() - executionStartTime
       logAgentError(agentId, error as Error, {
@@ -1319,6 +1275,7 @@ class AgentRuntime {
     const execution = this.activeExecutions.get(messageId)
     if (execution) {
       execution.cancelled = true
+      execution.abortController.abort()
       console.log(`Marked execution ${messageId} for cancellation`)
       return true
     }

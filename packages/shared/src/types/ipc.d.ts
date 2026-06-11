@@ -83,6 +83,13 @@ export interface IpcApi {
         messageId: string
         sessionId?: string
         isReasoning?: boolean
+        reasoningPart?: {
+          id: string
+          step: number
+          kind: 'provider_summary' | 'provider_reasoning' | 'assistant_narration'
+          content: string
+          truncated?: boolean
+        }
       }) => void
     ) => () => void
     onStreamEnd: (
@@ -136,7 +143,7 @@ export interface IpcApi {
         sessionId?: string
       }) => void
     ) => () => void
-    stop: (agentId: string) => Promise<void>
+    stop: (messageId: string) => Promise<{ success: boolean; error?: string }>
     onApprovalRequested: (
       callback: (data: {
         id: string
@@ -219,6 +226,7 @@ export interface IpcApi {
         is_compacted?: number | null
         duration_ms?: number | null
         reasoning?: string | null
+        reasoning_parts?: string | null
       }>
     >
     save: (data: {

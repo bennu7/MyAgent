@@ -16,6 +16,7 @@ export interface Message {
   content: string
   toolCalls?: ToolCall[]
   toolResults?: ToolResult[]
+  providerReasoning?: ProviderReasoningContinuation
 }
 
 export interface ToolCall {
@@ -35,15 +36,30 @@ export interface GenerateRequest {
   system?: string
   messages: Message[]
   tools?: ToolDefinition[]
+  signal?: AbortSignal
 }
 
 export interface GenerateResult {
   text: string
   reasoning?: string
+  reasoningKind?: ReasoningKind
+  providerReasoning?: ProviderReasoningContinuation
   toolCalls?: ToolCall[]
   finishReason: string
   usage?: { inputTokens: number; outputTokens: number }
 }
+
+export type ReasoningKind = 'provider_summary' | 'provider_reasoning' | 'assistant_narration'
+
+/**
+ * Opaque provider data required to continue interleaved reasoning across tool calls.
+ *
+ * This metadata is kept only inside the active agent run. It is not persisted or
+ * rehydrated into later user turns because provider contracts differ substantially.
+ */
+export type ProviderReasoningContinuation =
+  | { type: 'reasoning_content'; content: string }
+  | { type: 'reasoning_details'; details: unknown[] }
 
 export interface ToolDefinition {
   name: string

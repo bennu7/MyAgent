@@ -1,6 +1,6 @@
 import { memo, useState, useCallback, useEffect } from 'react'
 import { Check, Copy, Pencil, Layers, Brain, ChevronRight } from 'lucide-react'
-import { Message, ToolCall } from '../../types/chat'
+import { Message, ReasoningPart, ToolCall } from '../../types/chat'
 import ToolCallsAccordion from '../ToolCallsAccordion'
 import MarkdownResponse from '../MarkdownResponse'
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '../ui/accordion'
@@ -182,12 +182,22 @@ const MessageItem = memo(function MessageItem({
             <ToolCallsAccordion toolCalls={toolCalls} />
           )}
 
-          {msg.role === 'assistant' && msg.reasoning && (
-            <ReasoningBlock
-              reasoning={msg.reasoning}
-              isThinking={isLoading && !msg.content.trim()}
-            />
-          )}
+          {msg.role === 'assistant' &&
+            ((msg.reasoningParts && msg.reasoningParts.length > 0) || msg.reasoning) && (
+              <ReasoningBlock
+                reasoningParts={
+                  msg.reasoningParts || [
+                    {
+                      id: 'legacy-reasoning',
+                      step: 0,
+                      kind: 'provider_reasoning',
+                      content: msg.reasoning || ''
+                    }
+                  ]
+                }
+                isThinking={isLoading && !msg.content.trim()}
+              />
+            )}
 
           <div
             className={`w-full text-sm leading-relaxed break-words [word-break:break-word] ${
@@ -266,10 +276,10 @@ const MessageItem = memo(function MessageItem({
  * freely. Styled as a quiet timeline to match the tool-calls accordion.
  */
 function ReasoningBlock({
-  reasoning,
+  reasoningParts,
   isThinking
 }: {
-  reasoning: string
+  reasoningParts: ReasoningPart[]
   isThinking: boolean
 }): React.JSX.Element {
   const [open, setOpen] = useState(isThinking)
@@ -294,7 +304,7 @@ function ReasoningBlock({
         />
         <Brain className="size-3.5 shrink-0 text-muted-foreground/70" />
         <span className="text-[11px] font-medium text-foreground">
-          {isThinking ? 'Thinking' : 'Thought process'}
+          {isThinking ? 'Thinking' : 'Reasoning and activity'}
         </span>
         {isThinking && (
           <span className="flex items-center gap-1" aria-hidden>
@@ -313,13 +323,27 @@ function ReasoningBlock({
 
       {open && (
         <div className="mb-1 ml-[18px] mt-0.5 border-l border-border/50 pl-3">
-          <p className="max-h-72 overflow-auto whitespace-pre-wrap text-[11px] leading-relaxed text-muted-foreground/90">
-            {reasoning}
-          </p>
+          <div className="max-h-72 space-y-3 overflow-auto text-[11px] leading-relaxed">
+            {reasoningParts.map((part) => (
+              <section key={part.id}>
+                <p className="mb-1 font-medium text-foreground/80">
+                  {formatReasoningPartLabel(part)}
+                </p>
+                <p className="whitespace-pre-wrap text-muted-foreground/90">{part.content}</p>
+              </section>
+            ))}
+          </div>
         </div>
       )}
     </div>
   )
+}
+
+function formatReasoningPartLabel(part: ReasoningPart): string {
+  const prefix = part.step > 0 ? `Step ${part.step}: ` : ''
+  if (part.kind === 'assistant_narration') return `${prefix}Agent activity`
+  if (part.kind === 'provider_summary') return `${prefix}Model reasoning summary`
+  return `${prefix}Model reasoning`
 }
 
 function formatResponseDuration(durationMs?: number): string | null {

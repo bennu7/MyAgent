@@ -1,5 +1,5 @@
 import { useCallback } from 'react'
-import { Message } from '../types/chat'
+import { Message, ReasoningPart } from '../types/chat'
 import { AGENT_MANIFEST } from '../stores/agent-store'
 import { parseCompactSummaryContent } from '../../../../packages/shared/src/compact-summary'
 
@@ -7,6 +7,35 @@ function parseSqliteTimestamp(createdAt: string): Date {
   const hasTimezone = /(?:Z|[+-]\d{2}:?\d{2})$/.test(createdAt)
   const isoValue = createdAt.includes('T') ? createdAt : createdAt.replace(' ', 'T')
   return new Date(hasTimezone ? isoValue : `${isoValue}Z`)
+}
+
+function parseReasoningParts(serialized?: string | null, legacy?: string | null): ReasoningPart[] {
+  if (serialized) {
+    try {
+      const parsed = JSON.parse(serialized)
+      if (Array.isArray(parsed)) {
+        return parsed.filter(
+          (part): part is ReasoningPart =>
+            typeof part?.id === 'string' &&
+            typeof part?.step === 'number' &&
+            typeof part?.content === 'string' &&
+            ['provider_summary', 'provider_reasoning', 'assistant_narration'].includes(part?.kind)
+        )
+      }
+    } catch {
+      // Use the legacy reasoning column when structured data is unavailable.
+    }
+  }
+  return legacy?.trim()
+    ? [
+        {
+          id: 'legacy-reasoning',
+          step: 0,
+          kind: 'provider_reasoning',
+          content: legacy
+        }
+      ]
+    : []
 }
 
 export function useChatHistory() {
@@ -29,11 +58,13 @@ export function useChatHistory() {
           const isSummary = row.is_summary === 1
           const parsed = isSummary ? parseCompactSummaryContent(row.content) : null
           const displayContent = parsed?.summaryBody ?? row.content
+          const reasoningParts = parseReasoningParts(row.reasoning_parts, row.reasoning)
           return {
             id: row.id,
             role: row.role as 'user' | 'assistant',
             content: displayContent,
             reasoning: row.reasoning || undefined,
+            reasoningParts: reasoningParts.length > 0 ? reasoningParts : undefined,
             agentName:
               row.role === 'assistant'
                 ? displayContent.startsWith('Error:')

@@ -2,6 +2,8 @@ import db from '../db'
 import { randomUUID } from 'crypto'
 import { logConversationSave, logConversationHistory } from '../logger'
 import { chatSessionService } from './chat-session-service'
+import type { ReasoningDisplayPart } from '../providers/reasoning-utils'
+import { serializeReasoningParts } from '../providers/reasoning-utils'
 
 export interface ConversationRow {
   id: string
@@ -19,25 +21,60 @@ export interface ConversationRow {
   is_compacted?: number | null
   duration_ms?: number | null
   reasoning?: string | null
+  reasoning_parts?: string | null
+}
+
+export interface SaveMessageInput {
+  sessionId: string
+  projectId: string
+  agentId: string
+  role: string
+  content: string
+  inputTokens?: number
+  outputTokens?: number
+  isSummary?: boolean
+  durationMs?: number
+  messageId?: string
+  reasoning?: string
+  reasoningParts?: ReasoningDisplayPart[]
+}
+
+export interface SaveToolCallInput {
+  id: string
+  projectId: string
+  agentId: string
+  step: number
+  toolName: string
+  toolArgs: Record<string, unknown>
+  toolResult?: unknown
+  status: string
+}
+
+export interface SaveAssistantRunInput extends Omit<SaveMessageInput, 'role' | 'messageId'> {
+  toolCalls: SaveToolCallInput[]
 }
 
 export class ConversationService {
-  saveMessage(
-    sessionId: string,
-    projectId: string,
-    agentId: string,
-    role: string,
-    content: string,
-    inputTokens?: number,
-    outputTokens?: number,
-    isSummary: boolean = false,
-    durationMs?: number,
-    messageId?: string,
-    reasoning?: string
-  ): string {
+  /**
+   * Persists one conversation row and returns its stable ID.
+   */
+  saveMessage({
+    sessionId,
+    projectId,
+    agentId,
+    role,
+    content,
+    inputTokens,
+    outputTokens,
+    isSummary = false,
+    durationMs,
+    messageId,
+    reasoning,
+    reasoningParts
+  }: SaveMessageInput): string {
     const id = messageId ?? randomUUID()
     db.prepare(
-      'INSERT INTO conversations (id, session_id, project_id, agent_id, role, content, input_tokens, output_tokens, is_summary, is_archived, duration_ms, reasoning, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, CURRENT_TIMESTAMP)'
+      'INSERT INTO conversations (id, session_id, project_id, agent_id, role, content, input_tokens, output_tokens, is_summary, is_archived, duration_ms, reasoning, reasoning_parts, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, CURRENT_TIMESTAMP)'
     ).run(
       id,
       sessionId,
@@ -49,11 +86,71 @@ export class ConversationService {
       outputTokens ?? null,
       isSummary ? 1 : 0,
       durationMs ?? null,
-      reasoning ?? null
+      reasoning ?? null,
+      serializeReasoningParts(reasoningParts ?? []) ?? null
     )
     logConversationSave(projectId, agentId, id, role, content.length)
     chatSessionService.touchSession(sessionId)
     return id
+  }
+
+  /**
+   * Atomically persists the final assistant message and all tool calls from its run.
+   *
+   * A failed tool-call insert rolls back the assistant row so reload never exposes
+   * a partially persisted agent execution.
+   */
+  saveAssistantRun({
+    sessionId,
+    projectId,
+    agentId,
+    content,
+    inputTokens,
+    outputTokens,
+    durationMs,
+    reasoning,
+    reasoningParts,
+    toolCalls
+  }: SaveAssistantRunInput): string {
+    const assistantId = randomUUID()
+    const transaction = db.transaction(() => {
+      this.saveMessage({
+        sessionId,
+        projectId,
+        agentId,
+        role: 'assistant',
+        content,
+        inputTokens,
+        outputTokens,
+        durationMs,
+        messageId: assistantId,
+        reasoning,
+        reasoningParts
+      })
+
+      const insertToolCall = db.prepare(`
+        INSERT INTO tool_calls (
+          id, conversation_id, project_id, agent_id, step,
+          tool_name, tool_args, tool_result, status
+        )
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `)
+      for (const toolCall of toolCalls) {
+        insertToolCall.run(
+          toolCall.id,
+          assistantId,
+          toolCall.projectId,
+          toolCall.agentId,
+          toolCall.step,
+          toolCall.toolName,
+          JSON.stringify(toolCall.toolArgs),
+          toolCall.toolResult === undefined ? null : JSON.stringify(toolCall.toolResult),
+          toolCall.status
+        )
+      }
+    })
+    transaction()
+    return assistantId
   }
 
   loadHistory(

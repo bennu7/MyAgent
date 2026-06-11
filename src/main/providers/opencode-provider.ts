@@ -9,6 +9,7 @@ import type {
 } from './types'
 import { toolRegistry } from '../tools/tool-registry'
 import { customModelService } from '../services/custom-model-service'
+import { firstNonBlank, shouldPreserveReasoningContent } from './reasoning-utils'
 
 function messageToOpenCodeMessage(msg: Message): Record<string, unknown> {
   if (msg.role === 'tool') {
@@ -20,9 +21,14 @@ function messageToOpenCodeMessage(msg: Message): Record<string, unknown> {
   }
 
   if (msg.toolCalls) {
+    const reasoningContent =
+      msg.providerReasoning?.type === 'reasoning_content'
+        ? msg.providerReasoning.content
+        : undefined
     return {
       role: 'assistant',
       content: msg.content,
+      ...(reasoningContent ? { reasoning_content: reasoningContent } : {}),
       tool_calls: msg.toolCalls.map((tc) => ({
         id: tc.id,
         type: 'function',
@@ -116,7 +122,8 @@ export class OpenCodeProvider implements ModelProvider {
         model: req.model,
         messages: apiMessages,
         tools
-      })
+      }),
+      signal: req.signal
     })
 
     if (!response.ok) {
@@ -148,8 +155,12 @@ export class OpenCodeProvider implements ModelProvider {
       text = choice.message.content
     }
 
-    const rawReasoning = choice.message.reasoning_content ?? choice.message.reasoning
+    const rawReasoning = firstNonBlank(choice.message.reasoning_content, choice.message.reasoning)
     const reasoning = rawReasoning?.trim() ? rawReasoning : undefined
+    const providerReasoning =
+      reasoning && choice.message.tool_calls?.length && shouldPreserveReasoningContent(req.model)
+        ? { type: 'reasoning_content' as const, content: reasoning }
+        : undefined
 
     if (choice.message.tool_calls) {
       for (const tc of choice.message.tool_calls) {
@@ -166,6 +177,8 @@ export class OpenCodeProvider implements ModelProvider {
     return {
       text,
       reasoning,
+      reasoningKind: 'provider_reasoning',
+      providerReasoning,
       toolCalls: toolCalls.length > 0 ? toolCalls : undefined,
       finishReason: 'stop',
       usage: {

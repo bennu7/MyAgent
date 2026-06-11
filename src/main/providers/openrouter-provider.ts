@@ -9,6 +9,7 @@ import type {
 } from './types'
 import { toolRegistry } from '../tools/tool-registry'
 import { customModelService } from '../services/custom-model-service'
+import { firstNonBlank } from './reasoning-utils'
 
 function messageToOpenRouterMessages(msg: Message): Record<string, unknown>[] {
   if (msg.role === 'tool') {
@@ -29,10 +30,15 @@ function messageToOpenRouterMessages(msg: Message): Record<string, unknown>[] {
   }
 
   if (msg.toolCalls) {
+    const reasoningDetails =
+      msg.providerReasoning?.type === 'reasoning_details'
+        ? msg.providerReasoning.details
+        : undefined
     return [
       {
         role: 'assistant',
         content: msg.content,
+        ...(reasoningDetails ? { reasoning_details: reasoningDetails } : {}),
         tool_calls: msg.toolCalls.map((tc) => ({
           id: tc.id,
           type: 'function',
@@ -162,7 +168,8 @@ export class OpenRouterProvider implements ModelProvider {
         model: req.model,
         messages,
         tools
-      })
+      }),
+      signal: req.signal
     })
 
     if (!response.ok) {
@@ -176,6 +183,7 @@ export class OpenRouterProvider implements ModelProvider {
           content: string | null
           reasoning?: string | null
           reasoning_content?: string | null
+          reasoning_details?: unknown[]
           tool_calls?: Array<{
             id: string
             type: string
@@ -194,8 +202,12 @@ export class OpenRouterProvider implements ModelProvider {
       text = choice.message.content
     }
 
-    const rawReasoning = choice.message.reasoning ?? choice.message.reasoning_content
+    const rawReasoning = firstNonBlank(choice.message.reasoning, choice.message.reasoning_content)
     const reasoning = rawReasoning?.trim() ? rawReasoning : undefined
+    const providerReasoning =
+      choice.message.reasoning_details && choice.message.reasoning_details.length > 0
+        ? { type: 'reasoning_details' as const, details: choice.message.reasoning_details }
+        : undefined
 
     if (choice.message.tool_calls) {
       for (const tc of choice.message.tool_calls) {
@@ -212,6 +224,8 @@ export class OpenRouterProvider implements ModelProvider {
     return {
       text,
       reasoning,
+      reasoningKind: 'provider_reasoning',
+      providerReasoning,
       toolCalls: toolCalls.length > 0 ? toolCalls : undefined,
       finishReason: 'stop',
       usage: {

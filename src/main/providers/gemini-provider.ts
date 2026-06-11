@@ -23,6 +23,10 @@ const CURATED_MODELS = [
 
 const EXCLUDE_PATTERNS = ['tts', 'veo', 'imagen', 'embedding', 'audio', 'mistral', 'llama']
 
+export function supportsGeminiThoughtSummaries(model: string): boolean {
+  return /gemini-(?:2\.5|3(?:\.|[-]))/i.test(model)
+}
+
 function shouldExcludeModel(modelName: string): boolean {
   return EXCLUDE_PATTERNS.some((pattern) => modelName.toLowerCase().includes(pattern))
 }
@@ -155,8 +159,12 @@ export class GeminiProvider implements ModelProvider {
       model: req.model,
       contents,
       config: {
+        abortSignal: req.signal,
         systemInstruction: req.system,
-        tools
+        tools,
+        ...(supportsGeminiThoughtSummaries(req.model)
+          ? { thinkingConfig: { includeThoughts: true } }
+          : {})
       }
     })
 
@@ -193,6 +201,7 @@ export class GeminiProvider implements ModelProvider {
     return {
       text,
       reasoning: reasoning.trim() ? reasoning : undefined,
+      reasoningKind: 'provider_summary',
       toolCalls: toolCalls.length > 0 ? toolCalls : undefined,
       finishReason: candidate?.finishReason || 'unknown',
       usage: {

@@ -257,6 +257,12 @@ export function initDb(): void {
       sql: `
         ALTER TABLE conversations ADD COLUMN reasoning TEXT;
       `
+    },
+    {
+      name: '015_add_reasoning_parts_to_conversations',
+      sql: `
+        ALTER TABLE conversations ADD COLUMN reasoning_parts TEXT;
+      `
     }
   ]
 

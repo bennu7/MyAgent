@@ -15,6 +15,7 @@ import {
   sanitizeForAgentRouter,
   sanitizeToolsForAgentRouter
 } from './agentrouter-sanitize'
+import { firstNonBlank, shouldPreserveReasoningContent } from './reasoning-utils'
 
 const MAX_GENERATE_RETRIES = 1
 const DEFAULT_RATE_LIMIT_RETRY_MS = 3000
@@ -55,10 +56,15 @@ function messageToAgentRouterMessages(msg: Message): Record<string, unknown>[] {
   }
 
   if (msg.toolCalls) {
+    const reasoningContent =
+      msg.providerReasoning?.type === 'reasoning_content'
+        ? sanitizeForAgentRouter(msg.providerReasoning.content)
+        : undefined
     return [
       {
         role: 'assistant',
         content: sanitizeForAgentRouter(msg.content || ''),
+        ...(reasoningContent ? { reasoning_content: reasoningContent } : {}),
         tool_calls: msg.toolCalls.map((tc) => ({
           id: tc.id,
           type: 'function',
@@ -249,7 +255,8 @@ export class AgentRouterProvider implements ModelProvider {
           'User-Agent': 'codex_cli_rs/0.101.0 (Mac OS 26.0.1; arm64) Apple_Terminal/464',
           Version: '0.101.0'
         },
-        body: JSON.stringify(requestBody)
+        body: JSON.stringify(requestBody),
+        signal: req.signal
       })
 
       if (response.ok) break
@@ -308,10 +315,13 @@ export class AgentRouterProvider implements ModelProvider {
       text = choice.message.content.replace(/deep-seek/gi, 'DeepSeek')
     }
 
-    const rawReasoning = choice.message.reasoning_content ?? choice.message.reasoning
+    const rawReasoning = firstNonBlank(choice.message.reasoning_content, choice.message.reasoning)
     const reasoning = rawReasoning?.trim()
       ? rawReasoning.replace(/deep-seek/gi, 'DeepSeek')
       : undefined
+    const shouldPreserveReasoning =
+      Boolean(reasoning && choice.message.tool_calls?.length) &&
+      shouldPreserveReasoningContent(req.model)
 
     if (choice.message.tool_calls) {
       for (const tc of choice.message.tool_calls) {
@@ -328,6 +338,10 @@ export class AgentRouterProvider implements ModelProvider {
     return {
       text,
       reasoning,
+      reasoningKind: 'provider_reasoning',
+      providerReasoning: shouldPreserveReasoning
+        ? { type: 'reasoning_content', content: reasoning! }
+        : undefined,
       toolCalls: toolCalls.length > 0 ? toolCalls : undefined,
       finishReason: choice.finish_reason || 'stop',
       usage: {

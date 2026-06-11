@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect } from 'react'
-import { Message, ToolCall } from '../../types/chat'
+import { Message, ReasoningPart, ToolCall } from '../../types/chat'
 import { useChatSessionStore } from '../../stores/chat-session-store'
 
 interface AgentExecutionOptions {
@@ -47,17 +47,34 @@ export function useAgentExecution({
 
   // Setup streaming listeners once on mount (context-aware based on data.sessionId)
   useEffect(() => {
+    const isCurrentExecution = (sessionId: string, messageId: string): boolean =>
+      currentExecutionMessageIdsRef.current[sessionId] === messageId
+
     const unsubscribeStream = window.api.agent.onStream(
-      (data: { chunk: string; messageId: string; sessionId?: string; isReasoning?: boolean }) => {
+      (data: {
+        chunk: string
+        messageId: string
+        sessionId?: string
+        isReasoning?: boolean
+        reasoningPart?: ReasoningPart
+      }) => {
         const sid = data.sessionId || activeSessionId
-        if (!sid) return
+        if (!sid || !isCurrentExecution(sid, data.messageId)) return
         const assistantMsgId = activeAssistantMsgIdsRef.current[sid]
         if (assistantMsgId) {
           updateSessionMessages(sid, (prev) =>
             prev.map((msg) =>
               msg.id === assistantMsgId
                 ? data.isReasoning
-                  ? { ...msg, reasoning: (msg.reasoning || '') + data.chunk }
+                  ? data.reasoningPart
+                    ? {
+                        ...msg,
+                        reasoningParts: [...(msg.reasoningParts || []), data.reasoningPart],
+                        reasoning: [msg.reasoning, data.reasoningPart.content]
+                          .filter(Boolean)
+                          .join('\n\n')
+                      }
+                    : { ...msg, reasoning: (msg.reasoning || '') + data.chunk }
                   : { ...msg, content: msg.content + data.chunk }
                 : msg
             )
@@ -76,7 +93,7 @@ export function useAgentExecution({
         sessionId?: string
       }) => {
         const sid = data.sessionId || activeSessionId
-        if (!sid) return
+        if (!sid || !isCurrentExecution(sid, data.messageId)) return
         const assistantMsgId = activeAssistantMsgIdsRef.current[sid]
         if (!assistantMsgId) return
 
@@ -105,7 +122,7 @@ export function useAgentExecution({
         sessionId?: string
       }) => {
         const sid = data.sessionId || activeSessionId
-        if (!sid) return
+        if (!sid || !isCurrentExecution(sid, data.messageId)) return
         const assistantMsgId = activeAssistantMsgIdsRef.current[sid]
         if (!assistantMsgId) return
 
@@ -122,7 +139,7 @@ export function useAgentExecution({
     const unsubscribeCompressing = window.api.agent.onCompressing(
       (data: { messageId: string; status: 'started'; sessionId?: string }) => {
         const sid = data.sessionId || activeSessionId
-        if (sid) {
+        if (sid && isCurrentExecution(sid, data.messageId)) {
           setCompressingSessions((prev) => ({ ...prev, [sid]: true }))
         }
       }
@@ -131,7 +148,7 @@ export function useAgentExecution({
     const unsubscribeCompressed = window.api.agent.onCompressed(
       (data: { messageId: string; status: 'completed'; sessionId?: string }) => {
         const sid = data.sessionId || activeSessionId
-        if (sid) {
+        if (sid && isCurrentExecution(sid, data.messageId)) {
           setCompressingSessions((prev) => ({ ...prev, [sid]: false }))
           refreshTokenBase?.()
         }
@@ -150,7 +167,7 @@ export function useAgentExecution({
         sessionId?: string
       }) => {
         const sid = data.sessionId || activeSessionId
-        if (!sid) return
+        if (!sid || !isCurrentExecution(sid, data.messageId)) return
 
         setSessionRunning(sid, false)
         setCompressingSessions((prev) => ({ ...prev, [sid]: false }))
@@ -243,7 +260,14 @@ export function useAgentExecution({
   ])
 
   const handleSend = async (inputVal: string, clearInput: () => void): Promise<void> => {
-    if (!inputVal.trim() || isLoading || !activeSessionId) return
+    if (
+      !inputVal.trim() ||
+      isLoading ||
+      !activeSessionId ||
+      currentExecutionMessageIdsRef.current[activeSessionId]
+    ) {
+      return
+    }
 
     const hasApiKey = Object.values(providers).some((p: any) => p.apiKey)
     if (!hasApiKey) {
@@ -289,6 +313,13 @@ export function useAgentExecution({
     }
     updateSessionMessages(activeSessionId, (prev) => [...prev, assistantMsg])
 
+    const clearExecutionRefs = (): void => {
+      delete currentExecutionMessageIdsRef.current[activeSessionId]
+      delete activeAssistantMsgIdsRef.current[activeSessionId]
+      delete responseStartedTimesRef.current[activeSessionId]
+      delete toolCallsRef.current[activeSessionId]
+    }
+
     try {
       const agentId = activeAgent?.id || 'executor-agent'
 
@@ -314,6 +345,7 @@ export function useAgentExecution({
         updateSessionMessages(activeSessionId, (prev) =>
           prev.filter((msg) => msg.id !== assistantMsgId)
         )
+        clearExecutionRefs()
         return
       }
 
@@ -354,11 +386,7 @@ export function useAgentExecution({
             console.error('Failed to save error response to SQLite:', saveErr)
           })
       }
-
-      delete currentExecutionMessageIdsRef.current[activeSessionId]
-      delete activeAssistantMsgIdsRef.current[activeSessionId]
-      delete responseStartedTimesRef.current[activeSessionId]
-      delete toolCallsRef.current[activeSessionId]
+      clearExecutionRefs()
     }
   }
 
@@ -384,7 +412,10 @@ export function useAgentExecution({
 
     try {
       console.log('[DEBUG handleCancel] Calling window.api.agent.stop for messageId:', messageId)
-      await window.api.agent.stop(messageId)
+      const result = await window.api.agent.stop(messageId)
+      if (!result.success) {
+        throw new Error(result.error || 'Execution could not be cancelled')
+      }
       setSessionRunning(targetSessionId, false)
       setCompressingSessions((prev) => ({ ...prev, [targetSessionId]: false }))
 
@@ -398,11 +429,6 @@ export function useAgentExecution({
       }
     } catch (err) {
       console.error('Failed to cancel execution:', err)
-    } finally {
-      delete currentExecutionMessageIdsRef.current[targetSessionId]
-      delete activeAssistantMsgIdsRef.current[targetSessionId]
-      delete responseStartedTimesRef.current[targetSessionId]
-      delete toolCallsRef.current[targetSessionId]
     }
   }
 

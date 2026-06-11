@@ -9,6 +9,7 @@ import type {
   ToolCall
 } from './types'
 import { toolRegistry } from '../tools/tool-registry'
+import { firstNonBlank } from './reasoning-utils'
 
 const CURATED_MODELS = ['gpt-4o', 'gpt-4o-mini', 'o3-mini', 'o1-mini']
 
@@ -105,11 +106,14 @@ export class OpenAIProvider implements ModelProvider {
 
     const tools = req.tools && req.tools.length > 0 ? toolRegistry.toOpenAIFormat() : undefined
 
-    const response = await client.chat.completions.create({
-      model: req.model,
-      messages,
-      tools
-    })
+    const response = await client.chat.completions.create(
+      {
+        model: req.model,
+        messages,
+        tools
+      },
+      { signal: req.signal }
+    )
 
     const choice = response.choices[0]
     let text = ''
@@ -119,11 +123,13 @@ export class OpenAIProvider implements ModelProvider {
       text = choice.message.content
     }
 
-    // DeepSeek-R1 / o-series style reasoning is returned outside the official
-    // SDK typings, so read it defensively from either known field name.
-    const reasoning =
-      (choice.message as { reasoning_content?: string; reasoning?: string }).reasoning_content ??
-      (choice.message as { reasoning?: string }).reasoning
+    // Chat Completions does not expose OpenAI raw reasoning. Keep compatibility
+    // with non-standard proxies without claiming this is an official o-series field.
+    const extendedMessage = choice.message as {
+      reasoning_content?: string
+      reasoning?: string
+    }
+    const reasoning = firstNonBlank(extendedMessage.reasoning_content, extendedMessage.reasoning)
 
     if (choice.message.tool_calls) {
       for (const tc of choice.message.tool_calls) {
@@ -140,6 +146,7 @@ export class OpenAIProvider implements ModelProvider {
     return {
       text,
       reasoning: reasoning?.trim() ? reasoning : undefined,
+      reasoningKind: 'provider_reasoning',
       toolCalls: toolCalls.length > 0 ? toolCalls : undefined,
       finishReason: choice.finish_reason || 'unknown',
       usage: {
