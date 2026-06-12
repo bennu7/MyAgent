@@ -1,0 +1,425 @@
+import { randomUUID } from 'crypto'
+import { writeFileSync, existsSync, mkdirSync } from 'fs'
+import { join } from 'path'
+import db from '../../db'
+import { terminalManager, maskSecrets } from '../../terminal/terminal-manager'
+import {
+  decodeCommandEscapes,
+  cleanTerminalOutputText,
+  getPromptInfo,
+  MANUAL_INPUT_PROMPT_REGEX,
+  INTERACTIVE_PROMPT_REGEX,
+  SYSTEM_SHELL_PROMPT_REGEX
+} from './terminal-output-parser'
+import { resolveSession } from './terminal-session-resolver'
+
+/**
+ * Tool Handler: terminal_exec
+ *
+ * Runs a command on PTY and waits for exit code or sentinel callback.
+ * Handles timeouts, interactive shells, and manual prompt detection.
+ * Updates the DB with the command status and saves full log files locally.
+ *
+ * @param args Tool arguments including command, timeout, and sessionId.
+ * @param context Context containing projectRoot, projectId, etc.
+ * @returns Result of command execution or error details.
+ */
+export async function handleTerminalExec(
+  args: Record<string, unknown>,
+  context: Record<string, unknown>
+): Promise<Record<string, unknown>> {
+  const rawCommand = String(args.command ?? '').trim()
+  if (!rawCommand) return { error: 'Parameter "command" is required' }
+  const decodedCommand = decodeCommandEscapes(rawCommand)
+
+  // Detect control characters (Ctrl+C / Ctrl+D) at start of command
+  const controlPattern = /^(?:[\x03\x04]|\\+u0003|\\+x03|\\+u0004|\\+x04)+/i
+  const controlMatch = decodedCommand.match(controlPattern)
+  const controlPrefix = controlMatch
+    ? controlMatch[0].replace(/\\+u0003|\\+x03/gi, '\x03').replace(/\\+u0004|\\+x04/gi, '\x04')
+    : ''
+  const command = controlMatch ? decodedCommand.slice(controlMatch[0].length) : decodedCommand
+
+  const projectRoot = String(context.projectRoot ?? '')
+  if (!projectRoot) return { error: 'Project root is not available in context' }
+
+  const projectId = context.projectId ? String(context.projectId) : ''
+  const agentId = context.agentId ? String(context.agentId) : null
+  const conversationId = context.conversationId ? String(context.conversationId) : null
+  const toolCallId = context.toolCallId ? String(context.toolCallId) : null
+
+  const timeoutMs = Number(args.timeout ?? 30000)
+  const sessionIdArg = args.sessionId ? String(args.sessionId) : undefined
+
+  try {
+    const sessionId = resolveSession(sessionIdArg, projectRoot)
+
+    // Resolve project ID if not provided in context
+    let finalProjectId = projectId
+    if (!finalProjectId) {
+      const project = db.prepare('SELECT id FROM projects WHERE path = ?').get(projectRoot) as
+        | { id: string }
+        | undefined
+      if (project) {
+        finalProjectId = project.id
+      }
+    }
+
+    const session = terminalManager.getSession(sessionId)
+    if (!session) {
+      return { error: 'Terminal session not found' }
+    }
+
+    const currentPromptInfo = getPromptInfo(session.buffer)
+    if (MANUAL_INPUT_PROMPT_REGEX.test(currentPromptInfo.currentPrompt)) {
+      return {
+        error: `Terminal is currently waiting for manual user input (Prompt: "${currentPromptInfo.currentPrompt}"). Do NOT use terminal_exec to send inputs to password/manual prompts, as terminal_exec wraps commands in subshells. Instead, let the user type it manually, or use terminal_send_input to send raw characters if automation is required.`
+      }
+    }
+
+    // 1. Generate commandId and initial record in DB
+    const commandId = randomUUID()
+    const startedAt = new Date().toISOString()
+
+    if (finalProjectId) {
+      db.prepare(
+        `
+        INSERT INTO terminal_commands (
+          id, session_id, project_id, agent_id, conversation_id, tool_call_id, command, cwd, started_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `
+      ).run(
+        commandId,
+        sessionId,
+        finalProjectId,
+        agentId,
+        conversationId,
+        toolCallId,
+        decodedCommand,
+        session.cwd,
+        startedAt
+      )
+    }
+
+    // Wait for output sentinel matching
+    return new Promise((resolvePromise) => {
+      let outputBuffer = ''
+      let resolved = false
+
+      const cleanup = () => {
+        resolved = true
+      }
+
+      // Save log file helper
+      const saveLogFile = (cleanOutput: string) => {
+        try {
+          const logDir = join(projectRoot, '.workspace', 'logs', 'terminal', sessionId)
+          if (!existsSync(logDir)) {
+            mkdirSync(logDir, { recursive: true })
+          }
+          const logPath = join(logDir, `${commandId}.log`)
+          writeFileSync(logPath, cleanOutput, 'utf-8')
+          return logPath
+        } catch (err) {
+          console.error('Failed to save terminal log file:', err)
+          return null
+        }
+      }
+
+      // Update SQLite command entry helper
+      const updateCommandDb = (
+        exitCode: number | null,
+        timedOut: boolean,
+        cleanOutput: string,
+        logPath: string | null
+      ) => {
+        if (!finalProjectId) return
+        try {
+          const outputTail = cleanOutput.split('\n').slice(-100).join('\n')
+          db.prepare(
+            `
+            UPDATE terminal_commands
+            SET exit_code = ?, timed_out = ?, output_tail = ?, log_path = ?, ended_at = ?
+            WHERE id = ?
+          `
+          ).run(
+            exitCode,
+            timedOut ? 1 : 0,
+            outputTail,
+            logPath,
+            new Date().toISOString(),
+            commandId
+          )
+        } catch (err) {
+          console.error('Failed to update SQLite terminal command:', err)
+        }
+      }
+
+      // 1. Setup timeout
+      const timeoutTimer = setTimeout(() => {
+        if (resolved) return
+        cleanup()
+
+        const cleanOutput = cleanTerminalOutputText(maskSecrets(outputBuffer))
+        const logPath = saveLogFile(cleanOutput)
+        updateCommandDb(null, true, cleanOutput, logPath)
+
+        const promptInfo = getPromptInfo(session.buffer)
+        resolvePromise({
+          success: false,
+          sessionId,
+          commandId,
+          command: decodedCommand,
+          exitCode: null,
+          timedOut: true,
+          output: cleanOutput,
+          outputTruncated: true,
+          startedAt,
+          endedAt: new Date().toISOString(),
+          ...promptInfo
+        })
+      }, timeoutMs)
+
+      const initialBufferLength = session.buffer.length
+      let lastCheckedIndex = initialBufferLength
+
+      let isInteractive = false
+      let sentinel = ''
+      let executionStarted = false
+
+      const runCommandPayload = () => {
+        executionStarted = true
+        const currentCleanHistory = cleanTerminalOutputText(maskSecrets(session.buffer.join('')))
+        const historyLines = currentCleanHistory.split('\n')
+        const lastHistoryLine = historyLines[historyLines.length - 1] || ''
+        isInteractive = INTERACTIVE_PROMPT_REGEX.test(lastHistoryLine.trim())
+
+        if (!command) {
+          // If the main command is empty (e.g. only control input \x03), complete quickly after PTY processes the input
+          setTimeout(() => {
+            if (resolved) return
+            cleanup()
+            clearTimeout(timeoutTimer)
+            clearInterval(intervalTimer)
+
+            const cleanOutput = cleanTerminalOutputText(maskSecrets(outputBuffer))
+            const logPath = saveLogFile(cleanOutput)
+            updateCommandDb(0, false, cleanOutput, logPath)
+
+            const promptInfo = getPromptInfo(session.buffer)
+            resolvePromise({
+              success: true,
+              sessionId,
+              commandId,
+              command: decodedCommand,
+              exitCode: 0,
+              timedOut: false,
+              output: cleanOutput,
+              outputTruncated: false,
+              startedAt,
+              endedAt: new Date().toISOString(),
+              ...promptInfo
+            })
+          }, 200)
+          return
+        }
+
+        const isManualInteractiveCommand =
+          /mysql\s+.*-p\b|psql\s+.*-W\b|sudo\s+|ssh\s+/i.test(command) ||
+          (/^\s*\(?\s*(?:mysql|psql|mariadb|sqlite\d*|postgres)\b/i.test(command.trim()) &&
+            !/[<-]|-(?:e|f|c)\b/.test(command)) ||
+          timeoutMs <= 2000
+
+        let fullCommand = ''
+        if (isInteractive || isManualInteractiveCommand) {
+          fullCommand = `${command}\r`
+        } else {
+          sentinel = `__CMD_FINISHED_CODE_${Math.random().toString(36).slice(2)}__`
+          fullCommand = `(${command}); echo ""; echo "${sentinel}_$?"\r`
+        }
+
+        terminalManager.write(sessionId, fullCommand)
+      }
+
+      if (controlPrefix) {
+        terminalManager.write(sessionId, controlPrefix)
+        setTimeout(() => {
+          if (!resolved) {
+            runCommandPayload()
+          }
+        }, 150)
+      } else {
+        runCommandPayload()
+      }
+
+      const intervalTimer = setInterval(() => {
+        if (resolved) {
+          clearInterval(intervalTimer)
+          return
+        }
+
+        // Read new data in buffer
+        const currentBuffer = session.buffer
+        if (currentBuffer.length > lastCheckedIndex) {
+          const newData = currentBuffer.slice(lastCheckedIndex).join('')
+          outputBuffer += newData
+          lastCheckedIndex = currentBuffer.length
+
+          if (!executionStarted) return
+
+          // Check manual input prompt first to return control immediately without delay/timeout
+          const currentCleanOutput = cleanTerminalOutputText(maskSecrets(outputBuffer))
+          const currentLines = currentCleanOutput.split('\n')
+          const lastLineText = (currentLines[currentLines.length - 1] || '').trim()
+
+          if (MANUAL_INPUT_PROMPT_REGEX.test(lastLineText)) {
+            clearTimeout(timeoutTimer)
+            clearInterval(intervalTimer)
+            cleanup()
+
+            const logPath = saveLogFile(currentCleanOutput)
+            updateCommandDb(0, false, currentCleanOutput, logPath)
+
+            const promptInfo = getPromptInfo(session.buffer)
+            resolvePromise({
+              success: true,
+              sessionId,
+              commandId,
+              command: decodedCommand,
+              exitCode: 0,
+              timedOut: false,
+              output: `${currentCleanOutput}\n\n[System Info: Terminal is waiting for manual user input/password. Control has been successfully returned to the user.]`,
+              outputTruncated: false,
+              startedAt,
+              endedAt: new Date().toISOString(),
+              waitingForManualInput: true,
+              ...promptInfo
+            })
+            return
+          }
+
+          // Check if prompt becomes interactive (e.g. mysql> or >>>) to return control immediately
+          if (INTERACTIVE_PROMPT_REGEX.test(lastLineText)) {
+            clearTimeout(timeoutTimer)
+            clearInterval(intervalTimer)
+            cleanup()
+
+            const logPath = saveLogFile(currentCleanOutput)
+            updateCommandDb(0, false, currentCleanOutput, logPath)
+
+            const promptInfo = getPromptInfo(session.buffer)
+            resolvePromise({
+              success: true,
+              sessionId,
+              commandId,
+              command: decodedCommand,
+              exitCode: 0,
+              timedOut: false,
+              output: currentCleanOutput,
+              outputTruncated: false,
+              startedAt,
+              endedAt: new Date().toISOString(),
+              ...promptInfo
+            })
+            return
+          }
+
+          if (isInteractive || !sentinel) {
+            const cleanOutput = cleanTerminalOutputText(maskSecrets(outputBuffer))
+            const lines = cleanOutput.split('\n')
+            const lastLine = lines[lines.length - 1] || ''
+
+            if (
+              (INTERACTIVE_PROMPT_REGEX.test(lastLine.trim()) ||
+                SYSTEM_SHELL_PROMPT_REGEX.test(lastLine.trim())) &&
+              outputBuffer.length > command.length
+            ) {
+              clearTimeout(timeoutTimer)
+              clearInterval(intervalTimer)
+              cleanup()
+
+              const logPath = saveLogFile(cleanOutput)
+              updateCommandDb(0, false, cleanOutput, logPath)
+
+              const promptInfo = getPromptInfo(session.buffer)
+              resolvePromise({
+                success: true,
+                sessionId,
+                commandId,
+                command: decodedCommand,
+                exitCode: 0,
+                timedOut: false,
+                output: cleanOutput,
+                outputTruncated: false,
+                startedAt,
+                endedAt: new Date().toISOString(),
+                ...promptInfo
+              })
+            }
+          } else {
+            // Check if sentinel is in output
+            const match = outputBuffer.match(new RegExp(`${sentinel}_(\\d+)`))
+            if (match) {
+              clearTimeout(timeoutTimer)
+              clearInterval(intervalTimer)
+              cleanup()
+
+              const exitCode = parseInt(match[1], 10)
+              const cleanOutput = cleanTerminalOutputText(
+                maskSecrets(
+                  outputBuffer.replace(new RegExp(`\\r?\\n?${sentinel}_\\d+\\r?\\n?`), '').trim()
+                )
+              )
+              const logPath = saveLogFile(cleanOutput)
+              updateCommandDb(exitCode, false, cleanOutput, logPath)
+
+              const promptInfo = getPromptInfo(session.buffer)
+              resolvePromise({
+                success: exitCode === 0,
+                sessionId,
+                commandId,
+                command: decodedCommand,
+                exitCode,
+                timedOut: false,
+                output: cleanOutput,
+                outputTruncated: false,
+                startedAt,
+                endedAt: new Date().toISOString(),
+                ...promptInfo
+              })
+            }
+          }
+        }
+
+        // If session was killed
+        if (session.status !== 'active') {
+          clearTimeout(timeoutTimer)
+          clearInterval(intervalTimer)
+          cleanup()
+
+          const cleanOutput = cleanTerminalOutputText(maskSecrets(outputBuffer))
+          const logPath = saveLogFile(cleanOutput)
+          updateCommandDb(null, false, cleanOutput, logPath)
+
+          const promptInfo = getPromptInfo(session.buffer)
+          resolvePromise({
+            success: false,
+            sessionId,
+            commandId,
+            command: decodedCommand,
+            exitCode: null,
+            timedOut: false,
+            output: cleanOutput,
+            outputTruncated: false,
+            startedAt,
+            endedAt: new Date().toISOString(),
+            error: 'Terminal session exited/died during execution.',
+            ...promptInfo
+          })
+        }
+      }, 100)
+    })
+  } catch (err) {
+    return { error: err instanceof Error ? err.message : String(err) }
+  }
+}
