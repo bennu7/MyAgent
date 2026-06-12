@@ -1,4 +1,4 @@
-import React, { useId, useMemo, memo, useRef, useState, useEffect } from 'react'
+import React, { useId, useMemo, memo, useRef, useState, useEffect, useCallback } from 'react'
 import ReactMarkdown from 'react-markdown'
 import { Check, ChevronDown, Copy, ListTree, Maximize2, Minimize2 } from 'lucide-react'
 import { highlightReactNode } from '../../lib/highlight'
@@ -234,6 +234,14 @@ export const MarkdownRenderer = memo(function MarkdownRenderer({
     )?.id
   }
 
+  const highlight = useCallback(
+    (node: React.ReactNode) => {
+      if (!searchKeyword || !searchKeyword.trim()) return node
+      return highlightReactNode(node, searchKeyword)
+    },
+    [searchKeyword]
+  )
+
   return (
     <div className="min-w-0 max-w-none text-[15px] leading-7 text-muted-foreground">
       {headings.length >= 3 && <ResponseOutline headings={headings} />}
@@ -248,7 +256,7 @@ export const MarkdownRenderer = memo(function MarkdownRenderer({
               id={resolveHeadingId(children, node)}
               className="scroll-mt-20 mt-6 mb-3 max-w-[76ch] text-[1.375rem] font-semibold leading-8 text-foreground first:mt-0"
             >
-              {highlightReactNode(children, searchKeyword)}
+              {highlight(children)}
             </h1>
           ),
           h2: ({ node, children }) => (
@@ -256,7 +264,7 @@ export const MarkdownRenderer = memo(function MarkdownRenderer({
               id={resolveHeadingId(children, node)}
               className="scroll-mt-20 mt-5 mb-2.5 max-w-[76ch] text-lg font-semibold leading-7 text-foreground first:mt-0"
             >
-              {highlightReactNode(children, searchKeyword)}
+              {highlight(children)}
             </h2>
           ),
           h3: ({ node, children }) => (
@@ -264,14 +272,14 @@ export const MarkdownRenderer = memo(function MarkdownRenderer({
               id={resolveHeadingId(children, node)}
               className="scroll-mt-20 mt-4 mb-2 max-w-[76ch] text-base font-semibold leading-6 text-foreground"
             >
-              {highlightReactNode(children, searchKeyword)}
+              {highlight(children)}
             </h3>
           ),
 
           // Paragraphs
           p: ({ children }) => (
             <p className="mb-3 max-w-[76ch] leading-[1.65] text-muted-foreground last:mb-0">
-              {highlightReactNode(children, searchKeyword)}
+              {highlight(children)}
             </p>
           ),
 
@@ -317,15 +325,13 @@ export const MarkdownRenderer = memo(function MarkdownRenderer({
             </ol>
           ),
           li: ({ children }) => (
-            <li className="pl-1 leading-[1.65] text-muted-foreground">
-              {highlightReactNode(children, searchKeyword)}
-            </li>
+            <li className="pl-1 leading-[1.65] text-muted-foreground">{highlight(children)}</li>
           ),
 
           // Blockquotes
           blockquote: ({ children }) => (
             <blockquote className="my-4 max-w-[76ch] rounded-r-md border-l-2 border-accent bg-muted/35 py-2.5 pr-4 pl-4 text-muted-foreground [&>p]:mb-0">
-              {highlightReactNode(children, searchKeyword)}
+              {highlight(children)}
             </blockquote>
           ),
 
@@ -337,7 +343,7 @@ export const MarkdownRenderer = memo(function MarkdownRenderer({
               rel="noopener noreferrer"
               className="font-medium text-accent underline decoration-accent/40 underline-offset-2 transition-colors hover:text-accent/80 hover:decoration-accent"
             >
-              {highlightReactNode(children, searchKeyword)}
+              {highlight(children)}
             </a>
           ),
 
@@ -354,12 +360,12 @@ export const MarkdownRenderer = memo(function MarkdownRenderer({
           tr: ({ children }) => <tr className="transition-colors hover:bg-muted/35">{children}</tr>,
           th: ({ children }) => (
             <th className="min-w-40 border-b border-border/80 px-3.5 py-2.5 text-left align-bottom text-[11px] font-semibold uppercase text-foreground/80 first:min-w-36 [&+&]:border-l [&+&]:border-border/60">
-              {highlightReactNode(children, searchKeyword)}
+              {highlight(children)}
             </th>
           ),
           td: ({ children }) => (
             <td className="min-w-40 border-b border-border/50 px-3.5 py-2.5 align-top text-foreground/80 last:border-r-0 first:min-w-36 [&+&]:border-l [&+&]:border-border/40">
-              {highlightReactNode(children, searchKeyword)}
+              {highlight(children)}
             </td>
           ),
 
@@ -368,14 +374,10 @@ export const MarkdownRenderer = memo(function MarkdownRenderer({
 
           // Strong & emphasis
           strong: ({ children }) => (
-            <strong className="font-semibold text-foreground">
-              {highlightReactNode(children, searchKeyword)}
-            </strong>
+            <strong className="font-semibold text-foreground">{highlight(children)}</strong>
           ),
           em: ({ children }) => (
-            <em className="italic text-muted-foreground">
-              {highlightReactNode(children, searchKeyword)}
-            </em>
+            <em className="italic text-muted-foreground">{highlight(children)}</em>
           )
         }}
       >

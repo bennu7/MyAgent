@@ -15,7 +15,6 @@ interface Props {
   onOpenSettings: () => void
   onEditMessage: (messageId: string, newContent: string) => void
   isFetchingMore?: boolean
-  searchKeyword?: string
 }
 
 export default function ChatMessageList({
@@ -30,8 +29,7 @@ export default function ChatMessageList({
   onScroll,
   onOpenSettings,
   onEditMessage,
-  isFetchingMore = false,
-  searchKeyword = ''
+  isFetchingMore = false
 }: Props): React.JSX.Element {
   return (
     <div
@@ -79,7 +77,6 @@ export default function ChatMessageList({
           toolCalls={toolCallsMap[msg.id]}
           isLoading={isLoading}
           onEditMessage={onEditMessage}
-          searchKeyword={searchKeyword}
         />
       ))}
 
