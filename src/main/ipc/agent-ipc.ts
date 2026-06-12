@@ -1,5 +1,5 @@
 import { ipcMain } from 'electron'
-import { agentRuntime } from '../agent/agent-runtime'
+import { agentRuntime } from '../agent'
 import { approvalManager } from '../agent/approval-manager'
 
 export function registerAgentIpcHandlers(): void {

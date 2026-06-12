@@ -1,17 +1,10 @@
 import { randomUUID } from 'crypto'
 import db from '../db'
-import { conversationService, type ConversationRow } from '../services/conversation-service'
-import { modelService } from '../services/model-service'
-import { OUTPUT_TOKEN_RESERVE, tokenManager } from '../services/token-manager'
+import { conversationService } from '../services/conversation-service'
+import { tokenManager } from '../services/token-manager'
 import { toolRegistry } from '../tools/tool-registry'
 import { providerGateway } from '../providers/provider-gateway'
-import {
-  AGENTROUTER_SUMMARIZE_INSTRUCTION,
-  prepareSourceForAgentRouterSummarize,
-  sanitizeForAgentRouter,
-  trimToolResultForAgentRouter
-} from '../providers/agentrouter-sanitize'
-import { buildCompactSummaryContent } from '../../../packages/shared/src/compact-summary'
+import { trimToolResultForAgentRouter } from '../providers/agentrouter-sanitize'
 import type { Message } from '../providers/types'
 import {
   logAgentRequest,
@@ -27,475 +20,38 @@ import { classifyCommand } from '../terminal/terminal-safety'
 import { approvalManager } from './approval-manager'
 import { buildSystemPrompt } from '../services/system-prompt-service'
 import { resolveSearchReadQuota, stableStringify } from './search-read-quota'
-import { trimMessagesToBudget } from './message-budget'
 import {
   capReasoningText,
   MAX_REASONING_TOTAL_CHARS,
   type ReasoningDisplayPart
 } from '../providers/reasoning-utils'
 import type { ReasoningKind } from '../providers/types'
+import { trimMessagesToBudget } from './message-budget'
 
-const DEFAULT_MAX_AGENT_STEPS = 50
-const MIN_MAX_AGENT_STEPS = 1
-const MAX_MAX_AGENT_STEPS = 100
+// Import new modular helpers
+import {
+  type WebExecutionBudget,
+  isWebToolName,
+  normalizeWebBudgetQuery,
+  normalizeWebBudgetUrl,
+  buildWebBudgetResult,
+  dedupeToolCallsInResponse
+} from './web-budget'
+
+import {
+  type AgentStoppedReason,
+  resolveMaxAgentSteps,
+  buildMaxStepsWrapUpMessage,
+  buildWebLimitWrapUpMessage,
+  buildWebSynthesisWrapUpMessage,
+  buildEmptyResponseFallback
+} from './agent-helpers'
+
+import { loadAvailableModels, prepareMessagesWithinBudget } from './message-helpers'
+
+import { buildWebResearchFallbackAnswer } from './summarizer'
+
 const WEB_RESEARCH_ROUND_LIMIT = 2
-const WEB_TOOL_NAMES = new Set(['webResearch', 'webFetch'])
-
-type AgentStoppedReason = 'completed' | 'max_steps' | 'web_limit'
-
-interface WebExecutionBudget {
-  rounds: number
-  seenQueries: Set<string>
-  seenUrls: Set<string>
-}
-
-interface WebSourceEvidence {
-  title?: string
-  finalUrl?: string
-  url?: string
-  excerpt?: string
-  snippet?: string
-  facts?: Record<string, string>
-}
-
-function resolveMaxAgentSteps(value: unknown): number {
-  const parsed = Number(value)
-  if (!Number.isFinite(parsed)) return DEFAULT_MAX_AGENT_STEPS
-  return Math.min(MAX_MAX_AGENT_STEPS, Math.max(MIN_MAX_AGENT_STEPS, Math.floor(parsed)))
-}
-
-function buildMaxStepsWrapUpMessage(useEnglish: boolean, maxSteps: number): string {
-  if (useEnglish) {
-    return (
-      `Maximum tool steps reached (${maxSteps}). ` +
-      'Summarize what you found so far and answer the user. Do not request or use any more tools.'
-    )
-  }
-  return (
-    `Batas maksimum tool steps tercapai (${maxSteps}). ` +
-    'Ringkas temuan sejauh ini dan jawab user. Jangan minta atau gunakan tool lagi.'
-  )
-}
-
-function buildWebLimitWrapUpMessage(useEnglish: boolean): string {
-  if (useEnglish) {
-    return (
-      'The web research budget has been exhausted for this turn. ' +
-      'Answer the user with the evidence you already collected. Do not request any more web tools.'
-    )
-  }
-  return (
-    'Budget riset web untuk turn ini sudah habis. ' +
-    'Jawab user memakai bukti yang sudah terkumpul. Jangan minta tool web lagi.'
-  )
-}
-
-function buildWebSynthesisWrapUpMessage(useEnglish: boolean): string {
-  if (useEnglish) {
-    return (
-      'Use the web evidence you already collected and answer the user directly. ' +
-      'Do not request any more tools.'
-    )
-  }
-  return (
-    'Gunakan bukti web yang sudah terkumpul lalu jawab user secara langsung. ' +
-    'Jangan minta tool lagi.'
-  )
-}
-
-function buildWebResearchFallbackAnswer(
-  toolResults: Array<{ name: string; result: Record<string, unknown> }>,
-  useEnglish: boolean
-): string | null {
-  const evidence: WebSourceEvidence[] = []
-
-  for (const toolResult of toolResults) {
-    if (toolResult.name === 'webResearch') {
-      const sources = Array.isArray(toolResult.result.sources)
-        ? (toolResult.result.sources as WebSourceEvidence[])
-        : []
-      evidence.push(...sources)
-    } else if (toolResult.name === 'webFetch') {
-      evidence.push(toolResult.result as WebSourceEvidence)
-    }
-  }
-
-  if (evidence.length === 0) return null
-
-  const lines: string[] = []
-  const header = useEnglish
-    ? 'Based on the web sources gathered:'
-    : 'Berdasarkan sumber web yang dikumpulkan:'
-  lines.push(header)
-  lines.push('')
-
-  for (const item of evidence) {
-    const title = item.title || (useEnglish ? 'Unknown source' : 'Sumber tidak dikenal')
-    const url = item.finalUrl || item.url || ''
-    const excerpt = item.excerpt || item.snippet || ''
-
-    const factLines: string[] = []
-    if (item.facts) {
-      for (const [key, value] of Object.entries(item.facts)) {
-        if (value) factLines.push(`- **${key}**: ${value}`)
-      }
-    }
-
-    lines.push(`### ${title}`)
-    if (url) lines.push(useEnglish ? `Source: ${url}` : `Sumber: ${url}`)
-    if (factLines.length > 0) {
-      lines.push('')
-      lines.push(...factLines)
-    }
-    if (excerpt && factLines.length === 0) {
-      lines.push('')
-      lines.push(excerpt.slice(0, 600))
-    }
-    lines.push('')
-  }
-
-  return lines.join('\n')
-}
-
-function buildEmptyResponseFallback(
-  stoppedReason: AgentStoppedReason,
-  steps: number,
-  maxSteps: number
-): string {
-  if (stoppedReason === 'max_steps') {
-    return `Reached maximum tool steps (${steps}/${maxSteps}). The agent was interrupted before finishing.`
-  }
-  if (stoppedReason === 'web_limit') {
-    return 'The web research budget was exhausted before the agent produced a final answer.'
-  }
-  return 'The agent finished without a text response.'
-}
-
-function isWebToolName(name: string): boolean {
-  return WEB_TOOL_NAMES.has(name)
-}
-
-function normalizeWebBudgetQuery(value: unknown): string | null {
-  const query = String(value ?? '')
-    .trim()
-    .toLowerCase()
-    .replace(/\s+/g, ' ')
-  return query || null
-}
-
-function normalizeWebBudgetUrl(value: unknown): string | null {
-  const rawUrl = String(value ?? '').trim()
-  if (!rawUrl) return null
-  try {
-    const parsed = new URL(rawUrl)
-    parsed.hash = ''
-    return parsed.toString()
-  } catch {
-    return null
-  }
-}
-
-function buildWebBudgetResult(
-  useEnglish: boolean,
-  detail: 'duplicate_query' | 'duplicate_url' | 'round_limit'
-) {
-  if (useEnglish) {
-    if (detail === 'duplicate_query') {
-      return {
-        error: 'Duplicate web research query skipped. Synthesize the answer from existing sources.'
-      }
-    }
-    if (detail === 'duplicate_url') {
-      return { error: 'Duplicate web source skipped. Synthesize the answer from existing sources.' }
-    }
-    return {
-      error: 'Web research round limit reached. Synthesize the answer from existing sources.'
-    }
-  }
-
-  if (detail === 'duplicate_query') {
-    return { error: 'Query web yang sama dilewati. Susun jawaban dari sumber yang sudah ada.' }
-  }
-  if (detail === 'duplicate_url') {
-    return { error: 'URL web yang sama dilewati. Susun jawaban dari sumber yang sudah ada.' }
-  }
-  return { error: 'Batas ronde riset web tercapai. Susun jawaban dari sumber yang sudah ada.' }
-}
-
-function dedupeToolCallsInResponse<T extends { name: string; args: Record<string, unknown> }>(
-  toolCalls: T[]
-): T[] {
-  const accepted: T[] = []
-  let handledWebResearch = false
-  const seenWebFetchUrls = new Set<string>()
-
-  for (const toolCall of toolCalls) {
-    if (toolCall.name === 'webResearch') {
-      if (handledWebResearch) continue
-      handledWebResearch = true
-      accepted.push(toolCall)
-      continue
-    }
-
-    if (toolCall.name === 'webFetch') {
-      const normalizedUrl = normalizeWebBudgetUrl(toolCall.args?.url)
-      if (normalizedUrl && seenWebFetchUrls.has(normalizedUrl)) continue
-      if (normalizedUrl) {
-        seenWebFetchUrls.add(normalizedUrl)
-      }
-    }
-
-    accepted.push(toolCall)
-  }
-
-  return accepted
-}
-
-function parseToolArgs(value: unknown): Record<string, unknown> {
-  if (!value) return {}
-  if (typeof value === 'string') {
-    try {
-      return JSON.parse(value)
-    } catch {
-      return {}
-    }
-  }
-  return value as Record<string, unknown>
-}
-
-function parseToolResult(value: unknown): Record<string, unknown> {
-  if (!value) return {}
-  if (typeof value === 'string') {
-    try {
-      return JSON.parse(value)
-    } catch {
-      return { result: value }
-    }
-  }
-  return value as Record<string, unknown>
-}
-
-function loadToolCallsForConversation(conversationId: string): any[] {
-  return db
-    .prepare(
-      `SELECT id, conversation_id, project_id, agent_id, step, tool_name, tool_args, tool_result, status, created_at
-       FROM tool_calls WHERE conversation_id = ? AND status != ? ORDER BY step ASC, created_at ASC`
-    )
-    .all(conversationId, 'archived') as any[]
-}
-
-export function rehydrateHistory(history: ConversationRow[]): Message[] {
-  const messages: Message[] = []
-
-  for (const row of history) {
-    if (row.role === 'assistant') {
-      const toolCalls = loadToolCallsForConversation(row.id)
-      const steps = new Map<number, any[]>()
-      for (const toolCall of toolCalls) {
-        const step = Number(toolCall.step || 0)
-        steps.set(step, [...(steps.get(step) || []), toolCall])
-      }
-
-      for (const groupedCalls of steps.values()) {
-        messages.push({
-          role: 'assistant',
-          content: '',
-          toolCalls: groupedCalls.map((tc) => ({
-            id: String(tc.id),
-            name: String(tc.tool_name),
-            args: parseToolArgs(tc.tool_args)
-          }))
-        })
-        const toolResults = groupedCalls.map((tc) => ({
-          callId: String(tc.id),
-          name: String(tc.tool_name),
-          result: parseToolResult(tc.tool_result)
-        }))
-        messages.push({
-          role: 'tool',
-          content: JSON.stringify(toolResults),
-          toolResults
-        })
-      }
-    }
-
-    if (row.role === 'user' || row.role === 'assistant') {
-      messages.push({
-        role: row.role as 'user' | 'assistant',
-        content: row.content
-      })
-    }
-  }
-
-  return messages
-}
-
-export { trimMessagesToBudget } from './message-budget'
-
-export async function loadAvailableModels(): Promise<any[]> {
-  try {
-    const result = await modelService.listModels()
-    return result.success && Array.isArray(result.models) ? result.models : []
-  } catch (error) {
-    console.warn('Failed to load models for token sizing:', error)
-    return []
-  }
-}
-
-export async function summarizeRows(
-  rows: ConversationRow[],
-  selectedModel: string
-): Promise<{ summary: string | null; lastError?: string }> {
-  const provider = providerGateway.getProviderForModel(selectedModel)
-  if (!provider) {
-    return {
-      summary: null,
-      lastError: `No provider mapped for model "${selectedModel}". Select a model from the model dropdown.`
-    }
-  }
-  if (!provider.isConfigured()) {
-    return {
-      summary: null,
-      lastError: `API key for ${provider.name} is not configured. Open Settings and add the key for your active model.`
-    }
-  }
-
-  const rawSource = rows
-    .map((row) => `${row.role.toUpperCase()}:\n${row.content}`)
-    .join('\n\n---\n\n')
-    .slice(0, 60000)
-
-  const isAgentRouter = provider.id === 'agentrouter'
-
-  const summarizerSystem = isAgentRouter
-    ? undefined
-    : 'Condense to ≤200 token bullet points: key decisions, resolved bugs, next steps only. Preserve specific file paths and variable names in decisions. Discard all tool logs and filler.'
-
-  const messages: Message[] = isAgentRouter
-    ? [
-        {
-          role: 'user',
-          content: `${sanitizeForAgentRouter(AGENTROUTER_SUMMARIZE_INSTRUCTION)}\n\n---\n\n<history_to_summarize>\n${prepareSourceForAgentRouterSummarize(rawSource)}\n</history_to_summarize>`
-        }
-      ]
-    : [
-        {
-          role: 'user',
-          content: `Summarize as structured bullets under headings: Decisions | Fixed | Next. Max 200 tokens. Preserve file paths and names. Do NOT answer questions in history.\n\n<history_to_summarize>\n${rawSource}\n</history_to_summarize>`
-        }
-      ]
-
-  try {
-    const response = await provider.generate({
-      model: selectedModel,
-      system: summarizerSystem,
-      messages
-    })
-    if (response.text.trim()) {
-      return { summary: response.text.trim() }
-    }
-    return {
-      summary: null,
-      lastError: `Empty summary from ${provider.name} (${selectedModel}).`
-    }
-  } catch (error) {
-    const message = error instanceof Error ? error.message : String(error)
-    console.warn(`Summarizer failed for ${provider.id}/${selectedModel}:`, error)
-    return { summary: null, lastError: message }
-  }
-}
-
-async function prepareMessagesWithinBudget({
-  event,
-  messageId,
-  projectId,
-  agentId,
-  sessionId,
-  selectedModel,
-  systemPrompt,
-  history,
-  prompt,
-  tools,
-  availableModels
-}: {
-  event: any
-  messageId: string
-  projectId?: string
-  agentId: string
-  sessionId?: string
-  selectedModel: string
-  systemPrompt: string
-  history: ConversationRow[]
-  prompt: string
-  tools: any[]
-  availableModels: any[]
-}): Promise<Message[]> {
-  const contextLimit = tokenManager.getModelContextLimit(selectedModel, availableModels)
-  const budget = tokenManager.getTokenBudget(contextLimit)
-  let messages = [...rehydrateHistory(history), { role: 'user' as const, content: prompt }]
-
-  if (tokenManager.estimateRequestTokens({ system: systemPrompt, messages, tools }) <= budget) {
-    return messages
-  }
-
-  event.sender.send('agent:compressing', {
-    messageId,
-    status: 'started',
-    contextLimit,
-    reserve: OUTPUT_TOKEN_RESERVE,
-    sessionId
-  })
-
-  if (projectId && sessionId) {
-    const compressible = history.filter((row) => row.is_summary !== 1 && row.role !== 'tool')
-    const candidates = compressible.slice(0, Math.max(0, compressible.length - 8))
-
-    if (candidates.length > 0) {
-      const { summary } = await summarizeRows(candidates, selectedModel)
-      if (summary) {
-        const newestCreatedAt = candidates[candidates.length - 1].created_at
-        const lastCompactedMsg = candidates[candidates.length - 1]
-        const lastIdx = history.findIndex((row) => row.id === lastCompactedMsg.id)
-        const allCompactedRows = lastIdx !== -1 ? history.slice(0, lastIdx + 1) : candidates
-
-        const summaryId = conversationService.saveMessage({
-          sessionId,
-          projectId,
-          agentId,
-          role: 'assistant',
-          content: buildCompactSummaryContent(summary, allCompactedRows.length),
-          isSummary: true
-        })
-        db.prepare('UPDATE conversations SET created_at = ? WHERE id = ?').run(
-          newestCreatedAt,
-          summaryId
-        )
-        conversationService.compactMessages(allCompactedRows.map((row) => row.id))
-
-        const refreshedHistory = conversationService.loadHistory(sessionId, 100)
-        messages = [
-          ...rehydrateHistory(refreshedHistory),
-          { role: 'user' as const, content: prompt }
-        ]
-      }
-    }
-  }
-
-  const finalMessages = trimMessagesToBudget(messages, systemPrompt, tools, budget)
-  event.sender.send('agent:compressed', {
-    messageId,
-    status: 'completed',
-    estimatedTokens: tokenManager.estimateRequestTokens({
-      system: systemPrompt,
-      messages: finalMessages,
-      tools
-    }),
-    contextLimit,
-    sessionId
-  })
-
-  return finalMessages
-}
 
 class AgentRuntime {
   private activeExecutions = new Map<
@@ -503,6 +59,9 @@ class AgentRuntime {
     { cancelled: boolean; abortController: AbortController }
   >()
 
+  /**
+   * Main orchestrator loop to execute the agent run.
+   */
   async execute(
     event: any,
     {
@@ -932,7 +491,7 @@ class AgentRuntime {
 
           if (!isBlockedOrDenied && isWebTool) {
             if (tc.name === 'webResearch' && handledWebResearchInRound) {
-              result = buildWebBudgetResult(useEnglishPrompt, 'round_limit')
+              result = buildWebBudgetResult({ useEnglish: useEnglishPrompt, detail: 'round_limit' })
               isBlockedOrDenied = true
               forceWebSynthesis = true
             }
@@ -940,7 +499,10 @@ class AgentRuntime {
             if (tc.name === 'webResearch') {
               const normalizedQuery = normalizeWebBudgetQuery(tc.args.query)
               if (normalizedQuery && webBudget.seenQueries.has(normalizedQuery)) {
-                result = buildWebBudgetResult(useEnglishPrompt, 'duplicate_query')
+                result = buildWebBudgetResult({
+                  useEnglish: useEnglishPrompt,
+                  detail: 'duplicate_query'
+                })
                 isBlockedOrDenied = true
                 forceWebSynthesis = true
               } else if (normalizedQuery) {
@@ -951,7 +513,10 @@ class AgentRuntime {
             if (!isBlockedOrDenied && tc.name === 'webFetch') {
               const normalizedUrl = normalizeWebBudgetUrl(tc.args.url)
               if (normalizedUrl && webBudget.seenUrls.has(normalizedUrl)) {
-                result = buildWebBudgetResult(useEnglishPrompt, 'duplicate_url')
+                result = buildWebBudgetResult({
+                  useEnglish: useEnglishPrompt,
+                  detail: 'duplicate_url'
+                })
                 isBlockedOrDenied = true
                 forceWebSynthesis = true
               } else if (normalizedUrl) {
@@ -1164,10 +729,10 @@ class AgentRuntime {
           role: 'user',
           content:
             stoppedReason === 'web_limit'
-              ? buildWebLimitWrapUpMessage(useEnglishPrompt)
+              ? buildWebLimitWrapUpMessage({ useEnglish: useEnglishPrompt })
               : Boolean(lastToolResultsForFallback.find((entry) => entry.name === 'webResearch'))
-                ? buildWebSynthesisWrapUpMessage(useEnglishPrompt)
-                : buildMaxStepsWrapUpMessage(useEnglishPrompt, maxSteps)
+                ? buildWebSynthesisWrapUpMessage({ useEnglish: useEnglishPrompt })
+                : buildMaxStepsWrapUpMessage({ useEnglish: useEnglishPrompt, maxSteps })
         })
 
         const contextLimit = tokenManager.getModelContextLimit(selectedModel, availableModels)
@@ -1196,12 +761,12 @@ class AgentRuntime {
       }
 
       fullResponse =
-        response.text?.trim() || buildEmptyResponseFallback(stoppedReason, steps, maxSteps)
+        response.text?.trim() || buildEmptyResponseFallback({ stoppedReason, steps, maxSteps })
       if (!response.text?.trim()) {
-        const fallbackFromResearch = buildWebResearchFallbackAnswer(
-          lastToolResultsForFallback,
-          useEnglishPrompt
-        )
+        const fallbackFromResearch = buildWebResearchFallbackAnswer({
+          toolResults: lastToolResultsForFallback,
+          useEnglish: useEnglishPrompt
+        })
         if (fallbackFromResearch) {
           fullResponse = fallbackFromResearch
         }
@@ -1285,6 +850,9 @@ class AgentRuntime {
     }
   }
 
+  /**
+   * Stop/cancel an active execution by messageId.
+   */
   stop(messageId: string): boolean {
     const execution = this.activeExecutions.get(messageId)
     if (execution) {

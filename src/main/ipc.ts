@@ -18,7 +18,7 @@ import { registerAgentIpcHandlers } from './ipc/agent-ipc'
 import { registerExportIpcHandlers } from './ipc/export-ipc'
 
 import { buildSystemPrompt } from './services/system-prompt-service'
-import { rehydrateHistory, loadAvailableModels, summarizeRows } from './agent/agent-runtime'
+import { rehydrateHistory, loadAvailableModels, summarizeRows } from './agent'
 
 // Initialize tools
 registerFilesystemTools()
