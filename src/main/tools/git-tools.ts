@@ -1,6 +1,9 @@
-import { execSync, execFileSync } from 'child_process'
+import { execFile } from 'child_process'
+import { promisify } from 'util'
 import type { ToolDefinition } from '../providers/types'
 import { toolRegistry } from './tool-registry'
+
+const execFileAsync = promisify(execFile)
 
 const GIT_TOOLS: ToolDefinition[] = [
   {
@@ -56,51 +59,55 @@ const GIT_TOOLS: ToolDefinition[] = [
   }
 ]
 
-function handleGitStatus(
+async function handleGitStatus(
   _args: Record<string, unknown>,
   context: Record<string, unknown>
-): Record<string, unknown> {
+): Promise<Record<string, unknown>> {
   const projectRoot = String(context.projectRoot ?? '')
   if (!projectRoot) return { error: 'Project root is not available' }
 
   try {
-    const output = execSync('git status --porcelain', {
+    const { stdout } = await execFileAsync('git', ['status', '--porcelain'], {
       cwd: projectRoot,
       encoding: 'utf-8',
       maxBuffer: 1024 * 1024
     })
-    const lines = output.trim().split('\n').filter(Boolean)
+    const lines = stdout.trim().split('\n').filter(Boolean)
     return { status: lines, count: lines.length }
   } catch (err) {
     return { error: 'Git repository not found or git is not installed' }
   }
 }
 
-function handleGitLog(
+async function handleGitLog(
   args: Record<string, unknown>,
   context: Record<string, unknown>
-): Record<string, unknown> {
+): Promise<Record<string, unknown>> {
   const projectRoot = String(context.projectRoot ?? '')
   if (!projectRoot) return { error: 'Project root is not available' }
 
   try {
     const limit = Number(args.limit ?? 10)
-    const output = execSync(`git log --oneline -${limit} --format="%h | %an | %ar | %s"`, {
-      cwd: projectRoot,
-      encoding: 'utf-8',
-      maxBuffer: 1024 * 1024
-    })
-    const commits = output.trim().split('\n').filter(Boolean)
+    const { stdout } = await execFileAsync(
+      'git',
+      ['log', '--oneline', `-${limit}`, '--format=%h | %an | %ar | %s'],
+      {
+        cwd: projectRoot,
+        encoding: 'utf-8',
+        maxBuffer: 1024 * 1024
+      }
+    )
+    const commits = stdout.trim().split('\n').filter(Boolean)
     return { commits, count: commits.length }
   } catch (err) {
     return { error: 'Git repository not found or git is not installed' }
   }
 }
 
-function handleGitDiff(
+async function handleGitDiff(
   args: Record<string, unknown>,
   context: Record<string, unknown>
-): Record<string, unknown> {
+): Promise<Record<string, unknown>> {
   const projectRoot = String(context.projectRoot ?? '')
   if (!projectRoot) return { error: 'Project root is not available' }
 
@@ -110,51 +117,51 @@ function handleGitDiff(
     if (file) {
       execArgs.push('--', file)
     }
-    const output = execFileSync('git', execArgs, {
+    const { stdout } = await execFileAsync('git', execArgs, {
       cwd: projectRoot,
       encoding: 'utf-8',
       maxBuffer: 5 * 1024 * 1024
     })
-    return { diff: output.toString() || 'No changes' }
+    return { diff: stdout.toString() || 'No changes' }
   } catch (err) {
     return { error: 'Git repository not found or git is not installed' }
   }
 }
 
-function handleGitBranch(
+async function handleGitBranch(
   _args: Record<string, unknown>,
   context: Record<string, unknown>
-): Record<string, unknown> {
+): Promise<Record<string, unknown>> {
   const projectRoot = String(context.projectRoot ?? '')
   if (!projectRoot) return { error: 'Project root is not available' }
 
   try {
-    const output = execSync('git branch -a', {
+    const { stdout } = await execFileAsync('git', ['branch', '-a'], {
       cwd: projectRoot,
       encoding: 'utf-8',
       maxBuffer: 1024 * 1024
     })
-    const branches = output.trim().split('\n').filter(Boolean)
+    const branches = stdout.trim().split('\n').filter(Boolean)
     return { branches, count: branches.length }
   } catch (err) {
     return { error: 'Git repository not found or git is not installed' }
   }
 }
 
-function handleGitRemote(
+async function handleGitRemote(
   _args: Record<string, unknown>,
   context: Record<string, unknown>
-): Record<string, unknown> {
+): Promise<Record<string, unknown>> {
   const projectRoot = String(context.projectRoot ?? '')
   if (!projectRoot) return { error: 'Project root is not available' }
 
   try {
-    const output = execSync('git remote -v', {
+    const { stdout } = await execFileAsync('git', ['remote', '-v'], {
       cwd: projectRoot,
       encoding: 'utf-8',
       maxBuffer: 1024 * 1024
     })
-    const remotes = output.trim().split('\n').filter(Boolean)
+    const remotes = stdout.trim().split('\n').filter(Boolean)
     return { remotes, count: remotes.length }
   } catch (err) {
     return { error: 'Git repository not found or git is not installed' }
