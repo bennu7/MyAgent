@@ -1,6 +1,7 @@
 import AgentDropdown from '../dropdowns/AgentDropdown'
 import ModelDropdown from '../dropdowns/ModelDropdown'
 import TokenUsageIndicator from './TokenUsageIndicator'
+import { useAgents } from '../../hooks/useStores'
 
 interface SessionTokenBase {
   baseTokens: number
@@ -54,6 +55,8 @@ export default function ChatInputBar({
   setOpenDropdown
 }: Props): React.JSX.Element {
   const textareaRef = useRef<HTMLTextAreaElement>(null)
+  const { agents, activeAgent, setActiveAgent } = useAgents()
+  const [announcement, setAnnouncement] = useState('')
 
   // Focus textarea when activeSessionId changes (e.g. Cmd+T or session switch)
   useEffect(() => {
@@ -126,6 +129,23 @@ export default function ChatInputBar({
       }
     }
 
+    if (e.key === 'Tab' && e.shiftKey) {
+      const isMultiline = input.includes('\n')
+      if (!isMultiline) {
+        e.preventDefault()
+        const list = [...agents, null]
+        const currentIndex = activeAgent
+          ? list.findIndex((a) => a?.id === activeAgent.id)
+          : list.length - 1
+        const nextIndex = (currentIndex + 1) % list.length
+        const nextAgent = list[nextIndex]
+        setActiveAgent(nextAgent)
+        const agentName = nextAgent ? nextAgent.name : 'Broadcast all'
+        setAnnouncement(`Switched agent to ${agentName}`)
+        return
+      }
+    }
+
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault()
       onSend()
@@ -176,8 +196,27 @@ export default function ChatInputBar({
         placeholder="Give command to the agent..."
         disabled={isLoading}
         rows={3}
+        aria-keyshortcuts="Shift+Tab"
         className="w-full bg-background border border-border/50 rounded-lg p-2.5 text-foreground text-[13px] resize-none outline-none font-inherit leading-relaxed box-border focus:border-muted-foreground transition-colors"
       />
+
+      {/* Accessibility Announcement for Agent Switch */}
+      <div
+        style={{
+          position: 'absolute',
+          width: '1px',
+          height: '1px',
+          padding: 0,
+          margin: '-1px',
+          overflow: 'hidden',
+          clip: 'rect(0, 0, 0, 0)',
+          whiteSpace: 'nowrap',
+          border: 0
+        }}
+        aria-live="polite"
+      >
+        {announcement}
+      </div>
 
       {/* Meta row: AgentDropdown + ModelDropdown + token counter */}
       <div className="flex items-center gap-1.5 mt-2 relative">

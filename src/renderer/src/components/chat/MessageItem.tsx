@@ -85,7 +85,7 @@ const MessageItem = memo(function MessageItem({
         <div
           className={`group flex flex-col gap-1 min-w-0 ${
             msg.role === 'user'
-              ? 'max-w-[80%] items-end'
+              ? `${isEditing ? 'w-full' : ''} max-w-[80%] items-end`
               : 'w-full max-w-[88rem] self-center items-start'
           }`}
         >
