@@ -67,8 +67,17 @@ class TerminalManager {
     }
 
     // 4. Set environment
+    // Production Electron app tidak mewarisi PATH dari user login shell.
+    // Tambahkan path Homebrew agar tools seperti brew, zoxide, dll ditemukan
+    // saat .zshrc di-source oleh PTY shell.
+    const defaultPath =
+      process.platform === 'darwin'
+        ? `/opt/homebrew/bin:/usr/local/bin:${process.env.PATH || '/usr/bin:/bin:/usr/sbin:/sbin'}`
+        : process.env.PATH
+
     const env = {
       ...process.env,
+      PATH: defaultPath,
       TERM: 'xterm-256color',
       COLORTERM: 'truecolor',
       PAGER: 'cat'
