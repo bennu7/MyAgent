@@ -224,4 +224,48 @@ describe('Filesystem Tools', () => {
       expect(fileNames).not.toContain(join(testRoot, '.git/ignored.txt'))
     })
   })
+
+  describe('createFile and editFile', () => {
+    it('should create a new file successfully', async () => {
+      const result = await toolRegistry.execute(
+        'createFile',
+        { path: 'new_created.txt', content: 'new content here' },
+        { projectRoot: testRoot }
+      )
+      expect(result).not.toHaveProperty('error')
+      expect(result.success).toBe(true)
+      expect(existsSync(join(testRoot, 'new_created.txt'))).toBe(true)
+    })
+
+    it('should fail to create a file that already exists', async () => {
+      const result = await toolRegistry.execute(
+        'createFile',
+        { path: 'file1.txt', content: 'new content here' },
+        { projectRoot: testRoot }
+      )
+      expect(result).toHaveProperty('error')
+      expect(result.error).toContain('already exists')
+    })
+
+    it('should edit an existing file successfully', async () => {
+      const result = await toolRegistry.execute(
+        'editFile',
+        { path: 'file1.txt', content: 'edited content' },
+        { projectRoot: testRoot }
+      )
+      expect(result).not.toHaveProperty('error')
+      expect(result.success).toBe(true)
+      expect(existsSync(join(testRoot, 'file1.txt'))).toBe(true)
+    })
+
+    it('should fail to edit a file that does not exist', async () => {
+      const result = await toolRegistry.execute(
+        'editFile',
+        { path: 'nonexistent.txt', content: 'edited content' },
+        { projectRoot: testRoot }
+      )
+      expect(result).toHaveProperty('error')
+      expect(result.error).toContain('not found')
+    })
+  })
 })

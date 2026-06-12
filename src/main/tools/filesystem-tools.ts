@@ -1,4 +1,12 @@
-import { readFileSync, readdirSync, existsSync, statSync, realpathSync } from 'fs'
+import {
+  readFileSync,
+  writeFileSync,
+  readdirSync,
+  existsSync,
+  statSync,
+  realpathSync,
+  mkdirSync
+} from 'fs'
 import { join, resolve, dirname } from 'path'
 import type { ToolDefinition } from '../providers/types'
 import { toolRegistry } from './tool-registry'
@@ -51,6 +59,42 @@ const FILESYSTEM_TOOLS: ToolDefinition[] = [
         }
       },
       required: ['pattern']
+    }
+  },
+  {
+    name: 'createFile',
+    description: 'Create a new file with specified content in the project directory.',
+    parameters: {
+      type: 'object',
+      properties: {
+        path: {
+          type: 'string',
+          description: 'Path to the new file. Can be absolute or relative to the project root.'
+        },
+        content: {
+          type: 'string',
+          description: 'Initial text content of the file.'
+        }
+      },
+      required: ['path', 'content']
+    }
+  },
+  {
+    name: 'editFile',
+    description: 'Edit or overwrite the contents of an existing file in the project directory.',
+    parameters: {
+      type: 'object',
+      properties: {
+        path: {
+          type: 'string',
+          description: 'Path to the existing file. Can be absolute or relative to the project root.'
+        },
+        content: {
+          type: 'string',
+          description: 'The new full content to write to the file.'
+        }
+      },
+      required: ['path', 'content']
     }
   }
 ]
@@ -217,6 +261,64 @@ function handleSearchCode(
   }
 }
 
+function handleCreateFile(
+  args: Record<string, unknown>,
+  context: Record<string, unknown>
+): Record<string, unknown> {
+  const filePath = String(args.path ?? '')
+  if (!filePath) return { error: 'Parameter "path" is required' }
+
+  const content = String(args.content ?? '')
+
+  const projectRoot = String(context.projectRoot ?? '')
+  if (!projectRoot) return { error: 'Project root is not available' }
+
+  try {
+    const safePath = resolveSafePath(filePath, projectRoot)
+    if (existsSync(safePath)) {
+      return { error: `File already exists at: ${filePath}. Use editFile to modify it.` }
+    }
+
+    mkdirSync(dirname(safePath), { recursive: true })
+    writeFileSync(safePath, content, 'utf-8')
+
+    return { success: true, path: safePath, message: `File created successfully at ${filePath}` }
+  } catch (err) {
+    return { error: err instanceof Error ? err.message : String(err) }
+  }
+}
+
+function handleEditFile(
+  args: Record<string, unknown>,
+  context: Record<string, unknown>
+): Record<string, unknown> {
+  const filePath = String(args.path ?? '')
+  if (!filePath) return { error: 'Parameter "path" is required' }
+
+  const content = String(args.content ?? '')
+
+  const projectRoot = String(context.projectRoot ?? '')
+  if (!projectRoot) return { error: 'Project root is not available' }
+
+  try {
+    const safePath = resolveSafePath(filePath, projectRoot)
+    if (!existsSync(safePath)) {
+      return { error: `File not found: ${filePath}. Use createFile to create it.` }
+    }
+
+    const stat = statSync(safePath)
+    if (stat.isDirectory()) {
+      return { error: `'${filePath}' is a directory, cannot edit it.` }
+    }
+
+    writeFileSync(safePath, content, 'utf-8')
+
+    return { success: true, path: safePath, message: `File updated successfully at ${filePath}` }
+  } catch (err) {
+    return { error: err instanceof Error ? err.message : String(err) }
+  }
+}
+
 export function registerFilesystemTools(): void {
   FILESYSTEM_TOOLS.forEach((tool) => {
     switch (tool.name) {
@@ -228,6 +330,12 @@ export function registerFilesystemTools(): void {
         break
       case 'searchCode':
         toolRegistry.register(tool, handleSearchCode)
+        break
+      case 'createFile':
+        toolRegistry.register(tool, handleCreateFile)
+        break
+      case 'editFile':
+        toolRegistry.register(tool, handleEditFile)
         break
     }
   })
