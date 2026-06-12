@@ -81,7 +81,7 @@ export default function ChatMessageList({
       ))}
 
       {isLoading && (
-        <div className="flex justify-start">
+        <div className="flex justify-start max-w-[80%] mx-auto w-full">
           <div className="flex items-center gap-1.5 text-muted-foreground">
             <span className="size-1.5 rounded-full bg-muted-foreground/50 animate-pulse" />
             <span

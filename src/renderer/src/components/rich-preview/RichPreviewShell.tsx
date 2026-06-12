@@ -63,7 +63,7 @@ export function RichPreviewShell({
   return (
     <section
       ref={containerRef}
-      className="my-4 overflow-hidden rounded-xl border border-border bg-panel text-panel-foreground shadow-sm max-w-full"
+      className="my-4 overflow-hidden rounded-xl border border-border bg-panel text-panel-foreground shadow-sm w-full mr-auto"
     >
       <RichPreviewToolbar
         kind={kind}
