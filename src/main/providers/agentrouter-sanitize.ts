@@ -11,7 +11,7 @@ export const AGENTROUTER_MAX_MESSAGES_JSON_CHARS = 10000
 export const AGENTROUTER_MAX_SUMMARIZE_SOURCE_CHARS = 8000
 
 export const AGENTROUTER_SUMMARIZE_INSTRUCTION =
-  'Condense to ≤200 token bullets: Decisions | Fixed | Next. Preserve file paths. Discard tool logs.'
+  'Compress the history into a structured handoff note, target 450 tokens, using markdown headings in this order: ## Goal, ## Decisions, ## Done, ## Current State, ## Next Steps, ## Notes. Keep exact file paths, function names, and the chosen approach with its reason. Make next steps concrete enough to continue right away. Drop verbose tool output but keep the facts. Do not answer questions found in the history.'
 
 /** Patterns known to trigger AgentRouter content-blocked (400) WAF filter. */
 export const BLOCKED_PATTERNS: Array<{ id: string; regex: RegExp }> = [
