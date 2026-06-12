@@ -139,6 +139,22 @@ export function sanitizeDeepForAgentRouter(value: unknown): unknown {
 /** Trim + deep-sanitize tool output before it enters AgentRouter conversation history. */
 export function trimToolResultForAgentRouter(result: unknown): unknown {
   const sanitized = sanitizeDeepForAgentRouter(result)
+
+  // Custom smart truncation to preserve JSON keys (e.g. content)
+  if (sanitized && typeof sanitized === 'object') {
+    const obj = { ...sanitized } as Record<string, unknown>
+    if (typeof obj.content === 'string') {
+      const originalLength = obj.content.length
+      if (originalLength > AGENTROUTER_MAX_TOOL_RESULT_CHARS) {
+        obj.content =
+          obj.content.slice(0, AGENTROUTER_MAX_TOOL_RESULT_CHARS) +
+          `\n\n...[content truncated, original characters: ${originalLength}]`
+        obj.truncated = true
+      }
+      return obj
+    }
+  }
+
   const serialized = JSON.stringify(sanitized)
   if (serialized.length <= AGENTROUTER_MAX_TOOL_RESULT_CHARS) {
     return sanitized
