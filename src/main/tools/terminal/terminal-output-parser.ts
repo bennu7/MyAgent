@@ -9,6 +9,53 @@ export const MANUAL_INPUT_PROMPT_REGEX =
   /password(?:\s+for\s+[\w.-]+)?:\s*$|passphrase:\s*$|[?\[\((](?:y\/n|yes\/no)[\)\]?]\s*$/i
 
 /**
+ * Prompt patterns specific to interactive database CLIs (mysql/mariadb/psql/sqlite).
+ *
+ * Narrower than INTERACTIVE_PROMPT_REGEX (which also matches generic REPL/shell
+ * prompts) so the shell-vs-SQL mismatch guard only fires inside an actual DB CLI.
+ */
+export const DB_CLI_PROMPT_REGEX =
+  /(?:mysql|mariadb)(?:\s+\[[^\]]+\])?>\s*$|(?:mysql|mariadb)\s+->\s*$|[\w.-]+=[>#]\s*$|sqlite\d*>\s*$/i
+
+/**
+ * Common OS/shell binaries that should never be sent into a database CLI.
+ * Used by the smart terminal guard to detect a shell-vs-SQL mismatch.
+ */
+const SHELL_COMMAND_REGEX =
+  /^\s*(?:sudo\s+|time\s+|env\s+)?(?:ls|ll|la|cat|cd|pwd|grep|egrep|fgrep|rg|ag|ack|find|fd|head|tail|less|more|cp|mv|rm|mkdir|rmdir|touch|ln|chmod|chown|tree|stat|file|du|df|echo|printf|export|unset|which|whereis|type|ps|top|htop|kill|killall|clear|history|man|git|npm|npx|pnpm|yarn|bun|node|deno|python3?|pip3?|ruby|gem|php|composer|go|cargo|rustc|java|javac|mvn|gradle|make|cmake|docker|docker-compose|podman|kubectl|helm|terraform|curl|wget|ssh|scp|sftp|rsync|tar|zip|unzip|gzip|gunzip|awk|sed|cut|sort|uniq|wc|xargs|tee|nano|vim|vi|nvim|emacs|code|open|brew|apt|apt-get|yum|dnf|pacman|systemctl|service|nginx|pm2|cd\.\.)\b/i
+
+/**
+ * SQL statement starters and DB-CLI meta-commands (mysql/psql backslash,
+ * sqlite dot-commands). Used to confirm a command is legitimately meant for
+ * the database CLI before the shell-mismatch guard blocks it.
+ */
+const SQL_STATEMENT_REGEX =
+  /^\s*(?:select|insert|update|delete|replace|show|use|describe|desc|explain|create|drop|alter|truncate|grant|revoke|set|begin|start|commit|rollback|savepoint|with|values|call|pragma|analyze|vacuum|attach|detach|reindex|source|lock|unlock|flush|optimize|repair|check)\b/i
+
+/**
+ * Determines whether a command looks like an OS shell command rather than SQL.
+ */
+export function looksLikeShellCommand(command: string): boolean {
+  return SHELL_COMMAND_REGEX.test(command)
+}
+
+/**
+ * Determines whether a command looks like a SQL statement or DB-CLI meta-command
+ * (backslash command like \q/\dt, or sqlite dot-command like .tables/.quit),
+ * which is safe to send into an interactive database CLI.
+ */
+export function looksLikeSqlInput(command: string): boolean {
+  const trimmed = command.trim()
+  if (!trimmed) return false
+  // Meta-commands: mysql/psql backslash (\q, \dt) or sqlite dot (.tables, .quit)
+  if (/^[\\.]/.test(trimmed)) return true
+  if (SQL_STATEMENT_REGEX.test(trimmed)) return true
+  // A statement terminated by a semicolon is almost certainly SQL.
+  if (trimmed.endsWith(';')) return true
+  return false
+}
+
+/**
  * Decodes backslash escape sequences in terminal command inputs.
  */
 export function decodeCommandEscapes(cmd: string): string {

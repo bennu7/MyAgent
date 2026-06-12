@@ -78,24 +78,29 @@ const api = {
       return () => ipcRenderer.removeListener('agent:tool-call-complete', listener)
     },
     stop: (messageId) => ipcRenderer.invoke('agent:stop', messageId),
-    onApprovalRequested: (cb) => {
+    onPermissionRequested: (cb) => {
       const listener = (
         _: unknown,
         data: {
           id: string
           agentId: string
-          command: string
-          cwd: string
+          toolName: string
+          toolCategory: 'read' | 'write' | 'terminal' | 'delete' | 'web' | 'mcp'
+          toolArgs: Record<string, unknown>
           riskLevel: 'safe' | 'caution' | 'destructive'
+          description: string
         }
       ) => cb(data)
-      ipcRenderer.on('approval:requested', listener)
+      ipcRenderer.on('permission:requested', listener)
       return () => {
-        ipcRenderer.removeListener('approval:requested', listener)
+        ipcRenderer.removeListener('permission:requested', listener)
       }
     },
-    resolveApproval: (id: string, approved: boolean, alwaysAllow?: boolean) =>
-      ipcRenderer.invoke('approval:resolve', { id, approved, alwaysAllow })
+    resolvePermission: (id: string, approved: boolean, alwaysAllow?: boolean) =>
+      ipcRenderer.invoke('permission:resolve', { id, approved, alwaysAllow }),
+    getAgents: () => ipcRenderer.invoke('agent:get-agents'),
+    updateSafetyMode: (agentId: string, safetyMode: 'safe' | 'approval' | 'autonomous') =>
+      ipcRenderer.invoke('agent:update-safety-mode', { agentId, safetyMode })
   },
   db: {
     query: (sql, params) => ipcRenderer.invoke('db:query', { sql, params })

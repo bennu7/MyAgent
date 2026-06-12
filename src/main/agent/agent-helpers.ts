@@ -1,4 +1,4 @@
-export type AgentStoppedReason = 'completed' | 'max_steps' | 'web_limit'
+export type AgentStoppedReason = 'completed' | 'max_steps' | 'web_limit' | 'duplicate_loop'
 
 const DEFAULT_MAX_AGENT_STEPS = 50
 const MIN_MAX_AGENT_STEPS = 1
@@ -66,6 +66,23 @@ export function buildWebSynthesisWrapUpMessage({ useEnglish }: WrapUpMessageInpu
   )
 }
 
+/**
+ * Returns localized instruction message when the agent repeatedly issued duplicate
+ * tool calls and the loop was force-stopped to prevent burning the step budget.
+ */
+export function buildDuplicateLoopWrapUpMessage({ useEnglish }: WrapUpMessageInput): string {
+  if (useEnglish) {
+    return (
+      'You repeatedly requested duplicate tool calls with no new information. ' +
+      'Stop calling tools now and answer the user directly using the findings you already have.'
+    )
+  }
+  return (
+    'Anda berulang kali meminta tool call duplikat tanpa informasi baru. ' +
+    'Hentikan pemanggilan tool dan jawab user secara langsung memakai temuan yang sudah ada.'
+  )
+}
+
 interface EmptyResponseFallbackInput {
   stoppedReason: AgentStoppedReason
   steps: number
@@ -85,6 +102,9 @@ export function buildEmptyResponseFallback({
   }
   if (stoppedReason === 'web_limit') {
     return 'The web research budget was exhausted before the agent produced a final answer.'
+  }
+  if (stoppedReason === 'duplicate_loop') {
+    return 'The agent was stopped after repeated duplicate tool calls and produced no final answer.'
   }
   return 'The agent finished without a text response.'
 }

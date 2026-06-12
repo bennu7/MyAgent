@@ -25,6 +25,7 @@ import {
   buildMaxStepsWrapUpMessage,
   buildWebLimitWrapUpMessage,
   buildWebSynthesisWrapUpMessage,
+  buildDuplicateLoopWrapUpMessage,
   buildEmptyResponseFallback
 } from './agent-helpers'
 
@@ -183,6 +184,7 @@ class AgentRuntime {
           seenUrls: new Set<string>()
         },
         executedToolCalls: [],
+        duplicateToolCallCount: 0,
         lastToolResultsForFallback: [],
         searchToolCount: 0,
         maxSearchQuota: quotaResolution.quota,
@@ -306,7 +308,8 @@ class AgentRuntime {
           toolResults,
           toolCallsToSave: stepToolCalls,
           forceWebSynthesis,
-          forcedSynthesisByWebResearch
+          forcedSynthesisByWebResearch,
+          forceFinalSynthesis
         } = await dispatchToolCalls(context, currentToolCalls)
 
         toolCallsToSave.push(...stepToolCalls)
@@ -325,6 +328,13 @@ class AgentRuntime {
           tools,
           tokenManager.getTokenBudget(contextLimit)
         )
+
+        if (forceFinalSynthesis) {
+          context.steps++
+          forcedFinalSynthesis = true
+          context.stoppedReason = 'duplicate_loop'
+          break
+        }
 
         if (forceWebSynthesis) {
           context.steps++
@@ -369,6 +379,7 @@ class AgentRuntime {
         forcedFinalSynthesis ||
         context.stoppedReason === 'max_steps' ||
         context.stoppedReason === 'web_limit' ||
+        context.stoppedReason === 'duplicate_loop' ||
         (Boolean(response.toolCalls?.length) && !response.text?.trim())
 
       if (needsFinalSynthesis) {
@@ -382,13 +393,17 @@ class AgentRuntime {
         context.messages.push({
           role: 'user',
           content:
-            context.stoppedReason === 'web_limit'
-              ? buildWebLimitWrapUpMessage({ useEnglish: useEnglishPrompt })
-              : Boolean(
-                    context.lastToolResultsForFallback.find((entry) => entry.name === 'webResearch')
-                  )
-                ? buildWebSynthesisWrapUpMessage({ useEnglish: useEnglishPrompt })
-                : buildMaxStepsWrapUpMessage({ useEnglish: useEnglishPrompt, maxSteps })
+            context.stoppedReason === 'duplicate_loop'
+              ? buildDuplicateLoopWrapUpMessage({ useEnglish: useEnglishPrompt })
+              : context.stoppedReason === 'web_limit'
+                ? buildWebLimitWrapUpMessage({ useEnglish: useEnglishPrompt })
+                : Boolean(
+                      context.lastToolResultsForFallback.find(
+                        (entry) => entry.name === 'webResearch'
+                      )
+                    )
+                  ? buildWebSynthesisWrapUpMessage({ useEnglish: useEnglishPrompt })
+                  : buildMaxStepsWrapUpMessage({ useEnglish: useEnglishPrompt, maxSteps })
         })
 
         const contextLimit = tokenManager.getModelContextLimit(selectedModel, availableModels)

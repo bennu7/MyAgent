@@ -9,7 +9,10 @@ import {
   getPromptInfo,
   MANUAL_INPUT_PROMPT_REGEX,
   INTERACTIVE_PROMPT_REGEX,
-  SYSTEM_SHELL_PROMPT_REGEX
+  SYSTEM_SHELL_PROMPT_REGEX,
+  DB_CLI_PROMPT_REGEX,
+  looksLikeShellCommand,
+  looksLikeSqlInput
 } from './terminal-output-parser'
 import { resolveSession } from './terminal-session-resolver'
 
@@ -74,6 +77,24 @@ export async function handleTerminalExec(
     if (MANUAL_INPUT_PROMPT_REGEX.test(currentPromptInfo.currentPrompt)) {
       return {
         error: `Terminal is currently waiting for manual user input (Prompt: "${currentPromptInfo.currentPrompt}"). Do NOT use terminal_exec to send inputs to password/manual prompts, as terminal_exec wraps commands in subshells. Instead, let the user type it manually, or use terminal_send_input to send raw characters if automation is required.`
+      }
+    }
+
+    // Smart guard: terminal is inside an interactive database CLI (mysql/psql/sqlite)
+    // but the requested command looks like an OS shell command, not SQL. Sending it
+    // raw would inject the shell command into the DB CLI and fail. Block early and
+    // steer the agent toward filesystem tools or exiting the CLI first.
+    if (
+      command &&
+      DB_CLI_PROMPT_REGEX.test(currentPromptInfo.currentPrompt) &&
+      looksLikeShellCommand(command) &&
+      !looksLikeSqlInput(command)
+    ) {
+      return {
+        error: `Terminal is currently inside an interactive database CLI (prompt: "${currentPromptInfo.currentPrompt}"). The command "${command}" looks like an OS shell command, not a SQL statement or meta-command, so running it here would be typed into the database CLI and fail. For reading files, listing directories, or searching code, use the readFile, listFiles, and searchCode tools — they operate on the filesystem directly and are completely independent of the terminal state. If you genuinely need a system shell, first exit the database CLI (send "\\q" for mysql/psql or ".quit" for sqlite) via terminal_exec, confirm the prompt has returned to the system shell (ending in $ or %), then run your command.`,
+        terminalState: 'interactive_db_cli',
+        currentPrompt: currentPromptInfo.currentPrompt,
+        isInteractivePrompt: currentPromptInfo.isInteractivePrompt
       }
     }
 

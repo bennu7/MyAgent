@@ -151,3 +151,43 @@ export function stableStringify(obj: any): string {
   }
   return JSON.stringify(obj)
 }
+
+/**
+ * Normalizes file-path-like strings so logically identical paths compare equal
+ * (e.g. "./src/x.ts", "src/x.ts", and "src/x.ts/" all collapse to "src/x.ts").
+ */
+function normalizePathValue(value: string): string {
+  return value
+    .trim()
+    .replace(/\\/g, '/')
+    .replace(/^\.\//, '')
+    .replace(/\/{2,}/g, '/')
+    .replace(/\/+$/, '')
+}
+
+/**
+ * Produces a normalized dedup key for a tool call so that cosmetically different
+ * but logically identical calls (path style, query whitespace/case) are detected
+ * as duplicates before they consume the search/read quota or an agent step.
+ *
+ * Only well-known argument shapes are normalized; everything else is passed
+ * through stableStringify unchanged to avoid over-collapsing distinct calls.
+ */
+export function normalizeToolArgsForDedup(name: string, args: Record<string, unknown>): string {
+  const normalized: Record<string, unknown> = { ...args }
+
+  // Filesystem tools key on a file/dir path.
+  for (const key of ['path', 'filePath', 'dir', 'directory']) {
+    const raw = normalized[key]
+    if (typeof raw === 'string' && raw.trim()) {
+      normalized[key] = normalizePathValue(raw)
+    }
+  }
+
+  // searchCode queries: ignore whitespace and case differences.
+  if (name === 'searchCode' && typeof normalized.query === 'string') {
+    normalized.query = normalized.query.trim().replace(/\s+/g, ' ').toLowerCase()
+  }
+
+  return stableStringify(normalized)
+}

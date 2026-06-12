@@ -39,13 +39,15 @@ export interface AgentExecutionContext {
   /** Current step index. */
   steps: number
   /** The reason why the agent stopped executing. */
-  stoppedReason: 'completed' | 'max_steps' | 'web_limit'
+  stoppedReason: 'completed' | 'max_steps' | 'web_limit' | 'duplicate_loop'
   /** The final assembled markdown text response. */
   fullResponse: string
   /** The active search and fetch budget trackers for web tools. */
   webBudget: WebExecutionBudget
   /** Array of executed tool calls used for cross-step loop detection. */
   executedToolCalls: Array<{ name: string; args: string }>
+  /** Cumulative count of duplicate tool calls detected across the whole run. */
+  duplicateToolCallCount: number
   /** Results of all executed tools collected for building synthesis fallback. */
   lastToolResultsForFallback: Array<{ name: string; result: Record<string, unknown> }>
   /** Number of searchCode and readFile operations executed in this run. */

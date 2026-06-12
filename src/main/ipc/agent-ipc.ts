@@ -1,6 +1,7 @@
 import { ipcMain } from 'electron'
 import { agentRuntime } from '../agent'
-import { approvalManager } from '../agent/approval-manager'
+import { permissionManager } from '../agent/permission-manager'
+import db from '../db'
 
 export function registerAgentIpcHandlers(): void {
   ipcMain.handle(
@@ -36,15 +37,34 @@ export function registerAgentIpcHandlers(): void {
     }
   })
 
-  ipcMain.handle('approval:resolve', async (_, { id, approved, alwaysAllow }) => {
+  ipcMain.handle('permission:resolve', async (_, { id, approved, alwaysAllow }) => {
     try {
-      const resolved = approvalManager.resolve(id, approved, alwaysAllow)
+      const resolved = permissionManager.resolve(id, approved, alwaysAllow)
       if (resolved) {
         return { success: true }
       }
-      return { success: false, error: 'Approval request not found or already resolved' }
+      return { success: false, error: 'Permission request not found or already resolved' }
     } catch (err: any) {
-      console.error('Failed to resolve approval:', err)
+      console.error('Failed to resolve permission:', err)
+      throw err
+    }
+  })
+
+  ipcMain.handle('agent:get-agents', async () => {
+    try {
+      return db.prepare('SELECT id, name, role, safety_mode, permissions FROM agents').all()
+    } catch (err: any) {
+      console.error('Failed to get agents:', err)
+      throw err
+    }
+  })
+
+  ipcMain.handle('agent:update-safety-mode', async (_, { agentId, safetyMode }) => {
+    try {
+      db.prepare('UPDATE agents SET safety_mode = ? WHERE id = ?').run(safetyMode, agentId)
+      return { success: true }
+    } catch (err: any) {
+      console.error('Failed to update agent safety mode:', err)
       throw err
     }
   })

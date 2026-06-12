@@ -5,8 +5,9 @@ import { trimToolResultForAgentRouter } from '../providers/agentrouter-sanitize'
 import { tokenManager } from '../services/token-manager'
 import { logToolCall, logToolResult } from '../logger'
 import { classifyCommand } from '../terminal/terminal-safety'
-import { approvalManager } from './approval-manager'
-import { stableStringify } from './search-read-quota'
+import { permissionManager } from './permission-manager'
+import { getToolCategory, requiresPermission, describeToolAction } from '../tools/tool-categories'
+import { normalizeToolArgsForDedup } from './search-read-quota'
 import {
   isWebToolName,
   normalizeWebBudgetQuery,
@@ -16,6 +17,13 @@ import {
 import { agentSessionManager } from './agent-session'
 import type { AgentExecutionContext } from './agent-executor-context'
 import type { ToolCall } from '../providers/types'
+
+/**
+ * Maximum cumulative duplicate tool calls tolerated within a single run before
+ * the loop is force-stopped and the model is told to synthesize a final answer.
+ * Prevents a model from burning the entire step budget on redundant calls.
+ */
+const DUPLICATE_TOOL_CALL_STOP_THRESHOLD = 3
 
 /**
  * Dispatches and executes a set of tool calls for a single agentic loop step.
@@ -36,11 +44,13 @@ export async function dispatchToolCalls(
   toolCallsToSave: any[]
   forceWebSynthesis: boolean
   forcedSynthesisByWebResearch: boolean
+  forceFinalSynthesis: boolean
 }> {
   const toolResults: any[] = []
   const toolCallsToSave: any[] = []
   let forceWebSynthesis = false
   let forcedSynthesisByWebResearch = false
+  let forceFinalSynthesis = false
   let handledWebResearchInRound = false
 
   for (const tc of currentToolCalls) {
@@ -65,17 +75,23 @@ export async function dispatchToolCalls(
     let isBlockedOrDenied = false
 
     // A. Cross-step Loop Detector
-    const argsString = stableStringify(tc.args)
+    const argsString = normalizeToolArgsForDedup(tc.name, tc.args)
     const isDuplicate = context.executedToolCalls.some(
       (past) => past.name === tc.name && past.args === argsString
     )
 
     if (isDuplicate) {
-      console.warn(`Duplicate tool call skipped for ${tc.name}`)
+      context.duplicateToolCallCount++
+      console.warn(
+        `Duplicate tool call skipped for ${tc.name} (total duplicates: ${context.duplicateToolCallCount})`
+      )
       result = {
         error: `Duplicate tool call skipped. You have already executed the tool "${tc.name}" with the exact same arguments in a previous step. Do not repeat the same query. Proceed to synthesize your answer from existing findings.`
       }
       isBlockedOrDenied = true
+      if (context.duplicateToolCallCount >= DUPLICATE_TOOL_CALL_STOP_THRESHOLD) {
+        forceFinalSynthesis = true
+      }
     } else {
       context.executedToolCalls.push({ name: tc.name, args: argsString })
     }
@@ -95,7 +111,7 @@ export async function dispatchToolCalls(
     const isTerminalTool = tc.name.startsWith('terminal_')
     const isWebTool = isWebToolName(tc.name)
 
-    // 1. Get agent configuration
+    // 1. Get agent configuration and determine tool category
     const agentRow = db
       .prepare('SELECT safety_mode, permissions FROM agents WHERE id = ?')
       .get(context.agentId) as { safety_mode: string; permissions: string } | undefined
@@ -113,8 +129,10 @@ export async function dispatchToolCalls(
       }
     }
 
-    // 2. Perform permission check
-    if (isTerminalTool && !permissions.terminal) {
+    const toolCategory = getToolCategory(tc.name)
+
+    // 2. Check hard permission blocks (agent lacks the category capability)
+    if (!isBlockedOrDenied && isTerminalTool && !permissions.terminal) {
       console.warn(`Denied tool call ${tc.name}: Agent does not have terminal permission`)
       result = {
         error: 'Access Denied: Agent does not have permission to execute terminal commands.'
@@ -122,81 +140,92 @@ export async function dispatchToolCalls(
       isBlockedOrDenied = true
     }
 
-    // 3. Perform safety / approval checks for terminal_exec
-    if (!isBlockedOrDenied && tc.name === 'terminal_exec') {
-      const command = String(tc.args.command || '')
-      const riskLevel = classifyCommand(command)
+    // 3. Block terminal_exec entirely in safe mode
+    if (!isBlockedOrDenied && tc.name === 'terminal_exec' && safetyMode === 'safe') {
+      console.warn(`Denied tool call ${tc.name}: Safety mode is safe`)
+      result = {
+        error:
+          'Access Denied: Terminal command execution is blocked when Agent safety mode is Safe.'
+      }
+      isBlockedOrDenied = true
+    }
 
-      if (safetyMode === 'safe') {
-        console.warn(`Denied tool call ${tc.name}: Safety mode is safe`)
-        result = {
-          error:
-            'Access Denied: Terminal command execution is blocked when Agent safety mode is Safe.'
-        }
-        isBlockedOrDenied = true
-      } else {
-        const requiresApproval =
-          safetyMode === 'approval' || (safetyMode === 'autonomous' && riskLevel === 'destructive')
+    // 4. Unified permission / approval check for categories that require it
+    if (!isBlockedOrDenied && requiresPermission(toolCategory, safetyMode)) {
+      // Determine risk level — terminal tools use command classification,
+      // other tools use a category-based default.
+      let riskLevel: 'safe' | 'caution' | 'destructive' = 'caution'
+      if (tc.name === 'terminal_exec') {
+        const command = String(tc.args.command || '')
+        riskLevel = classifyCommand(command)
+      } else if (toolCategory === 'delete') {
+        riskLevel = 'destructive'
+      }
 
-        if (requiresApproval) {
-          try {
-            const approvalId = randomUUID()
-            const response = await new Promise<{
-              approved: boolean
-              alwaysAllow?: boolean
-            }>((resolvePromise, rejectPromise) => {
-              const checkInterval = setInterval(() => {
-                if (agentSessionManager.isCancelled(context.messageId)) {
-                  clearInterval(checkInterval)
-                  approvalManager.remove(approvalId)
-                  rejectPromise(new Error('Agent execution cancelled by user'))
-                }
-              }, 200)
+      // In autonomous mode, only destructive terminal commands need approval
+      const requiresApprovalInAutonomous =
+        safetyMode === 'autonomous' && riskLevel === 'destructive'
 
-              approvalManager.register(approvalId, (val) => {
+      if (safetyMode !== 'autonomous' || requiresApprovalInAutonomous) {
+        try {
+          const permissionId = randomUUID()
+          const description = describeToolAction(tc.name, tc.args)
+
+          const response = await new Promise<{
+            approved: boolean
+            alwaysAllow?: boolean
+          }>((resolvePromise, rejectPromise) => {
+            const checkInterval = setInterval(() => {
+              if (agentSessionManager.isCancelled(context.messageId)) {
                 clearInterval(checkInterval)
-                resolvePromise(val)
-              })
+                permissionManager.remove(permissionId)
+                rejectPromise(new Error('Agent execution cancelled by user'))
+              }
+            }, 200)
 
-              context.event.sender.send('approval:requested', {
-                id: approvalId,
-                agentId: context.agentId,
-                command,
-                cwd: context.projectPath || '',
-                riskLevel
-              })
+            permissionManager.register(permissionId, (val) => {
+              clearInterval(checkInterval)
+              resolvePromise(val)
             })
 
-            const approved = response.approved
-            const alwaysAllow = response.alwaysAllow
+            context.event.sender.send('permission:requested', {
+              id: permissionId,
+              agentId: context.agentId,
+              toolName: tc.name,
+              toolCategory,
+              toolArgs: tc.args,
+              riskLevel,
+              description
+            })
+          })
 
-            if (approved && alwaysAllow) {
-              db.prepare('UPDATE agents SET safety_mode = ? WHERE id = ?').run(
-                'autonomous',
-                context.agentId
-              )
-              console.log(
-                `Updated agent ${context.agentId} safety_mode to autonomous (Always Allow)`
-              )
-            }
+          const approved = response.approved
+          const alwaysAllow = response.alwaysAllow
 
-            if (!approved) {
-              console.log(`Command execution denied by user: ${command}`)
-              result = {
-                error: 'Execution Denied: User did not approve executing this command.'
-              }
-              isBlockedOrDenied = true
-            }
-          } catch (err) {
-            if (err instanceof Error && err.message === 'Agent execution cancelled by user') {
-              throw err
-            }
-            console.error('Approval flow error:', err)
+          if (approved && alwaysAllow) {
+            db.prepare('UPDATE agents SET safety_mode = ? WHERE id = ?').run(
+              'autonomous',
+              context.agentId
+            )
+            console.log(`Updated agent ${context.agentId} safety_mode to autonomous (Always Allow)`)
+          }
+
+          if (!approved) {
+            console.log(`Permission denied by user for tool: ${tc.name}`)
             result = {
-              error: `Internal error in approval flow: ${err instanceof Error ? err.message : String(err)}`
+              error: `Execution Denied: User did not approve executing "${tc.name}".`
             }
             isBlockedOrDenied = true
           }
+        } catch (err) {
+          if (err instanceof Error && err.message === 'Agent execution cancelled by user') {
+            throw err
+          }
+          console.error('Permission flow error:', err)
+          result = {
+            error: `Internal error in permission flow: ${err instanceof Error ? err.message : String(err)}`
+          }
+          isBlockedOrDenied = true
         }
       }
     }
@@ -382,6 +411,7 @@ export async function dispatchToolCalls(
     toolResults,
     toolCallsToSave,
     forceWebSynthesis,
-    forcedSynthesisByWebResearch
+    forcedSynthesisByWebResearch,
+    forceFinalSynthesis
   }
 }

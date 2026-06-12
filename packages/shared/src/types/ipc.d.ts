@@ -148,19 +148,34 @@ export interface IpcApi {
       }) => void
     ) => () => void
     stop: (messageId: string) => Promise<{ success: boolean; error?: string }>
-    onApprovalRequested: (
+    onPermissionRequested: (
       callback: (data: {
         id: string
         agentId: string
-        command: string
-        cwd: string
+        toolName: string
+        toolCategory: 'read' | 'write' | 'terminal' | 'delete' | 'web' | 'mcp'
+        toolArgs: Record<string, unknown>
         riskLevel: 'safe' | 'caution' | 'destructive'
+        description: string
       }) => void
     ) => () => void
-    resolveApproval: (
+    resolvePermission: (
       id: string,
       approved: boolean,
       alwaysAllow?: boolean
+    ) => Promise<{ success: boolean; error?: string }>
+    getAgents: () => Promise<
+      Array<{
+        id: string
+        name: string
+        role: string
+        safety_mode: string
+        permissions: string
+      }>
+    >
+    updateSafetyMode: (
+      agentId: string,
+      safetyMode: 'safe' | 'approval' | 'autonomous'
     ) => Promise<{ success: boolean; error?: string }>
   }
   db: {
