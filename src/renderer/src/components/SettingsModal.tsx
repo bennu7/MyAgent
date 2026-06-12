@@ -4,13 +4,14 @@ import ThemeSettings from './settings/ThemeSettings'
 import AIProvidersSettings from './settings/AIProvidersSettings'
 import MCPToolsSettings from './settings/MCPToolsSettings'
 import TerminalSettings from './settings/TerminalSettings'
-import { Palette, Bot, Plug, Terminal, X, type LucideIcon } from 'lucide-react'
+import PermissionsSettings from './settings/PermissionsSettings'
+import { Palette, Bot, Plug, Terminal, X, ShieldCheck, type LucideIcon } from 'lucide-react'
 
 interface Props {
   onClose: () => void
 }
 
-type MenuId = 'appearance' | 'ai-providers' | 'mcp-tools' | 'terminal'
+type MenuId = 'appearance' | 'ai-providers' | 'mcp-tools' | 'terminal' | 'permissions'
 
 interface MenuItem {
   id: MenuId
@@ -23,7 +24,8 @@ const MENU_ITEMS: MenuItem[] = [
   { id: 'appearance', label: 'Appearance', title: 'Appearance', icon: Palette },
   { id: 'ai-providers', label: 'AI Providers', title: 'AI Providers', icon: Bot },
   { id: 'mcp-tools', label: 'MCP Tools', title: 'MCP & Search Tools', icon: Plug },
-  { id: 'terminal', label: 'Terminal', title: 'Terminal', icon: Terminal }
+  { id: 'terminal', label: 'Terminal', title: 'Terminal', icon: Terminal },
+  { id: 'permissions', label: 'Permissions', title: 'Agent Permissions', icon: ShieldCheck }
 ]
 
 export default function SettingsModal({ onClose }: Props): React.JSX.Element {
@@ -112,6 +114,7 @@ export default function SettingsModal({ onClose }: Props): React.JSX.Element {
             {activeMenu === 'ai-providers' && <AIProvidersSettings />}
             {activeMenu === 'mcp-tools' && <MCPToolsSettings />}
             {activeMenu === 'terminal' && <TerminalSettings />}
+            {activeMenu === 'permissions' && <PermissionsSettings />}
           </div>
         </div>
       </div>

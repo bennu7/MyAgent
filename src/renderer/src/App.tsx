@@ -4,7 +4,6 @@ import Sidebar from './components/Sidebar'
 import ChatPanel from './components/chat/ChatPanel'
 import SettingsModal from './components/SettingsModal'
 import TerminalView from './components/terminal/TerminalView'
-import ApprovalSheet from './components/ApprovalSheet'
 import { TooltipProvider } from './components/ui/tooltip'
 import { PanelImperativeHandle } from 'react-resizable-panels'
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from './components/ui/resizable'
@@ -56,13 +55,6 @@ function App(): React.JSX.Element {
     panel.collapse()
     setIsSidebarCollapsed(true)
   }, [getSidebarOpenWidthPx, isSidebarCollapsed])
-  const [activeApproval, setActiveApproval] = useState<{
-    id: string
-    agentId: string
-    command: string
-    cwd: string
-    riskLevel: 'safe' | 'caution' | 'destructive'
-  } | null>(null)
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -77,28 +69,10 @@ function App(): React.JSX.Element {
     }
     window.addEventListener('keydown', handleKeyDown)
 
-    // Listen for agent tool execution approval requests
-    const unsubRequest = window.api.agent.onApprovalRequested((data) => {
-      setActiveApproval(data)
-    })
-    // Auto-clear approval if the agent stream ends or errors out
-    const unsubEnd = window.api.agent.onStreamEnd(() => {
-      setActiveApproval(null)
-    })
-
     return () => {
       window.removeEventListener('keydown', handleKeyDown)
-      unsubRequest()
-      unsubEnd()
     }
   }, [toggleSidebar])
-
-  const handleResolveApproval = async (approved: boolean, alwaysAllow?: boolean) => {
-    if (activeApproval) {
-      await window.api.agent.resolveApproval(activeApproval.id, approved, alwaysAllow)
-      setActiveApproval(null)
-    }
-  }
 
   // Loading state
   if (!providers) {
@@ -192,17 +166,6 @@ function App(): React.JSX.Element {
         </ResizablePanelGroup>
 
         {showSettings && <SettingsModal onClose={() => setShowSettings(false)} />}
-
-        {activeApproval && (
-          <ApprovalSheet
-            isOpen={!!activeApproval}
-            agentId={activeApproval.agentId}
-            command={activeApproval.command}
-            cwd={activeApproval.cwd}
-            riskLevel={activeApproval.riskLevel}
-            onResolve={handleResolveApproval}
-          />
-        )}
       </div>
     </TooltipProvider>
   )

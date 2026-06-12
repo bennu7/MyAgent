@@ -1,4 +1,4 @@
-import React, { useLayoutEffect } from 'react'
+import React, { useLayoutEffect, useState, useEffect } from 'react'
 import { useAgents, useSettings, useProjects } from '../../hooks/useStores'
 import { useChatHistory } from '../../hooks/useChatHistory'
 import ChatTopBar from './ChatTopBar'
@@ -11,6 +11,7 @@ import { useChatToolCalls } from '../../hooks/chat/useChatToolCalls'
 import { useAgentExecution } from '../../hooks/chat/useAgentExecution'
 import TerminalPane from '../terminal/TerminalPane'
 import SelectTerminalModal from './SelectTerminalModal'
+import ApprovalCard from './ApprovalCard'
 
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from '../ui/resizable'
 import {
@@ -38,6 +39,39 @@ export default function ChatPanel({
   onExpandSidebar
 }: Props): React.JSX.Element {
   const { activeAgent } = useAgents()
+  const [activePermission, setActivePermission] = useState<{
+    id: string
+    agentId: string
+    toolName: string
+    toolCategory: 'read' | 'write' | 'terminal' | 'delete' | 'web' | 'mcp'
+    toolArgs: Record<string, unknown>
+    riskLevel: 'safe' | 'caution' | 'destructive'
+    description: string
+  } | null>(null)
+
+  useEffect(() => {
+    // Listen for agent tool execution permission requests
+    const unsubRequest = window.api.agent.onPermissionRequested((data) => {
+      setActivePermission(data)
+    })
+    // Auto-clear permission dialog if the agent stream ends or errors out
+    const unsubEnd = window.api.agent.onStreamEnd(() => {
+      setActivePermission(null)
+    })
+
+    return () => {
+      unsubRequest()
+      unsubEnd()
+    }
+  }, [])
+
+  const handleResolvePermission = async (approved: boolean, alwaysAllow?: boolean) => {
+    if (activePermission) {
+      await window.api.agent.resolvePermission(activePermission.id, approved, alwaysAllow)
+      setActivePermission(null)
+    }
+  }
+
   const { selectedModel, providers, markModelAsCongested, clearModelCongestion, availableModels } =
     useSettings()
   const { activeProject } = useProjects()
@@ -261,6 +295,10 @@ export default function ChatPanel({
                 />
                 <ChatSearchBox messages={messages} scrollContainerRef={scrollContainerRef} />
               </div>
+
+              {activePermission && (
+                <ApprovalCard data={activePermission} onResolve={handleResolvePermission} />
+              )}
 
               <ChatInputBar
                 input={input}
