@@ -1,0 +1,117 @@
+import React, { useMemo } from 'react'
+import { Message } from '../../types/chat'
+import MarkdownResponse from '../MarkdownResponse'
+import { highlightReactNode } from '../../lib/highlight'
+import { formatDeviceTime, formatResponseDuration } from './message-item-utils'
+import { useChatSearchStore } from '../../stores/chat-search-store'
+
+interface ContentBlockProps {
+  msg: Message
+  isLoading?: boolean
+  isEditing: boolean
+  editText: string
+  setEditText: (text: string) => void
+  handleCancelEdit: () => void
+  handleSaveEdit: () => void
+}
+
+export function MessageContentBlock({
+  msg,
+  isLoading = false,
+  isEditing,
+  editText,
+  setEditText,
+  handleCancelEdit,
+  handleSaveEdit
+}: ContentBlockProps): React.JSX.Element {
+  const searchKeyword = useChatSearchStore((s) => (s.isSearchActive ? s.searchKeyword : ''))
+
+  const activeKeyword = useMemo(() => {
+    if (!searchKeyword || !msg.content) return ''
+    const hasMatch = msg.content.toLowerCase().includes(searchKeyword.toLowerCase())
+    return hasMatch ? searchKeyword : ''
+  }, [searchKeyword, msg.content])
+  if (msg.role === 'user' && isEditing) {
+    return (
+      <div className="flex justify-end w-full">
+        <div className="flex flex-col gap-2 max-w-[80%] w-full">
+          <textarea
+            value={editText}
+            onChange={(e) => setEditText(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && !e.shiftKey) {
+                e.preventDefault()
+                handleSaveEdit()
+              }
+            }}
+            disabled={isLoading}
+            className="w-full min-h-[80px] px-4 py-3 rounded-2xl text-sm leading-relaxed bg-panel text-foreground border border-border resize-y focus:outline-none focus:ring-1 focus:ring-accent/50"
+            autoFocus
+          />
+          <div className="flex items-center justify-end gap-2">
+            <button
+              type="button"
+              onClick={handleCancelEdit}
+              disabled={isLoading}
+              className="px-3 py-1.5 text-xs rounded-lg border border-border text-muted-foreground hover:text-foreground hover:bg-muted transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              onClick={handleSaveEdit}
+              disabled={isLoading || !editText.trim()}
+              className="px-3 py-1.5 text-xs rounded-lg bg-accent text-accent-foreground hover:bg-accent/90 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+            >
+              Save & Re-send
+            </button>
+          </div>
+        </div>
+      </div>
+    )
+  }
+
+  return (
+    <div
+      className={`w-full text-sm leading-relaxed break-words [word-break:break-word] ${
+        msg.role === 'user'
+          ? 'px-4 py-3 rounded-2xl rounded-br-md bg-foreground/[0.05] text-foreground border border-border/60'
+          : 'text-foreground'
+      } ${msg.isCompacted ? 'opacity-75' : ''} ${
+        msg.role === 'user' && msg.isCompacted ? 'border-dashed' : ''
+      }`}
+    >
+      {msg.role === 'assistant' && msg.agentName && (
+        <p className="text-[10px] uppercase tracking-wider text-muted-foreground/70 font-medium mb-2">
+          {msg.agentName}
+        </p>
+      )}
+      {msg.role === 'assistant' ? (
+        <div>
+          <MarkdownResponse content={msg.content} searchKeyword={activeKeyword} />
+        </div>
+      ) : (
+        <p className="whitespace-pre-wrap">
+          {activeKeyword ? highlightReactNode(msg.content, activeKeyword) : msg.content}
+        </p>
+      )}
+      <div
+        className={`flex items-center gap-3 text-[10px] text-muted-foreground/70 mt-1.5 ${
+          msg.role === 'user' ? 'justify-between' : 'justify-start'
+        }`}
+      >
+        <div className="flex items-center gap-1.5">
+          <span>{formatDeviceTime(msg.timestamp)}</span>
+          {msg.isCompacted && (
+            <span className="text-[9px] font-medium text-muted-foreground uppercase tracking-wider">
+              · compacted
+            </span>
+          )}
+        </div>
+        {msg.role === 'assistant' && formatResponseDuration(msg.responseDurationMs) && (
+          <span>{formatResponseDuration(msg.responseDurationMs)}</span>
+        )}
+      </div>
+    </div>
+  )
+}
