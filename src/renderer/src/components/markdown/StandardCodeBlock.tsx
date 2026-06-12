@@ -1,4 +1,5 @@
 import React, { useState, useMemo } from 'react'
+import { Check, Copy } from 'lucide-react'
 
 interface StandardCodeBlockProps {
   inline?: boolean
@@ -55,7 +56,7 @@ export function StandardCodeBlock({ inline, className, children }: StandardCodeB
 
   if (!isCodeOrConfig) {
     return (
-      <pre className="my-4 overflow-x-auto rounded-md border border-code-border/80 bg-code/50 p-3 font-mono text-[13px] leading-6 text-code-foreground select-all">
+      <pre className="my-4 w-full overflow-x-auto rounded-lg border border-code-border/80 bg-code/50 p-3 font-mono text-[13px] leading-6 text-code-foreground select-all">
         <code>{children}</code>
       </pre>
     )
@@ -72,29 +73,33 @@ export function StandardCodeBlock({ inline, className, children }: StandardCodeB
   }
 
   return (
-    <div className="relative my-5 overflow-hidden rounded-md border border-code-border bg-code">
-      {/* Language label */}
-      {language && (
-        <div className="absolute top-2 right-2 rounded bg-muted px-2 py-1 font-mono text-[10px] uppercase text-muted-foreground select-none">
-          {language}
-        </div>
-      )}
-
-      {/* Copy button with feedback */}
-      <button
-        onClick={handleCopy}
-        className={`absolute top-2 left-2 cursor-pointer rounded px-2 py-1 text-[10px] font-medium transition-all select-none ${
-          copied
-            ? 'bg-accent text-accent-foreground shadow-sm'
-            : 'bg-muted hover:bg-secondary text-foreground'
-        }`}
-        title="Copy code"
-      >
-        {copied ? '✓ Copied!' : 'Copy'}
-      </button>
+    <div className="group/code my-4 w-full overflow-hidden rounded-lg border border-code-border bg-code">
+      {/* Header bar: language label + copy action */}
+      <div className="flex items-center justify-between border-b border-code-border/60 bg-foreground/[0.03] px-3 py-1.5">
+        <span className="font-mono text-[10px] font-medium uppercase tracking-wide text-muted-foreground select-none">
+          {language || 'code'}
+        </span>
+        <button
+          onClick={handleCopy}
+          className="flex cursor-pointer items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground select-none"
+          title="Copy code"
+        >
+          {copied ? (
+            <>
+              <Check className="size-3 text-success" />
+              Copied
+            </>
+          ) : (
+            <>
+              <Copy className="size-3" />
+              Copy
+            </>
+          )}
+        </button>
+      </div>
 
       {/* Code content - allow text selection */}
-      <pre className="overflow-x-auto p-4 pt-10 select-all">
+      <pre className="overflow-x-auto p-4 select-all">
         <code
           className={`language-${language} font-mono text-[13px] leading-6 text-code-foreground`}
         >

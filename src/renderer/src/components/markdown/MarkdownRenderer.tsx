@@ -73,7 +73,7 @@ function ResponseOutline({ headings }: { headings: MarkdownHeading[] }): React.J
   }
 
   return (
-    <div className="mb-4 max-w-[76ch] rounded-md border border-border/60 bg-muted/20">
+    <div className="mb-4 w-full rounded-md border border-border/60 bg-muted/20">
       <button
         type="button"
         onClick={() => setOpen((current) => !current)}
@@ -138,7 +138,7 @@ function MarkdownTable({ children }: { children: React.ReactNode }): React.JSX.E
   }, [children, maxHeightCollapsed])
 
   return (
-    <div className="group/table relative my-5 w-full min-w-0 rounded-md border border-border/80 bg-panel/30 shadow-sm overflow-hidden">
+    <div className="group/table relative my-5 w-full mr-auto min-w-0 rounded-md border border-border/80 bg-panel/30 shadow-sm overflow-hidden">
       {/* Control Buttons (Expand/Collapse & Copy) */}
       <div className="absolute top-1.5 right-1.5 z-20 flex items-center gap-1.5 opacity-60 group-hover/table:opacity-100 hover:opacity-100 transition-opacity">
         {canExpand && (
@@ -243,7 +243,7 @@ export const MarkdownRenderer = memo(function MarkdownRenderer({
   )
 
   return (
-    <div className="min-w-0 max-w-none text-[15px] leading-7 text-muted-foreground">
+    <div className="min-w-0 w-full max-w-[46rem] text-[15px] leading-7 text-muted-foreground">
       {headings.length >= 3 && <ResponseOutline headings={headings} />}
       <ReactMarkdown
         remarkPlugins={[remarkGfm]}
@@ -254,7 +254,7 @@ export const MarkdownRenderer = memo(function MarkdownRenderer({
           h1: ({ node, children }) => (
             <h1
               id={resolveHeadingId(children, node)}
-              className="scroll-mt-20 mt-6 mb-3 max-w-[76ch] text-[1.375rem] font-semibold leading-8 text-foreground first:mt-0"
+              className="scroll-mt-20 mt-6 mb-3 text-[1.375rem] font-semibold leading-8 text-foreground first:mt-0"
             >
               {highlight(children)}
             </h1>
@@ -262,7 +262,7 @@ export const MarkdownRenderer = memo(function MarkdownRenderer({
           h2: ({ node, children }) => (
             <h2
               id={resolveHeadingId(children, node)}
-              className="scroll-mt-20 mt-5 mb-2.5 max-w-[76ch] text-lg font-semibold leading-7 text-foreground first:mt-0"
+              className="scroll-mt-20 mt-5 mb-2.5 text-lg font-semibold leading-7 text-foreground first:mt-0"
             >
               {highlight(children)}
             </h2>
@@ -270,7 +270,7 @@ export const MarkdownRenderer = memo(function MarkdownRenderer({
           h3: ({ node, children }) => (
             <h3
               id={resolveHeadingId(children, node)}
-              className="scroll-mt-20 mt-4 mb-2 max-w-[76ch] text-base font-semibold leading-6 text-foreground"
+              className="scroll-mt-20 mt-4 mb-2 text-base font-semibold leading-6 text-foreground first:mt-0"
             >
               {highlight(children)}
             </h3>
@@ -278,7 +278,7 @@ export const MarkdownRenderer = memo(function MarkdownRenderer({
 
           // Paragraphs
           p: ({ children }) => (
-            <p className="mb-3 max-w-[76ch] leading-[1.65] text-muted-foreground last:mb-0">
+            <p className="mb-3 leading-[1.65] text-muted-foreground last:mb-0">
               {highlight(children)}
             </p>
           ),
@@ -315,22 +315,24 @@ export const MarkdownRenderer = memo(function MarkdownRenderer({
 
           // Lists
           ul: ({ children }) => (
-            <ul className="mb-3 max-w-[76ch] list-disc space-y-1 pl-5 text-muted-foreground marker:text-accent">
+            <ul className="mb-3 list-disc space-y-1.5 pl-5 text-muted-foreground marker:text-accent [&_ul]:mt-1.5 [&_ol]:mt-1.5 [&_ul]:mb-0 [&_ol]:mb-0">
               {children}
             </ul>
           ),
           ol: ({ children }) => (
-            <ol className="mb-3 max-w-[76ch] list-decimal space-y-1 pl-5 text-muted-foreground marker:font-medium marker:text-foreground/70">
+            <ol className="mb-3 list-decimal space-y-1.5 pl-5 text-muted-foreground marker:font-medium marker:text-foreground/70 [&_ul]:mt-1.5 [&_ol]:mt-1.5 [&_ul]:mb-0 [&_ol]:mb-0">
               {children}
             </ol>
           ),
           li: ({ children }) => (
-            <li className="pl-1 leading-[1.65] text-muted-foreground">{highlight(children)}</li>
+            <li className="pl-1 leading-[1.65] text-muted-foreground [&>p]:mb-0">
+              {highlight(children)}
+            </li>
           ),
 
           // Blockquotes
           blockquote: ({ children }) => (
-            <blockquote className="my-4 max-w-[76ch] rounded-r-md border-l-2 border-accent bg-muted/35 py-2.5 pr-4 pl-4 text-muted-foreground [&>p]:mb-0">
+            <blockquote className="my-4 rounded-r-md border-l-2 border-accent bg-muted/35 py-2.5 pr-4 pl-4 text-muted-foreground [&>p]:mb-0">
               {highlight(children)}
             </blockquote>
           ),
@@ -370,7 +372,7 @@ export const MarkdownRenderer = memo(function MarkdownRenderer({
           ),
 
           // Horizontal rule
-          hr: () => <hr className="my-4 max-w-[76ch] border-border/60" />,
+          hr: () => <hr className="my-5 border-border/60" />,
 
           // Strong & emphasis
           strong: ({ children }) => (
