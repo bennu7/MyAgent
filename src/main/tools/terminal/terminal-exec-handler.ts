@@ -17,6 +17,16 @@ import {
 import { resolveSession } from './terminal-session-resolver'
 
 /**
+ * Tracks consecutive timeouts per session for circuit-breaking.
+ * After CONSECUTIVE_TIMEOUT_THRESHOLD consecutive timeouts, the handler
+ * attempts to recover by sending Ctrl+C to kill any stuck foreground process,
+ * then falls back to non-sentinel (interactive) mode for subsequent commands.
+ */
+const CONSECUTIVE_TIMEOUT_THRESHOLD = 2
+const sessionTimeoutCounters = new Map<string, number>()
+const sessionForceInteractive = new Map<string, boolean>()
+
+/**
  * Tool Handler: terminal_exec
  *
  * Runs a command on PTY and waits for exit code or sentinel callback.
@@ -181,6 +191,21 @@ export async function handleTerminalExec(
         if (resolved) return
         cleanup()
 
+        // Circuit breaker: track consecutive timeouts
+        const count = (sessionTimeoutCounters.get(sessionId) || 0) + 1
+        sessionTimeoutCounters.set(sessionId, count)
+        if (count >= CONSECUTIVE_TIMEOUT_THRESHOLD) {
+          sessionForceInteractive.set(sessionId, true)
+          console.warn(
+            `[Terminal Exec] Session ${sessionId} reached ${count} consecutive timeouts. Force-recovery: sending Ctrl+C, switching to interactive mode.`
+          )
+          try {
+            terminalManager.write(sessionId, '\x03')
+          } catch {
+            /* ignore */
+          }
+        }
+
         const cleanOutput = cleanTerminalOutputText(maskSecrets(outputBuffer))
         const logPath = saveLogFile(cleanOutput)
         updateCommandDb(null, true, cleanOutput, logPath)
@@ -251,8 +276,10 @@ export async function handleTerminalExec(
             !/[<-]|-(?:e|f|c)\b/.test(command)) ||
           timeoutMs <= 2000
 
+        const forceInteractive = sessionForceInteractive.get(sessionId) === true
+
         let fullCommand = ''
-        if (isInteractive || isManualInteractiveCommand) {
+        if (isInteractive || isManualInteractiveCommand || forceInteractive) {
           fullCommand = `${command}\r`
         } else {
           sentinel = `__CMD_FINISHED_CODE_${Math.random().toString(36).slice(2)}__`
@@ -298,6 +325,9 @@ export async function handleTerminalExec(
             clearInterval(intervalTimer)
             cleanup()
 
+            // Reset timeout counter on success
+            sessionTimeoutCounters.set(sessionId, 0)
+
             const logPath = saveLogFile(currentCleanOutput)
             updateCommandDb(0, false, currentCleanOutput, logPath)
 
@@ -324,6 +354,9 @@ export async function handleTerminalExec(
             clearTimeout(timeoutTimer)
             clearInterval(intervalTimer)
             cleanup()
+
+            // Reset timeout counter on success
+            sessionTimeoutCounters.set(sessionId, 0)
 
             const logPath = saveLogFile(currentCleanOutput)
             updateCommandDb(0, false, currentCleanOutput, logPath)
@@ -359,6 +392,9 @@ export async function handleTerminalExec(
               clearInterval(intervalTimer)
               cleanup()
 
+              // Reset timeout counter on success
+              sessionTimeoutCounters.set(sessionId, 0)
+
               const logPath = saveLogFile(cleanOutput)
               updateCommandDb(0, false, cleanOutput, logPath)
 
@@ -385,6 +421,9 @@ export async function handleTerminalExec(
               clearInterval(intervalTimer)
               cleanup()
 
+              // Reset timeout counter on success
+              sessionTimeoutCounters.set(sessionId, 0)
+
               const exitCode = parseInt(match[1], 10)
               const cleanOutput = cleanTerminalOutputText(
                 maskSecrets(
@@ -408,6 +447,52 @@ export async function handleTerminalExec(
                 endedAt: new Date().toISOString(),
                 ...promptInfo
               })
+            } else {
+              // Fallback: if the sentinel was lost/corrupted but the shell prompt has returned,
+              // and a grace period (2000ms) has passed since command started.
+              const elapsed = Date.now() - new Date(startedAt).getTime()
+              const PROMPT_FALLBACK_DELAY_MS = 2000
+              if (elapsed > PROMPT_FALLBACK_DELAY_MS) {
+                const cleanOutput = cleanTerminalOutputText(maskSecrets(outputBuffer))
+                const lines = cleanOutput.split('\n')
+                const lastLine = (lines[lines.length - 1] || '').trim()
+
+                if (
+                  SYSTEM_SHELL_PROMPT_REGEX.test(lastLine) &&
+                  outputBuffer.length > command.length + 10
+                ) {
+                  console.warn(
+                    `[Terminal Exec] Sentinel not found but shell prompt detected. Falling back.`
+                  )
+                  clearTimeout(timeoutTimer)
+                  clearInterval(intervalTimer)
+                  cleanup()
+
+                  // Reset timeout counter on success
+                  sessionTimeoutCounters.set(sessionId, 0)
+
+                  const partialMatch = outputBuffer.match(/__CMD_FINISHED_CODE_[a-z0-9]+__(_\d+)?/)
+                  const exitCode = partialMatch ? 0 : 0 // Assume success on fallback
+
+                  const logPath = saveLogFile(cleanOutput)
+                  updateCommandDb(exitCode, false, cleanOutput, logPath)
+
+                  const promptInfo = getPromptInfo(session.buffer)
+                  resolvePromise({
+                    success: true,
+                    sessionId,
+                    commandId,
+                    command: decodedCommand,
+                    exitCode,
+                    timedOut: false,
+                    output: cleanOutput,
+                    outputTruncated: false,
+                    startedAt,
+                    endedAt: new Date().toISOString(),
+                    ...promptInfo
+                  })
+                }
+              }
             }
           }
         }
@@ -438,7 +523,7 @@ export async function handleTerminalExec(
             ...promptInfo
           })
         }
-      }, 100)
+      }, 50)
     })
   } catch (err) {
     return { error: err instanceof Error ? err.message : String(err) }

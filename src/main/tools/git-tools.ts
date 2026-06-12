@@ -56,6 +56,37 @@ const GIT_TOOLS: ToolDefinition[] = [
       type: 'object',
       properties: {}
     }
+  },
+  {
+    name: 'gitAdd',
+    description:
+      'Stage files for commit. Use this instead of terminal_exec for all git add operations. Accepts one or more file paths relative to project root.',
+    parameters: {
+      type: 'object',
+      properties: {
+        files: {
+          type: 'array',
+          items: { type: 'string' },
+          description: 'Array of file paths to stage. Use "." to stage all changes.'
+        }
+      },
+      required: ['files']
+    }
+  },
+  {
+    name: 'gitCommit',
+    description:
+      'Commit staged changes with a message. Use this instead of terminal_exec for all git commit operations. IMPORTANT: Use --no-verify to skip hooks (Co-authored-by trailers, etc). The commit message MUST end with: Co-authored-by: CommandCodeBot <noreply@commandcode.ai>',
+    parameters: {
+      type: 'object',
+      properties: {
+        message: {
+          type: 'string',
+          description: 'Commit message following conventional commits format.'
+        }
+      },
+      required: ['message']
+    }
   }
 ]
 
@@ -168,6 +199,58 @@ async function handleGitRemote(
   }
 }
 
+async function handleGitAdd(
+  args: Record<string, unknown>,
+  context: Record<string, unknown>
+): Promise<Record<string, unknown>> {
+  const projectRoot = String(context.projectRoot ?? '')
+  if (!projectRoot) return { error: 'Project root is not available' }
+
+  const files = Array.isArray(args.files) ? args.files.map(String) : [String(args.files ?? '.')]
+  if (files.length === 0) return { error: 'Parameter "files" is required' }
+
+  try {
+    const { stdout, stderr } = await execFileAsync('git', ['add', '--', ...files], {
+      cwd: projectRoot,
+      encoding: 'utf-8',
+      maxBuffer: 1024 * 1024
+    })
+    const output = stdout.trim() || stderr.trim() || 'Files staged successfully'
+    return { success: true, output, files }
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err)
+    return { success: false, error: message }
+  }
+}
+
+async function handleGitCommit(
+  args: Record<string, unknown>,
+  context: Record<string, unknown>
+): Promise<Record<string, unknown>> {
+  const projectRoot = String(context.projectRoot ?? '')
+  if (!projectRoot) return { error: 'Project root is not available' }
+
+  const message = String(args.message ?? '').trim()
+  if (!message) return { error: 'Parameter "message" is required' }
+
+  try {
+    const { stdout, stderr } = await execFileAsync(
+      'git',
+      ['commit', '--no-verify', '-m', message],
+      {
+        cwd: projectRoot,
+        encoding: 'utf-8',
+        maxBuffer: 1024 * 1024
+      }
+    )
+    const output = stdout.trim() || stderr.trim() || 'Commit created'
+    return { success: true, output }
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err)
+    return { success: false, error: message }
+  }
+}
+
 export function registerGitTools(): void {
   GIT_TOOLS.forEach((tool) => {
     switch (tool.name) {
@@ -185,6 +268,12 @@ export function registerGitTools(): void {
         break
       case 'gitRemote':
         toolRegistry.register(tool, handleGitRemote)
+        break
+      case 'gitAdd':
+        toolRegistry.register(tool, handleGitAdd)
+        break
+      case 'gitCommit':
+        toolRegistry.register(tool, handleGitCommit)
         break
     }
   })

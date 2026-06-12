@@ -164,7 +164,8 @@ describe('Git Tools', () => {
   it('should run git remote using execFile', async () => {
     vi.mocked(execFile).mockImplementation((_cmd, _args, _opts, cb: any) => {
       cb(null, {
-        stdout: 'origin\tgit@github.com:user/repo.git (fetch)\norigin\tgit@github.com:user/repo.git (push)',
+        stdout:
+          'origin\tgit@github.com:user/repo.git (fetch)\norigin\tgit@github.com:user/repo.git (push)',
         stderr: ''
       })
       return {} as any

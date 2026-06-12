@@ -31,6 +31,10 @@ const TOOL_CATEGORY_MAP: Record<string, ToolCategory> = {
   gitBranch: 'read',
   gitRemote: 'read',
 
+  // Git — write operations
+  gitAdd: 'write',
+  gitCommit: 'write',
+
   // Terminal — execution
   terminal_exec: 'terminal',
   terminal_send_input: 'terminal',
@@ -103,6 +107,10 @@ export function describeToolAction(toolName: string, toolArgs: Record<string, un
       return `Create file: ${String(toolArgs.path || '')}`
     case 'editFile':
       return `Edit file: ${String(toolArgs.path || '')}`
+    case 'gitAdd':
+      return `Stage files: ${Array.isArray(toolArgs.files) ? toolArgs.files.join(', ') : String(toolArgs.files || '')}`
+    case 'gitCommit':
+      return `Commit changes: ${String(toolArgs.message || '').slice(0, 120)}`
     default: {
       // Generic description using tool name and first string arg
       const firstArg = Object.entries(toolArgs).find(([, v]) => typeof v === 'string')
