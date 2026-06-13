@@ -74,12 +74,6 @@ export function useChatPanelResize({ activeProject }: UseChatPanelResizeProps) {
     }
   }, [showRightTerminal, embeddedSessionId, openTerminalPanel])
 
-  useLayoutEffect(() => {
-    if (!showRightTerminal) {
-      terminalPanelRef.current?.collapse()
-    }
-  }, [])
-
   const handleToggleTerminal = useCallback(async () => {
     if (showRightTerminal) {
       closeTerminalPanel()
