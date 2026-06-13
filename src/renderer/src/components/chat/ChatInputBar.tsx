@@ -31,15 +31,7 @@ interface Props {
 }
 
 import { useState, useEffect, useRef, useCallback } from 'react'
-
-const SLASH_COMMANDS = [
-  {
-    name: '/compact',
-    description:
-      'Summarize older messages when session context is at least 10% of the model window',
-    icon: '✨'
-  }
-]
+import { SLASH_COMMANDS } from '../../constants/slash-commands'
 
 export default function ChatInputBar({
   input,
@@ -115,7 +107,7 @@ export default function ChatInputBar({
     onInputChange(cmdName)
     setMenuDismissed(false)
     setSelectedIndex(0)
-    // Kirim command segera setelah dipilih
+    // Send command immediately after selection
     onSend(cmdName)
   }
 

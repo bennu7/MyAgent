@@ -1,19 +1,12 @@
 import React, { useEffect, useCallback, useState } from 'react'
 import { Button } from '../ui/button'
+import { X, Copy, Check, AlertTriangle } from 'lucide-react'
 import {
-  Terminal,
-  Shield,
-  AlertTriangle,
-  Flame,
-  FileEdit,
-  Trash2,
-  Globe,
-  Puzzle,
-  X,
-  Copy,
-  Check,
-  type LucideIcon
-} from 'lucide-react'
+  RISK_CONFIG,
+  CATEGORY_CONFIG,
+  AGENT_NAMES,
+  type RiskLevel
+} from '../../constants/approval-config'
 
 interface PermissionData {
   id: string
@@ -21,63 +14,13 @@ interface PermissionData {
   toolName: string
   toolCategory: 'read' | 'write' | 'terminal' | 'delete' | 'web' | 'mcp'
   toolArgs: Record<string, unknown>
-  riskLevel: 'safe' | 'caution' | 'destructive'
+  riskLevel: RiskLevel
   description: string
 }
 
 interface Props {
   data: PermissionData
   onResolve: (approved: boolean, alwaysAllow?: boolean) => void
-}
-
-interface RiskStyle {
-  title: string
-  /** Risk pill styling next to the title. */
-  badgeClass: string
-  /** Category icon badge styling (tinted by risk). */
-  iconBadgeClass: string
-  /** Subtle accent strip along the top edge of the card. */
-  accentBarClass: string
-  /** Small icon shown inside the risk pill. */
-  RiskIcon: LucideIcon
-}
-
-const RISK_CONFIG: Record<PermissionData['riskLevel'], RiskStyle> = {
-  safe: {
-    title: 'Safe',
-    badgeClass: 'text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 border-emerald-500/25',
-    iconBadgeClass: 'bg-emerald-500/10 border-emerald-500/25 text-emerald-500',
-    accentBarClass: 'bg-emerald-500/60',
-    RiskIcon: Shield
-  },
-  caution: {
-    title: 'Caution',
-    badgeClass: 'text-amber-600 dark:text-amber-400 bg-amber-500/10 border-amber-500/25',
-    iconBadgeClass: 'bg-amber-500/10 border-amber-500/25 text-amber-500',
-    accentBarClass: 'bg-amber-500/60',
-    RiskIcon: AlertTriangle
-  },
-  destructive: {
-    title: 'Dangerous',
-    badgeClass: 'text-red-600 dark:text-red-400 bg-red-500/10 border-red-500/25',
-    iconBadgeClass: 'bg-red-500/10 border-red-500/25 text-red-500',
-    accentBarClass: 'bg-red-500/70',
-    RiskIcon: Flame
-  }
-}
-
-const CATEGORY_CONFIG = {
-  read: { label: 'Read', icon: Shield },
-  write: { label: 'Write', icon: FileEdit },
-  terminal: { label: 'Terminal', icon: Terminal },
-  delete: { label: 'Delete', icon: Trash2 },
-  web: { label: 'Web', icon: Globe },
-  mcp: { label: 'MCP', icon: Puzzle }
-} as const
-
-const AGENT_NAMES: Record<string, string> = {
-  'planner-agent': 'Planner',
-  'executor-agent': 'Executor'
 }
 
 export default function ApprovalCard({ data, onResolve }: Props): React.JSX.Element {
