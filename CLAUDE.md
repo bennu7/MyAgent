@@ -1,4 +1,4 @@
-# GEMINI.md — Panduan Pengembangan MyAgent
+# AGENTS.md — Panduan Pengembangan MyAgent
 
 > **How to develop** — pola kode, commit, debugging, dan provider-specific notes.
 > **What to build** — lihat [`PRD.md`](./PRD.md). **Task tracking** — `ISSUES.md` (local).
@@ -17,7 +17,7 @@ File-file ini sudah ada di `.gitignore` dan akan diabaikan oleh git. Jika tidak 
 
 ### File yang HARUS Di-Push
 
-- `GEMINI.md` — **HARUS** di-push ke repository sebagai dokumentasi team development
+- `AGENTS.md` — **HARUS** di-push ke repository sebagai dokumentasi team development
 
 ---
 
