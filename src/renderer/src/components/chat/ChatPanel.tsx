@@ -1,6 +1,8 @@
-import React, { useLayoutEffect, useState, useEffect, useCallback } from 'react'
-import { useAgents, useSettings, useProjects } from '../../hooks/useStores'
+import React, { useLayoutEffect, useState, useCallback } from 'react'
+import { useSettings } from '../../hooks/useStores'
 import { useChatHistory } from '../../hooks/useChatHistory'
+import { useProjectStore } from '../../stores/project-store'
+import { useSettingsStore } from '../../stores/settings-store'
 import ChatTopBar from './ChatTopBar'
 import ChatMessageList from './ChatMessageList'
 import ChatInputBar from './ChatInputBar'
@@ -24,6 +26,7 @@ import { useChatPanelResize } from '../../hooks/chat/useChatPanelResize'
 import { useChatPanelIpc } from '../../hooks/chat/useChatPanelIpc'
 import { useChatPanelState } from '../../hooks/chat/useChatPanelState'
 import { useChatPanelActions } from '../../hooks/chat/useChatPanelActions'
+import { usePermissionDialog } from '../../hooks/chat/usePermissionDialog'
 import { useChatSearchStore } from '../../stores/chat-search-store'
 import { ChatSearchBox } from './ChatSearchBox'
 
@@ -38,54 +41,21 @@ export default function ChatPanel({
   isSidebarCollapsed,
   onExpandSidebar
 }: Props): React.JSX.Element {
-  const { activeAgent } = useAgents()
-  const [activePermission, setActivePermission] = useState<{
-    id: string
-    agentId: string
-    toolName: string
-    toolCategory: 'read' | 'write' | 'terminal' | 'delete' | 'web' | 'mcp'
-    toolArgs: Record<string, unknown>
-    riskLevel: 'safe' | 'caution' | 'destructive'
-    description: string
-  } | null>(null)
   const [isScrolled, setIsScrolled] = useState(false)
 
-  useEffect(() => {
-    // Listen for agent tool execution permission requests
-    const unsubRequest = window.api.agent.onPermissionRequested((data) => {
-      setActivePermission(data)
-    })
-    // Auto-clear permission dialog if the agent stream ends or errors out
-    const unsubEnd = window.api.agent.onStreamEnd(() => {
-      setActivePermission(null)
-    })
+  const { activePermission, handleResolvePermission } = usePermissionDialog()
 
-    return () => {
-      unsubRequest()
-      unsubEnd()
-    }
-  }, [])
-
-  const handleResolvePermission = async (approved: boolean, alwaysAllow?: boolean) => {
-    if (activePermission) {
-      await window.api.agent.resolvePermission(activePermission.id, approved, alwaysAllow)
-      setActivePermission(null)
-    }
-  }
-
-  const { selectedModel, providers, markModelAsCongested, clearModelCongestion, availableModels } =
-    useSettings()
-  const { activeProject } = useProjects()
+  const { providers, availableModels } = useSettings()
+  const activeProject = useProjectStore((s) => s.activeProject)
+  const selectedModel = useSettingsStore((s) => s.selectedModel)
   const { loadHistory, clearHistory } = useChatHistory()
 
   const {
     sessions,
     activeSessionId,
     messages,
-    setMessages,
     setOpenDropdown,
     lastTokenUsage,
-    setLastTokenUsage,
     messagesEndRef,
     scrollContainerRef,
     prevMessageCountRef,
@@ -141,17 +111,8 @@ export default function ChatPanel({
     })
 
   const { isLoading, isCompressingContext, handleSend, handleCancel } = useAgentExecution({
-    activeAgent,
-    activeProject,
-    activeSessionId,
-    selectedModel,
-    providers,
-    setMessages,
-    setLastTokenUsage,
     setLiveToolCalls,
     replacePersistedToolCalls,
-    markModelAsCongested,
-    clearModelCongestion,
     onOpenSettings,
     refreshTokenBase
   })
@@ -166,29 +127,22 @@ export default function ChatPanel({
     handleSendMessage,
     handleMessageListScroll
   } = useChatPanelActions({
-    activeSessionId,
-    activeProject,
-    activeAgent,
-    selectedModel,
+    refs: { scrollContainerRef, messagesEndRef, forceScrollOnNextMessageRef, scrollRafRef },
     input,
     setInput,
-    messages,
-    setMessages,
     loadHistory,
     clearHistory,
-    setLastTokenUsage,
     refreshTokenBase,
     handleSend,
-    scrollContainerRef,
-    forceScrollOnNextMessageRef,
-    setHasUnreadNewMessages,
-    setShowScrollButton,
-    hasMore,
-    setHasMore,
-    isFetchingMore,
-    setIsFetchingMore,
-    syncScrollButtonVisibility,
-    scrollRafRef
+    scrollUI: {
+      setHasUnreadNewMessages,
+      setShowScrollButton,
+      hasMore,
+      setHasMore,
+      isFetchingMore,
+      setIsFetchingMore,
+      syncScrollButtonVisibility
+    }
   })
 
   // Consolidated Scroll Management Effect

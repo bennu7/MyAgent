@@ -1,23 +1,26 @@
 import { useCallback } from 'react'
-import { Message } from '../../types/chat'
+import { useChatSessionStore } from '../../stores/chat-session-store'
 
-interface UseAgentAbortProps {
-  activeSessionId: string | null
+interface UseAgentAbortOptions {
+  /** Mutable refs from useAgentExecution — shared across hooks */
   currentExecutionMessageIdsRef: React.MutableRefObject<Record<string, string>>
   activeAssistantMsgIdsRef: React.MutableRefObject<Record<string, string>>
-  setSessionRunning: (sessionId: string, running: boolean) => void
-  setCompressingSessions: React.Dispatch<React.SetStateAction<Record<string, boolean>>>
-  updateSessionMessages: (sessionId: string, updater: (prev: Message[]) => Message[]) => void
 }
 
+/**
+ * Provides the abort handler for cancelling in-flight agent executions.
+ *
+ * Reads activeSessionId, setSessionRunning, setCompressingSession, and
+ * updateSessionMessages directly from the chat session store.
+ */
 export function useAgentAbort({
-  activeSessionId,
   currentExecutionMessageIdsRef,
-  activeAssistantMsgIdsRef,
-  setSessionRunning,
-  setCompressingSessions,
-  updateSessionMessages
-}: UseAgentAbortProps) {
+  activeAssistantMsgIdsRef
+}: UseAgentAbortOptions) {
+  const activeSessionId = useChatSessionStore((s) => s.activeSessionId)
+  const setSessionRunning = useChatSessionStore((s) => s.setSessionRunning)
+  const setCompressingSession = useChatSessionStore((s) => s.setCompressingSession)
+  const updateSessionMessages = useChatSessionStore((s) => s.updateSessionMessages)
   const handleCancel = useCallback(
     async (sessionId?: string | any): Promise<void> => {
       console.log('[DEBUG handleCancel] Called with sessionId argument:', sessionId)
@@ -43,7 +46,7 @@ export function useAgentAbort({
           throw new Error(result.error || 'Execution could not be cancelled')
         }
         setSessionRunning(targetSessionId, false)
-        setCompressingSessions((prev) => ({ ...prev, [targetSessionId]: false }))
+        setCompressingSession(targetSessionId, false)
 
         // Remove placeholder assistant message
         const assistantMsgId = activeAssistantMsgIdsRef.current[targetSessionId]
@@ -62,7 +65,7 @@ export function useAgentAbort({
       currentExecutionMessageIdsRef,
       activeAssistantMsgIdsRef,
       setSessionRunning,
-      setCompressingSessions,
+      setCompressingSession,
       updateSessionMessages
     ]
   )

@@ -1,5 +1,5 @@
 import { create } from 'zustand'
-import { Message } from '../types/chat'
+import type { Message, ToolCall } from '../types/chat'
 import { useSettingsStore } from './settings-store'
 
 export interface ChatSession {
@@ -26,6 +26,15 @@ interface ChatSessionState {
   runningSessionIds: Record<string, boolean>
   /** In-memory cache of messages for each chat session, indexed by session ID */
   messagesBySession: Record<string, Message[]>
+
+  /** Per-session token usage from the last assistant response */
+  lastTokenUsageBySession: Record<string, { inputTokens: number; outputTokens: number } | null>
+
+  /** Map of session IDs currently undergoing conversation compression */
+  compressingSessionIds: Record<string, boolean>
+
+  /** Per-session tool call data keyed by assistant message ID */
+  toolCallsBySession: Record<string, Record<string, ToolCall[]>>
 
   /**
    * Loads all chat sessions for a project and sets it as the active project.
@@ -69,6 +78,26 @@ interface ChatSessionState {
 
   /** Updates the active model configuration for a specific chat session */
   updateSessionModel: (id: string, model: string | null) => Promise<void>
+
+  /** Sets the token usage for a specific session's last assistant response */
+  setLastTokenUsage: (
+    sessionId: string,
+    usage: { inputTokens: number; outputTokens: number } | null
+  ) => void
+
+  /** Marks a session as currently compressing or idle */
+  setCompressingSession: (sessionId: string, isCompressing: boolean) => void
+
+  /** Sets tool calls for a specific assistant message within a session */
+  setToolCallsForSession: (sessionId: string, assistantMsgId: string, toolCalls: ToolCall[]) => void
+
+  /** Replaces a temporary tool-call key with the persisted assistant message ID */
+  replaceToolCallsKey: (
+    sessionId: string,
+    oldKey: string,
+    newKey: string,
+    toolCalls: ToolCall[]
+  ) => void
 }
 
 export const useChatSessionStore = create<ChatSessionState>((set, get) => ({
@@ -78,12 +107,15 @@ export const useChatSessionStore = create<ChatSessionState>((set, get) => ({
   isLoaded: false,
   runningSessionIds: {},
   messagesBySession: {},
+  lastTokenUsageBySession: {},
+  compressingSessionIds: {},
+  toolCallsBySession: {},
 
   loadSessions: async (projectId: string) => {
     set({ isLoaded: false })
     let list = await window.api.chatSession.list(projectId)
 
-    // Jika tidak ada sesi sama sekali untuk project ini, buat sesi default baru "New Chat"
+    // Create a default "New Chat" session if the project has no sessions
     if (list.length === 0) {
       const defaultSession = await window.api.chatSession.create({ projectId, title: 'New Chat' })
       list = [defaultSession]
@@ -153,7 +185,7 @@ export const useChatSessionStore = create<ChatSessionState>((set, get) => ({
     await window.api.chatSession.delete(id)
     let list = await window.api.chatSession.list(projectId)
 
-    // Jika setelah dihapus jadi kosong, buat sesi baru secara otomatis
+    // Create a new session automatically if deletion leaves the list empty
     if (list.length === 0) {
       const defaultSession = await window.api.chatSession.create({ projectId, title: 'New Chat' })
       list = [defaultSession]
@@ -257,5 +289,49 @@ export const useChatSessionStore = create<ChatSessionState>((set, get) => ({
       }
     })
     await window.api.chatSession.updateModel(id, model)
+  },
+
+  setLastTokenUsage: (sessionId, usage) => {
+    set((state) => ({
+      lastTokenUsageBySession: {
+        ...state.lastTokenUsageBySession,
+        [sessionId]: usage
+      }
+    }))
+  },
+
+  setCompressingSession: (sessionId, isCompressing) => {
+    set((state) => ({
+      compressingSessionIds: {
+        ...state.compressingSessionIds,
+        [sessionId]: isCompressing
+      }
+    }))
+  },
+
+  setToolCallsForSession: (sessionId, assistantMsgId, toolCalls) => {
+    set((state) => ({
+      toolCallsBySession: {
+        ...state.toolCallsBySession,
+        [sessionId]: {
+          ...(state.toolCallsBySession[sessionId] || {}),
+          [assistantMsgId]: toolCalls
+        }
+      }
+    }))
+  },
+
+  replaceToolCallsKey: (sessionId, oldKey, newKey, toolCalls) => {
+    set((state) => {
+      const sessionCalls = { ...(state.toolCallsBySession[sessionId] || {}) }
+      delete sessionCalls[oldKey]
+      sessionCalls[newKey] = toolCalls
+      return {
+        toolCallsBySession: {
+          ...state.toolCallsBySession,
+          [sessionId]: sessionCalls
+        }
+      }
+    })
   }
 }))

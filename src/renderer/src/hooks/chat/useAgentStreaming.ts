@@ -1,43 +1,44 @@
 import { useEffect } from 'react'
-import { Message, ReasoningPart, ToolCall } from '../../types/chat'
+import type { ToolCall, ReasoningPart } from '../../types/chat'
+import { useChatSessionStore } from '../../stores/chat-session-store'
+import { useSettingsStore } from '../../stores/settings-store'
+import { useProjectStore } from '../../stores/project-store'
 
-interface UseAgentStreamingProps {
-  activeSessionId: string | null
-  activeProject: any
-  selectedModel: string
+interface UseAgentStreamingOptions {
+  /** Mutable refs from useAgentExecution — not suitable for Zustand (high-frequency updates) */
   currentExecutionMessageIdsRef: React.MutableRefObject<Record<string, string>>
   activeAssistantMsgIdsRef: React.MutableRefObject<Record<string, string>>
   responseStartedTimesRef: React.MutableRefObject<Record<string, number>>
   toolCallsRef: React.MutableRefObject<Record<string, Record<string, ToolCall>>>
-  updateSessionMessages: (sessionId: string, updater: (prev: Message[]) => Message[]) => void
-  setSessionRunning: (sessionId: string, running: boolean) => void
-  setCompressingSessions: React.Dispatch<React.SetStateAction<Record<string, boolean>>>
-  setLastTokenUsage: React.Dispatch<
-    React.SetStateAction<{ inputTokens: number; outputTokens: number } | null>
-  >
+  /** Callbacks from sibling hooks that are not in the store */
   setLiveToolCalls: (assistantMsgId: string, toolCalls: ToolCall[]) => void
   replacePersistedToolCalls: (persistedId: string, toolCalls: ToolCall[]) => void
-  clearModelCongestion: (model: string) => void
   refreshTokenBase?: () => void
 }
 
+/**
+ * Subscribes to agent IPC stream events and updates the chat session store.
+ *
+ * Reads activeSessionId, selectedModel, and store actions directly via Zustand
+ * selectors. Only refs and cross-hook callbacks remain as explicit parameters.
+ */
 export function useAgentStreaming({
-  activeSessionId,
-  activeProject,
-  selectedModel,
   currentExecutionMessageIdsRef,
   activeAssistantMsgIdsRef,
   responseStartedTimesRef,
   toolCallsRef,
-  updateSessionMessages,
-  setSessionRunning,
-  setCompressingSessions,
-  setLastTokenUsage,
   setLiveToolCalls,
   replacePersistedToolCalls,
-  clearModelCongestion,
   refreshTokenBase
-}: UseAgentStreamingProps): void {
+}: UseAgentStreamingOptions): void {
+  const activeSessionId = useChatSessionStore((s) => s.activeSessionId)
+  const selectedModel = useSettingsStore((s) => s.selectedModel)
+  const activeProject = useProjectStore((s) => s.activeProject)
+  const updateSessionMessages = useChatSessionStore((s) => s.updateSessionMessages)
+  const setSessionRunning = useChatSessionStore((s) => s.setSessionRunning)
+  const setCompressingSession = useChatSessionStore((s) => s.setCompressingSession)
+  const setLastTokenUsage = useChatSessionStore((s) => s.setLastTokenUsage)
+  const clearModelCongestion = useSettingsStore((s) => s.clearModelCongestion)
   useEffect(() => {
     const isCurrentExecution = (sessionId: string, messageId: string): boolean =>
       currentExecutionMessageIdsRef.current[sessionId] === messageId
@@ -138,7 +139,7 @@ export function useAgentStreaming({
       (data: { messageId: string; status: 'started'; sessionId?: string }) => {
         const sid = data.sessionId || activeSessionId
         if (sid && isCurrentExecution(sid, data.messageId)) {
-          setCompressingSessions((prev) => ({ ...prev, [sid]: true }))
+          setCompressingSession(sid, true)
         }
       }
     )
@@ -147,7 +148,7 @@ export function useAgentStreaming({
       (data: { messageId: string; status: 'completed'; sessionId?: string }) => {
         const sid = data.sessionId || activeSessionId
         if (sid && isCurrentExecution(sid, data.messageId)) {
-          setCompressingSessions((prev) => ({ ...prev, [sid]: false }))
+          setCompressingSession(sid, false)
           refreshTokenBase?.()
         }
       }
@@ -168,7 +169,7 @@ export function useAgentStreaming({
         if (!sid || !isCurrentExecution(sid, data.messageId)) return
 
         setSessionRunning(sid, false)
-        setCompressingSessions((prev) => ({ ...prev, [sid]: false }))
+        setCompressingSession(sid, false)
 
         const responseStartedAt = responseStartedTimesRef.current[sid] || Date.now()
         const responseDurationMs = data.durationMs ?? Date.now() - responseStartedAt
@@ -178,7 +179,7 @@ export function useAgentStreaming({
           clearModelCongestion(selectedModel)
 
           if (data.usage) {
-            setLastTokenUsage({
+            setLastTokenUsage(sid, {
               inputTokens: data.usage.inputTokens,
               outputTokens: data.usage.outputTokens
             })
@@ -263,6 +264,6 @@ export function useAgentStreaming({
     toolCallsRef,
     updateSessionMessages,
     setSessionRunning,
-    setCompressingSessions
+    setCompressingSession
   ])
 }

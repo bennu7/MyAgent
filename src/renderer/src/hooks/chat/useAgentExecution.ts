@@ -1,46 +1,46 @@
-import { useState, useRef } from 'react'
-import { Message, ToolCall } from '../../types/chat'
+import { useRef } from 'react'
+import type { Message, ToolCall } from '../../types/chat'
 import { useChatSessionStore } from '../../stores/chat-session-store'
+import { useSettingsStore } from '../../stores/settings-store'
+import { useAgentStore } from '../../stores/agent-store'
+import { useProjectStore } from '../../stores/project-store'
 import { useAgentAbort } from './useAgentAbort'
 import { useAgentStreaming } from './useAgentStreaming'
 
 interface AgentExecutionOptions {
-  activeAgent: any
-  activeProject: any
-  activeSessionId: string | null
-  selectedModel: string
-  providers: any
-  setMessages: React.Dispatch<React.SetStateAction<Message[]>>
-  setLastTokenUsage: React.Dispatch<
-    React.SetStateAction<{ inputTokens: number; outputTokens: number } | null>
-  >
+  /** Callbacks from sibling hooks that are not in the store */
   setLiveToolCalls: (assistantMsgId: string, toolCalls: ToolCall[]) => void
   replacePersistedToolCalls: (persistedId: string, toolCalls: ToolCall[]) => void
-  markModelAsCongested: (model: string, error: string) => void
-  clearModelCongestion: (model: string) => void
   onOpenSettings: () => void
   refreshTokenBase?: () => void
 }
 
+/**
+ * Orchestrates agent execution lifecycle: send, stream, abort.
+ *
+ * Reads activeAgent, activeProject, selectedModel, providers, and store
+ * actions directly via Zustand selectors. Only cross-hook callbacks remain
+ * as explicit parameters.
+ */
 export function useAgentExecution({
-  activeAgent,
-  activeProject,
-  activeSessionId,
-  selectedModel,
-  providers,
-  setLastTokenUsage,
   setLiveToolCalls,
   replacePersistedToolCalls,
-  markModelAsCongested,
-  clearModelCongestion,
   onOpenSettings,
   refreshTokenBase
 }: AgentExecutionOptions) {
-  const { runningSessionIds, setSessionRunning, updateSessionMessages } = useChatSessionStore()
+  const activeAgent = useAgentStore((s) => s.activeAgent)
+  const activeProject = useProjectStore((s) => s.activeProject)
+  const activeSessionId = useChatSessionStore((s) => s.activeSessionId)
+  const selectedModel = useSettingsStore((s) => s.selectedModel)
+  const providers = useSettingsStore((s) => s.providers)
+  const markModelAsCongested = useSettingsStore((s) => s.markModelAsCongested)
+  const runningSessionIds = useChatSessionStore((s) => s.runningSessionIds)
+  const compressingSessionIds = useChatSessionStore((s) => s.compressingSessionIds)
+  const setSessionRunning = useChatSessionStore((s) => s.setSessionRunning)
+  const updateSessionMessages = useChatSessionStore((s) => s.updateSessionMessages)
 
   const isLoading = activeSessionId ? !!runningSessionIds[activeSessionId] : false
-  const [compressingSessions, setCompressingSessions] = useState<Record<string, boolean>>({})
-  const isCompressingContext = activeSessionId ? !!compressingSessions[activeSessionId] : false
+  const isCompressingContext = activeSessionId ? !!compressingSessionIds[activeSessionId] : false
 
   const activeAssistantMsgIdsRef = useRef<Record<string, string>>({})
   const currentExecutionMessageIdsRef = useRef<Record<string, string>>({})
@@ -49,31 +49,19 @@ export function useAgentExecution({
 
   // 1. Hook composition for streaming listeners
   useAgentStreaming({
-    activeSessionId,
-    activeProject,
-    selectedModel,
     currentExecutionMessageIdsRef,
     activeAssistantMsgIdsRef,
     responseStartedTimesRef,
     toolCallsRef,
-    updateSessionMessages,
-    setSessionRunning,
-    setCompressingSessions,
-    setLastTokenUsage,
     setLiveToolCalls,
     replacePersistedToolCalls,
-    clearModelCongestion,
     refreshTokenBase
   })
 
   // 2. Hook composition for abort handling
   const { handleCancel } = useAgentAbort({
-    activeSessionId,
     currentExecutionMessageIdsRef,
-    activeAssistantMsgIdsRef,
-    setSessionRunning,
-    setCompressingSessions,
-    updateSessionMessages
+    activeAssistantMsgIdsRef
   })
 
   const handleSend = async (inputVal: string, clearInput: () => void): Promise<void> => {
@@ -117,7 +105,7 @@ export function useAgentExecution({
     currentExecutionMessageIdsRef.current[activeSessionId] = userMsg.id
     responseStartedTimesRef.current[activeSessionId] = Date.now()
 
-    // Create assistant message placeholder untuk streaming
+    // Create assistant message placeholder for streaming
     const assistantMsgId = crypto.randomUUID()
     activeAssistantMsgIdsRef.current[activeSessionId] = assistantMsgId
 
@@ -175,7 +163,7 @@ export function useAgentExecution({
         markModelAsCongested(selectedModel, errMsg)
       }
 
-      // Remove placeholder dan add error message
+      // Remove placeholder and add error message
       updateSessionMessages(activeSessionId, (prev) =>
         prev.filter((msg) => msg.id !== assistantMsgId)
       )
@@ -188,7 +176,7 @@ export function useAgentExecution({
       }
       updateSessionMessages(activeSessionId, (prev) => [...prev, errorMsg])
 
-      // Simpan error message ke SQLite agar persisten saat restart
+      // Persist error message to SQLite so it survives app restart
       if (activeProject?.id && activeAgent?.id && activeSessionId) {
         window.api.conversation
           .save({

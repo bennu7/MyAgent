@@ -1,38 +1,13 @@
-import React, { useState, useCallback } from 'react'
-import { Message } from '../../types/chat'
+import { useState, useCallback } from 'react'
+import type { Message } from '../../types/chat'
+import type { ChatPanelRefs } from '../../types/chat-refs'
 import { useChatSessionStore } from '../../stores/chat-session-store'
+import { useAgentStore } from '../../stores/agent-store'
+import { useProjectStore } from '../../stores/project-store'
+import { useSettingsStore } from '../../stores/settings-store'
 import { isNearBottom, scrollContainerToBottom } from '../../lib/chat-scroll'
 
-interface Project {
-  id: string
-  path: string
-  name?: string
-}
-
-interface Agent {
-  id: string
-  name?: string
-}
-
-interface UseChatPanelActionsProps {
-  activeSessionId: string | null
-  activeProject: Project | null
-  activeAgent: Agent | null
-  selectedModel: string
-  input: string
-  setInput: (val: string) => void
-  messages: Message[]
-  setMessages: (updater: React.SetStateAction<Message[]>) => void
-  loadHistory: (
-    sessionId: string,
-    options?: { limit?: number; beforeId?: string; beforeCreatedAt?: string }
-  ) => Promise<Message[]>
-  clearHistory: (sessionId: string) => Promise<void>
-  setLastTokenUsage: (usage: { inputTokens: number; outputTokens: number } | null) => void
-  refreshTokenBase: () => void
-  handleSend: (text: string, callback: () => void) => Promise<void>
-  scrollContainerRef: React.RefObject<HTMLDivElement | null>
-  forceScrollOnNextMessageRef: React.RefObject<boolean>
+interface ScrollUIState {
   setHasUnreadNewMessages: (val: boolean) => void
   setShowScrollButton: (val: boolean) => void
   hasMore: boolean
@@ -40,70 +15,114 @@ interface UseChatPanelActionsProps {
   isFetchingMore: boolean
   setIsFetchingMore: (val: boolean) => void
   syncScrollButtonVisibility: () => void
-  scrollRafRef: React.RefObject<number | null>
 }
 
+const EMPTY_MESSAGES: Message[] = []
+
+interface UseChatPanelActionsOptions {
+  /** Consolidated DOM/mutable refs shared across chat hooks */
+  refs: ChatPanelRefs
+  /** Draft input state from useSessionTokens */
+  input: string
+  setInput: (val: string) => void
+  /** History persistence callbacks from useChatHistory */
+  loadHistory: (
+    sessionId: string,
+    options?: { limit?: number; beforeId?: string; beforeCreatedAt?: string }
+  ) => Promise<Message[]>
+  clearHistory: (sessionId: string) => Promise<void>
+  /** Token refresh from useSessionTokens */
+  refreshTokenBase: () => void
+  /** Agent dispatch from useAgentExecution */
+  handleSend: (text: string, callback: () => void) => Promise<void>
+  /** Scroll UI state and setters from useChatPanelState */
+  scrollUI: ScrollUIState
+}
+
+/**
+ * Provides chat panel action handlers: send, edit, compact, scroll, pagination.
+ *
+ * Reads activeSessionId, activeProject, activeAgent, selectedModel, messages,
+ * setMessages, and setLastTokenUsage directly from Zustand stores. Only
+ * cross-hook callbacks, refs, and ephemeral scroll UI state remain as params.
+ */
 export function useChatPanelActions({
-  activeSessionId,
-  activeProject,
-  activeAgent,
-  selectedModel,
+  refs,
   input,
   setInput,
-  messages,
-  setMessages,
   loadHistory,
   clearHistory,
-  setLastTokenUsage,
   refreshTokenBase,
   handleSend,
-  scrollContainerRef,
-  forceScrollOnNextMessageRef,
-  setHasUnreadNewMessages,
-  setShowScrollButton,
-  hasMore,
-  setHasMore,
-  isFetchingMore,
-  setIsFetchingMore,
-  syncScrollButtonVisibility,
-  scrollRafRef
-}: UseChatPanelActionsProps) {
+  scrollUI
+}: UseChatPanelActionsOptions) {
+  const activeSessionId = useChatSessionStore((s) => s.activeSessionId)
+  const activeProject = useProjectStore((s) => s.activeProject)
+  const activeAgent = useAgentStore((s) => s.activeAgent)
+  const selectedModel = useSettingsStore((s) => s.selectedModel)
+  const messages = useChatSessionStore(
+    (s) => s.messagesBySession[s.activeSessionId || ''] ?? EMPTY_MESSAGES
+  )
+  const updateSessionMessages = useChatSessionStore((s) => s.updateSessionMessages)
+  const setLastTokenUsage = useChatSessionStore((s) => s.setLastTokenUsage)
+
+  const {
+    setHasUnreadNewMessages,
+    setShowScrollButton,
+    hasMore,
+    setHasMore,
+    isFetchingMore,
+    setIsFetchingMore,
+    syncScrollButtonVisibility
+  } = scrollUI
+
+  // Wrapper to match the setState-style API used throughout this hook.
+  // updateSessionMessages only accepts function updaters, so direct value
+  // assignments are wrapped in an identity function.
+  const setMessages = useCallback(
+    (updater: React.SetStateAction<Message[]>) => {
+      if (!activeSessionId) return
+      const fn = typeof updater === 'function' ? updater : () => updater
+      updateSessionMessages(activeSessionId, fn)
+    },
+    [activeSessionId, updateSessionMessages]
+  )
   const [manualCompactingSessions, setManualCompactingSessions] = useState<Record<string, boolean>>(
     {}
   )
   const isManualCompacting = activeSessionId ? !!manualCompactingSessions[activeSessionId] : false
 
   const handleScrollToBottom = useCallback(() => {
-    const container = scrollContainerRef.current
+    const container = refs.scrollContainerRef.current
     if (!container) return
 
     setHasUnreadNewMessages(false)
     setShowScrollButton(false)
 
     scrollContainerToBottom(container, 'smooth')
-  }, [scrollContainerRef, setHasUnreadNewMessages, setShowScrollButton])
+  }, [refs.scrollContainerRef, setHasUnreadNewMessages, setShowScrollButton])
 
   const schedulePinnedScroll = useCallback(
     (behavior: ScrollBehavior = 'auto') => {
-      if (scrollRafRef.current != null) {
-        cancelAnimationFrame(scrollRafRef.current)
+      if (refs.scrollRafRef.current != null) {
+        cancelAnimationFrame(refs.scrollRafRef.current)
       }
-      ;(scrollRafRef as any).current = requestAnimationFrame(() => {
-        ;(scrollRafRef as any).current = null
-        const el = scrollContainerRef.current
+      ;(refs.scrollRafRef as any).current = requestAnimationFrame(() => {
+        ;(refs.scrollRafRef as any).current = null
+        const el = refs.scrollContainerRef.current
         if (!el || !isNearBottom(el)) return
         scrollContainerToBottom(el, behavior)
         syncScrollButtonVisibility()
       })
     },
-    [scrollRafRef, scrollContainerRef, syncScrollButtonVisibility]
+    [refs.scrollRafRef, refs.scrollContainerRef, syncScrollButtonVisibility]
   )
 
   const handleClearHistory = async () => {
     if (activeSessionId) {
       await clearHistory(activeSessionId)
       setMessages([])
-      setLastTokenUsage(null)
+      setLastTokenUsage(activeSessionId, null)
       refreshTokenBase()
     }
   }
@@ -189,17 +208,17 @@ export function useChatPanelActions({
             msg.outputTokens !== undefined
         )
       if (lastAssistantMsg) {
-        setLastTokenUsage({
+        setLastTokenUsage(activeSessionId, {
           inputTokens: lastAssistantMsg.inputTokens!,
           outputTokens: lastAssistantMsg.outputTokens!
         })
       } else {
-        setLastTokenUsage(null)
+        setLastTokenUsage(activeSessionId, null)
       }
 
       refreshTokenBase()
-      if (forceScrollOnNextMessageRef.current !== undefined) {
-        ;(forceScrollOnNextMessageRef as any).current = true
+      if (refs.forceScrollOnNextMessageRef.current !== undefined) {
+        ;(refs.forceScrollOnNextMessageRef as any).current = true
       }
       await handleSend(trimmed, () => {})
     } catch (err: unknown) {
@@ -238,8 +257,8 @@ export function useChatPanelActions({
     }
 
     handleSend(rawVal, () => setInput(''))
-    if (forceScrollOnNextMessageRef.current !== undefined) {
-      ;(forceScrollOnNextMessageRef as any).current = true
+    if (refs.forceScrollOnNextMessageRef.current !== undefined) {
+      ;(refs.forceScrollOnNextMessageRef as any).current = true
     }
   }
 
@@ -264,7 +283,7 @@ export function useChatPanelActions({
       }
 
       if (olderMessages.length > 0) {
-        const container = scrollContainerRef.current
+        const container = refs.scrollContainerRef.current
         if (container) {
           const oldScrollHeight = container.scrollHeight
           const oldScrollTop = container.scrollTop
@@ -292,13 +311,14 @@ export function useChatPanelActions({
     loadHistory,
     setMessages,
     setIsFetchingMore,
-    setHasMore
+    setHasMore,
+    refs.scrollContainerRef
   ])
 
   const handleMessageListScroll = useCallback(() => {
     syncScrollButtonVisibility()
 
-    const el = scrollContainerRef.current
+    const el = refs.scrollContainerRef.current
     if (el) {
       if (el.scrollTop < 50) {
         void fetchMoreHistory()
@@ -307,7 +327,12 @@ export function useChatPanelActions({
         setHasUnreadNewMessages(false)
       }
     }
-  }, [syncScrollButtonVisibility, fetchMoreHistory, scrollContainerRef, setHasUnreadNewMessages])
+  }, [
+    syncScrollButtonVisibility,
+    fetchMoreHistory,
+    refs.scrollContainerRef,
+    setHasUnreadNewMessages
+  ])
 
   return {
     isManualCompacting,

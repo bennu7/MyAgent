@@ -1,9 +1,8 @@
-import React, { useState, useEffect, useRef, useCallback } from 'react'
-import { Message } from '../../types/chat'
+import { useState, useEffect, useRef, useCallback } from 'react'
+import type { Message } from '../../types/chat'
 import { useChatSessionStore } from '../../stores/chat-session-store'
 import { useSettingsStore } from '../../stores/settings-store'
 import { isNearBottom } from '../../lib/chat-scroll'
-
 import { useChatSearchStore } from '../../stores/chat-search-store'
 
 interface UseChatPanelStateProps {
@@ -13,19 +12,28 @@ interface UseChatPanelStateProps {
   ) => Promise<Message[]>
 }
 
+const EMPTY_MESSAGES: Message[] = []
+
 export function useChatPanelState({ loadHistory }: UseChatPanelStateProps) {
   const isSearchActive = useChatSearchStore((s) => s.isSearchActive)
-  const { sessions, activeSessionId, messagesBySession } = useChatSessionStore()
+  // Use targeted selectors to avoid re-rendering on every unrelated store mutation.
+  const sessions = useChatSessionStore((s) => s.sessions)
+  const activeSessionId = useChatSessionStore((s) => s.activeSessionId)
   const activeSessionModel = useChatSessionStore(
     (state) => state.sessions.find((s) => s.id === state.activeSessionId)?.selected_model
   )
-  const messages = activeSessionId ? messagesBySession[activeSessionId] || [] : []
+  // Select only the active session's messages — avoids re-rendering when other sessions update.
+  const messages = useChatSessionStore((s) =>
+    s.activeSessionId ? (s.messagesBySession[s.activeSessionId] ?? EMPTY_MESSAGES) : EMPTY_MESSAGES
+  )
 
   const [openDropdown, setOpenDropdown] = useState<'agent' | 'model' | null>(null)
-  const [lastTokenUsage, setLastTokenUsage] = useState<{
-    inputTokens: number
-    outputTokens: number
-  } | null>(null)
+
+  // Read per-session token usage from the store instead of local state
+  const lastTokenUsage = useChatSessionStore(
+    (s) => s.lastTokenUsageBySession[s.activeSessionId || ''] ?? null
+  )
+  const setLastTokenUsage = useChatSessionStore((s) => s.setLastTokenUsage)
 
   const messagesEndRef = useRef<HTMLDivElement>(null)
   const scrollContainerRef = useRef<HTMLDivElement>(null)
@@ -112,12 +120,12 @@ export function useChatPanelState({ loadHistory }: UseChatPanelStateProps) {
                 msg.outputTokens !== undefined
             )
           if (lastAssistantMsg) {
-            setLastTokenUsage({
+            setLastTokenUsage(activeSessionId, {
               inputTokens: lastAssistantMsg.inputTokens!,
               outputTokens: lastAssistantMsg.outputTokens!
             })
           } else {
-            setLastTokenUsage(null)
+            setLastTokenUsage(activeSessionId, null)
           }
           return
         }
@@ -139,16 +147,18 @@ export function useChatPanelState({ loadHistory }: UseChatPanelStateProps) {
           )
 
         if (lastAssistantMsg) {
-          setLastTokenUsage({
+          setLastTokenUsage(activeSessionId, {
             inputTokens: lastAssistantMsg.inputTokens!,
             outputTokens: lastAssistantMsg.outputTokens!
           })
         } else {
-          setLastTokenUsage(null)
+          setLastTokenUsage(activeSessionId, null)
         }
       } else {
         setMessages([])
-        setLastTokenUsage(null)
+        if (activeSessionId) {
+          setLastTokenUsage(activeSessionId, null)
+        }
       }
     }
     loadChatHistory()

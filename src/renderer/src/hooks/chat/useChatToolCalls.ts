@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react'
+import { useState, useEffect, useCallback, useRef } from 'react'
 import { Message, ToolCall } from '../../types/chat'
 
 interface Options {
@@ -8,16 +8,24 @@ interface Options {
 
 export function useChatToolCalls({ messages, projectId }: Options) {
   const [toolCallsMap, setToolCallsMap] = useState<Record<string, ToolCall[]>>({})
+  // Track last processed message count to avoid re-running on every streaming chunk.
+  const lastProcessedCountRef = useRef(0)
 
-  // Effect: Load historical tool calls dari DB untuk semua pesan asisten
+  // Load historical tool calls from DB for assistant messages.
+  // Only triggers when new messages are appended (not when existing content updates during streaming).
   useEffect(() => {
     const loadToolCalls = async () => {
       if (!projectId) return
 
+      // Only process messages we haven't seen yet
+      const newMessages = messages.slice(lastProcessedCountRef.current)
+      if (newMessages.length === 0) return
+
+      lastProcessedCountRef.current = messages.length
+
       const newToolCallsMap: Record<string, ToolCall[]> = {}
 
-      // Load tool calls untuk pesan asisten yang belum ada di map
-      for (const msg of messages) {
+      for (const msg of newMessages) {
         if (msg.role === 'assistant' && !toolCallsMap[msg.id]) {
           try {
             const toolCalls = (await window.electron.ipcRenderer.invoke('tool-call:list', {
@@ -54,7 +62,7 @@ export function useChatToolCalls({ messages, projectId }: Options) {
     }
 
     loadToolCalls()
-  }, [messages, projectId])
+  }, [messages.length, projectId])
 
   // Dipanggil oleh useAgentExecution saat streaming berlangsung
   const setLiveToolCalls = useCallback((assistantMsgId: string, toolCalls: ToolCall[]) => {
