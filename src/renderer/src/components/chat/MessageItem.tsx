@@ -47,6 +47,7 @@ const MessageItem = memo(function MessageItem({
   return (
     <div
       id={`msg-${msg.id}`}
+      data-role={msg.role}
       className={`flex max-w-[72rem] mx-auto min-w-0 ${msg.role === 'user' ? 'justify-end' : 'justify-start'} w-full`}
     >
       {msg.role === 'tool' ? (

@@ -27,7 +27,9 @@ import { useChatPanelIpc } from '../../hooks/chat/useChatPanelIpc'
 import { useChatPanelState } from '../../hooks/chat/useChatPanelState'
 import { useChatPanelActions } from '../../hooks/chat/useChatPanelActions'
 import { usePermissionDialog } from '../../hooks/chat/usePermissionDialog'
+import { useStickyUserMessage } from '../../hooks/chat/useStickyUserMessage'
 import { useChatSearchStore } from '../../stores/chat-search-store'
+import StickyUserMessage from './StickyUserMessage'
 import { ChatSearchBox } from './ChatSearchBox'
 
 interface Props {
@@ -216,6 +218,9 @@ export default function ChatPanel({
 
   const hasApiKey = Object.values(providers).some((p: any) => p.apiKey)
   const activeSessionObj = sessions.find((s) => s.id === activeSessionId)
+
+  const { userMessage: stickyUserMessage, scrollToMessage: scrollToStickyMessage } =
+    useStickyUserMessage(messages, scrollContainerRef, activeSessionId)
   const sessionName = activeSessionObj ? activeSessionObj.title : 'MyAgent Workspace'
 
   return (
@@ -250,6 +255,10 @@ export default function ChatPanel({
                   onOpenSettings={onOpenSettings}
                   onEditMessage={handleEditMessage}
                   isFetchingMore={isFetchingMore}
+                />
+                <StickyUserMessage
+                  userMessage={stickyUserMessage}
+                  onClick={scrollToStickyMessage}
                 />
                 <ScrollToBottomButton
                   visible={showScrollButton}
