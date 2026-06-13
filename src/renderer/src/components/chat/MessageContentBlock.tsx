@@ -89,7 +89,7 @@ export function MessageContentBlock({
     <div
       className={`text-sm leading-relaxed break-words [word-break:break-word] ${
         msg.role === 'user'
-          ? 'max-w-[85%] px-4 py-3 rounded-2xl rounded-br-md bg-foreground/[0.05] text-foreground border border-border/60'
+          ? 'w-full px-4 py-3 rounded-2xl rounded-br-md bg-foreground/[0.05] text-foreground border border-border/60'
           : 'w-full text-foreground'
       } ${msg.isCompacted ? 'opacity-75' : ''} ${
         msg.role === 'user' && msg.isCompacted ? 'border-dashed' : ''

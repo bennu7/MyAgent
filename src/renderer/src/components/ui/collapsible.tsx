@@ -22,7 +22,7 @@ function CollapsibleContent({
     <CollapsiblePrimitive.Content
       data-slot="collapsible-content"
       className={cn(
-        'overflow-hidden text-sm data-[state=closed]:animate-collapsible-up data-[state=open]:animate-collapsible-down',
+        'overflow-hidden will-change-[height] data-[state=closed]:animate-collapsible-up data-[state=open]:animate-collapsible-down',
         className
       )}
       {...props}

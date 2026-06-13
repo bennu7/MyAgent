@@ -52,7 +52,7 @@ export function MessageActions({
 }: ActionsProps): React.JSX.Element {
   return (
     <div
-      className={`flex items-center gap-1 w-full ${
+      className={`flex items-center gap-1 mt-1 ${
         msg.role === 'user' ? 'justify-start' : 'justify-end'
       }`}
     >

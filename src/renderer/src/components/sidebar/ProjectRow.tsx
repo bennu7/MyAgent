@@ -18,7 +18,7 @@ export default function ProjectRow({ project, isActive, onDelete }: Props): Reac
         <button
           type="button"
           className={cn(
-            'group/trigger flex flex-1 min-w-0 items-center gap-1.5 py-1.5 pl-2 pr-14 rounded-lg text-xs text-left transition-colors outline-none focus-visible:ring-1 focus-visible:ring-ring/60',
+            'group/trigger flex flex-1 min-w-0 items-center gap-1.5 py-1.5 pl-2 pr-10 rounded-lg text-xs text-left transition-colors outline-none focus-visible:ring-1 focus-visible:ring-ring/60',
             isActive
               ? 'bg-foreground/[0.06] text-foreground font-semibold'
               : 'text-muted-foreground hover:bg-foreground/[0.035] hover:text-foreground'
