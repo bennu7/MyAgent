@@ -19,6 +19,7 @@ export function useChatPanelState({ loadHistory }: UseChatPanelStateProps) {
   // Use targeted selectors to avoid re-rendering on every unrelated store mutation.
   const sessions = useChatSessionStore((s) => s.sessions)
   const activeSessionId = useChatSessionStore((s) => s.activeSessionId)
+  const isSessionsLoaded = useChatSessionStore((s) => s.isLoaded)
   const activeSessionModel = useChatSessionStore(
     (state) => state.sessions.find((s) => s.id === state.activeSessionId)?.selected_model
   )
@@ -71,20 +72,22 @@ export function useChatPanelState({ loadHistory }: UseChatPanelStateProps) {
     [activeSessionId]
   )
 
-  // Sync active session's model to settings store or initialize it
+  // Sync active session's model to settings store or initialize it.
+  // Guard behind isSessionsLoaded: without it, activeSessionModel is undefined on first
+  // render and the else-branch would overwrite the session's saved model with the stale
+  // global default from persisted settings.
   useEffect(() => {
-    if (activeSessionId) {
-      const { selectedModel, setSelectedModel } = useSettingsStore.getState()
-      if (activeSessionModel) {
-        if (selectedModel !== activeSessionModel) {
-          setSelectedModel(activeSessionModel)
-        }
-      } else {
-        // Initialize the session's model with the currently active global model
-        useChatSessionStore.getState().updateSessionModel(activeSessionId, selectedModel)
+    if (!activeSessionId || !isSessionsLoaded) return
+    const { selectedModel, setSelectedModel } = useSettingsStore.getState()
+    if (activeSessionModel) {
+      if (selectedModel !== activeSessionModel) {
+        setSelectedModel(activeSessionModel)
       }
+    } else {
+      // Session has no saved model yet — initialize it with the current global model
+      useChatSessionStore.getState().updateSessionModel(activeSessionId, selectedModel)
     }
-  }, [activeSessionId, activeSessionModel])
+  }, [activeSessionId, activeSessionModel, isSessionsLoaded])
 
   // Load chat history when activeSessionId changes or search is activated
   useEffect(() => {
