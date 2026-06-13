@@ -16,11 +16,7 @@ import SelectTerminalModal from './SelectTerminalModal'
 import ApprovalCard from './ApprovalCard'
 
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from '../ui/resizable'
-import {
-  TERMINAL_DEFAULT_PX,
-  TERMINAL_MAX_PX,
-  TERMINAL_MIN_PX
-} from '../../lib/panel-layout-defaults'
+import { TERMINAL_MAX_PX, TERMINAL_MIN_PX } from '../../lib/panel-layout-defaults'
 
 import { useChatPanelResize } from '../../hooks/chat/useChatPanelResize'
 import { useChatPanelIpc } from '../../hooks/chat/useChatPanelIpc'
@@ -216,7 +212,8 @@ export default function ChatPanel({
     }
   }, [handleMessageListScroll, scrollContainerRef])
 
-  const hasApiKey = Object.values(providers).some((p: any) => p.apiKey)
+  const isSettingsLoaded = useSettingsStore((s) => s.isLoaded)
+  const hasApiKey = !isSettingsLoaded || Object.values(providers).some((p: any) => p.apiKey)
   const activeSessionObj = sessions.find((s) => s.id === activeSessionId)
 
   const { userMessage: stickyUserMessage, scrollToMessage: scrollToStickyMessage } =
@@ -248,6 +245,7 @@ export default function ChatPanel({
                   isLoading={isLoading || isManualCompacting}
                   isCompressingContext={isCompressingContext || isManualCompacting}
                   hasApiKey={hasApiKey}
+                  isSettingsLoaded={isSettingsLoaded}
                   activeProjectId={activeProject?.id ?? null}
                   messagesEndRef={messagesEndRef}
                   scrollContainerRef={scrollContainerRef}
@@ -298,7 +296,7 @@ export default function ChatPanel({
             animated
             collapsible
             collapsedSize={0}
-            defaultSize={TERMINAL_DEFAULT_PX}
+            defaultSize={0}
             minSize={TERMINAL_MIN_PX}
             maxSize={TERMINAL_MAX_PX}
             onResize={(size) => {

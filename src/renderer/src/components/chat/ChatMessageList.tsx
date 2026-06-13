@@ -8,6 +8,7 @@ interface Props {
   isLoading: boolean
   isCompressingContext: boolean
   hasApiKey: boolean
+  isSettingsLoaded: boolean
   activeProjectId: string | null
   messagesEndRef: React.RefObject<HTMLDivElement | null>
   scrollContainerRef: React.RefObject<HTMLDivElement | null>
@@ -23,6 +24,7 @@ export default function ChatMessageList({
   isLoading,
   isCompressingContext,
   hasApiKey,
+  isSettingsLoaded,
   activeProjectId,
   messagesEndRef,
   scrollContainerRef,
@@ -49,14 +51,28 @@ export default function ChatMessageList({
           <p className="text-sm text-muted-foreground max-w-xs mb-4">
             Pick an agent and describe what you want to build.
           </p>
-          {!hasApiKey && (
-            <button
-              onClick={onOpenSettings}
-              className="flex items-center gap-2 rounded-lg bg-amber-500/10 border border-amber-500/20 px-3.5 py-2 text-xs font-medium text-amber-400 transition-colors hover:bg-amber-500/15"
-            >
-              <AlertTriangle className="size-3.5" />
-              Configure API key to start
-            </button>
+          {!isSettingsLoaded ? (
+            <div className="flex items-center gap-2 text-xs text-muted-foreground/50">
+              <span className="size-1 rounded-full bg-muted-foreground/30 animate-pulse" />
+              <span
+                className="size-1 rounded-full bg-muted-foreground/30 animate-pulse"
+                style={{ animationDelay: '0.2s' }}
+              />
+              <span
+                className="size-1 rounded-full bg-muted-foreground/30 animate-pulse"
+                style={{ animationDelay: '0.4s' }}
+              />
+            </div>
+          ) : (
+            !hasApiKey && (
+              <button
+                onClick={onOpenSettings}
+                className="flex items-center gap-2 rounded-lg bg-amber-500/10 border border-amber-500/20 px-3.5 py-2 text-xs font-medium text-amber-400 transition-colors hover:bg-amber-500/15"
+              >
+                <AlertTriangle className="size-3.5" />
+                Configure API key to start
+              </button>
+            )
           )}
         </div>
       )}

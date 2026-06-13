@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef, useCallback } from 'react'
 import { useSettings } from './hooks/useStores'
+import { useSettingsStore } from './stores/settings-store'
 import Sidebar from './components/Sidebar'
 import ChatPanel from './components/chat/ChatPanel'
 import SettingsModal from './components/SettingsModal'
@@ -16,6 +17,7 @@ import {
 
 function App(): React.JSX.Element {
   const { providers } = useSettings()
+  const isSettingsLoaded = useSettingsStore((s) => s.isLoaded)
   const [activeTab, setActiveTab] = useState('chat')
   const [showSettings, setShowSettings] = useState(false)
   const sidebarRef = useRef<PanelImperativeHandle>(null)
@@ -87,7 +89,6 @@ function App(): React.JSX.Element {
   }
 
   const hasApiKey = Object.values(providers).some((p) => p.kind === 'llm' && p.apiKey)
-
   return (
     <TooltipProvider>
       <div className="h-screen bg-background text-foreground overflow-hidden">
@@ -116,7 +117,7 @@ function App(): React.JSX.Element {
               activeTab={activeTab}
               onTabChange={setActiveTab}
               onOpenSettings={() => setShowSettings(true)}
-              hasApiKey={hasApiKey}
+              hasApiKey={!isSettingsLoaded || hasApiKey}
               isCollapsed={isSidebarCollapsed}
               onCollapse={() => void toggleSidebar()}
             />
