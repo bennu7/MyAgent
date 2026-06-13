@@ -1,95 +1,16 @@
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
+import type { GeminiModel, ProviderConfig } from '../types/provider'
+import type { Theme } from '../lib/theme/theme-types'
 
-// ── Promise-based mutex to prevent duplicate concurrent loads ───
+// Re-export for backward compatibility — consumers may import from this module.
+export type { GeminiModel, ProviderConfig }
+
+// ── Promise-based mutex to prevent duplicate concurrent loads ────────────────
 let _loadingSettingsPromise: Promise<void> | null = null
 let _loadingModelsPromise: Promise<void> | null = null
 
-interface GeminiModel {
-  name: string
-  displayName: string
-  description: string
-  supportedMethods: string[]
-  type: 'text' | 'vision' | 'unknown'
-  provider?: string
-  providerName?: string
-  contextWindow?: number
-  maxOutput?: number
-}
-
-interface ProviderConfig {
-  id: string
-  name: string
-  apiKey: string | null
-  kind: 'llm' | 'search' | 'mcp'
-  enabled?: boolean
-  description?: string
-}
-
-import type { Theme } from '../lib/theme/theme-types'
-
-interface SettingsState {
-  /** Active UI theme (e.g., 'light', 'dark', 'dim') */
-  theme: Theme
-  /** Indicates whether settings and keys have finished loading from storage */
-  isLoaded: boolean
-  /** Active AI provider (e.g., 'gemini', 'openai', 'openrouter', 'agentrouter') */
-  selectedProvider: string
-  /** Active AI model identifier (e.g., 'gemini-2.5-flash') */
-  selectedModel: string
-  /** List of AI models resolved and available for the configured API keys */
-  availableModels: GeminiModel[]
-  /** Error message if loading models fails */
-  modelsError: string | null
-  /** Map of AI and search provider credentials and configurations */
-  providers: Record<string, ProviderConfig>
-  /** Record of congested/rate-limited models to skip or warn about */
-  congestedModels: Record<string, { timestamp: number; message: string }>
-
-  /** Temporarily flags a model as congested to avoid redundant rate limit errors */
-  markModelAsCongested: (modelId: string, message: string) => void
-  /** Clears the congestion flag for a model */
-  clearModelCongestion: (modelId: string) => void
-
-  /**
-   * Loads global configuration settings, terminal fonts, and decrypts
-   * API keys from Electron safeStorage.
-   */
-  loadSettings: () => Promise<void>
-
-  /** Fetches available AI models from the provider gateway */
-  loadModels: () => Promise<void>
-
-  /** Updates the active UI theme */
-  setTheme: (theme: Theme) => void
-  /** Changes the selected active AI provider */
-  setSelectedProvider: (provider: string) => void
-  /** Changes the selected active AI model */
-  setSelectedModel: (model: string) => void
-  /** Overwrites the list of available models in store */
-  setAvailableModels: (models: GeminiModel[]) => void
-  /** Sets the model loading error message */
-  setModelsError: (error: string | null) => void
-
-  /** Decrypts and saves the API key for a provider to Electron safeStorage */
-  setProviderApiKey: (provider: string, key: string) => Promise<void>
-  /** Gets the API key for a provider from memory */
-  getProviderApiKey: (provider: string) => string | null
-
-  /** Font family for the terminal emulator pane */
-  terminalFontFamily: string
-  /** Font size in pixels for the terminal emulator pane */
-  terminalFontSize: number
-
-  /** Saves and sets the terminal font family */
-  setTerminalFontFamily: (fontFamily: string) => Promise<void>
-  /** Saves and sets the terminal font size */
-  setTerminalFontSize: (fontSize: number) => Promise<void>
-
-  /** Enables/disables an MCP tool provider (e.g., exa, context7) */
-  toggleMcpEnabled: (mcpId: string, enabled: boolean) => Promise<void>
-}
-
+// ── Default provider configuration ──────────────────────────────────────────
 const DEFAULT_PROVIDERS: Record<string, ProviderConfig> = {
   gemini: { id: 'gemini', name: 'Google Gemini', apiKey: null, kind: 'llm' },
   openai: { id: 'openai', name: 'OpenAI', apiKey: null, kind: 'llm' },
@@ -114,19 +35,142 @@ const DEFAULT_PROVIDERS: Record<string, ProviderConfig> = {
   }
 }
 
+// ── Store interface ─────────────────────────────────────────────────────────
+
+interface ThemeSlice {
+  /** Active UI theme (e.g., 'light', 'dark', 'dim') */
+  theme: Theme
+  setTheme: (theme: Theme) => void
+}
+
+interface ProviderSlice {
+  /** Active AI provider (e.g., 'gemini', 'openai', 'openrouter', 'agentrouter') */
+  selectedProvider: string
+  /** Map of AI and search provider credentials and configurations */
+  providers: Record<string, ProviderConfig>
+  setSelectedProvider: (provider: string) => void
+  /** Decrypts and saves the API key for a provider to Electron safeStorage */
+  setProviderApiKey: (provider: string, key: string) => Promise<void>
+  /** Gets the API key for a provider from memory */
+  getProviderApiKey: (provider: string) => string | null
+  /** Enables/disables an MCP tool provider (e.g., exa, context7) */
+  toggleMcpEnabled: (mcpId: string, enabled: boolean) => Promise<void>
+}
+
+interface ModelSlice {
+  /** Active AI model identifier (e.g., 'gemini-2.5-flash') */
+  selectedModel: string
+  /** List of AI models resolved and available for the configured API keys */
+  availableModels: GeminiModel[]
+  /** Error message if loading models fails */
+  modelsError: string | null
+  setSelectedModel: (model: string) => void
+  setAvailableModels: (models: GeminiModel[]) => void
+  setModelsError: (error: string | null) => void
+  /** Fetches available AI models from the provider gateway */
+  loadModels: () => Promise<void>
+}
+
+interface CongestionSlice {
+  /** Record of congested/rate-limited models to skip or warn about */
+  congestedModels: Record<string, { timestamp: number; message: string }>
+  /** Temporarily flags a model as congested to avoid redundant rate limit errors */
+  markModelAsCongested: (modelId: string, message: string) => void
+  /** Clears the congestion flag for a model */
+  clearModelCongestion: (modelId: string) => void
+}
+
+interface TerminalFontSlice {
+  /** Font family for the terminal emulator pane */
+  terminalFontFamily: string
+  /** Font size in pixels for the terminal emulator pane */
+  terminalFontSize: number
+  setTerminalFontFamily: (fontFamily: string) => Promise<void>
+  setTerminalFontSize: (fontSize: number) => Promise<void>
+}
+
+interface SettingsLoadingSlice {
+  /** Indicates whether settings and keys have finished loading from storage */
+  isLoaded: boolean
+  /**
+   * Loads global configuration settings, terminal fonts, and decrypts
+   * API keys from Electron safeStorage.
+   */
+  loadSettings: () => Promise<void>
+}
+
+type SettingsState = ThemeSlice &
+  ProviderSlice &
+  ModelSlice &
+  CongestionSlice &
+  TerminalFontSlice &
+  SettingsLoadingSlice
+
+// ── Store implementation ────────────────────────────────────────────────────
+
 export const useSettingsStore = create<SettingsState>()(
   persist(
     (set, get) => ({
+      // ── Theme ──────────────────────────────────────────────────────────
       theme: 'dark' as Theme,
-      isLoaded: false,
+      setTheme: (theme) => set({ theme }),
+
+      // ── Providers ──────────────────────────────────────────────────────
       selectedProvider: 'gemini',
+      providers: DEFAULT_PROVIDERS,
+      setSelectedProvider: (provider) => set({ selectedProvider: provider }),
+      setProviderApiKey: async (provider, key) => {
+        await window.api.settings.setApiKey(key, `${provider}-api-key`)
+        set((state) => ({
+          providers: {
+            ...state.providers,
+            [provider]: { ...state.providers[provider], apiKey: key }
+          }
+        }))
+        if (key) {
+          await get().loadModels()
+        }
+      },
+      getProviderApiKey: (provider) => {
+        return get().providers[provider]?.apiKey || null
+      },
+      toggleMcpEnabled: async (mcpId, enabled) => {
+        await window.api.settings.setSetting(`mcp-enabled-${mcpId}`, String(enabled))
+        set((state) => ({
+          providers: {
+            ...state.providers,
+            [mcpId]: { ...state.providers[mcpId], enabled }
+          }
+        }))
+      },
+
+      // ── Models ─────────────────────────────────────────────────────────
       selectedModel: 'gemini-2.5-flash',
       availableModels: [],
       modelsError: null,
-      providers: DEFAULT_PROVIDERS,
+      setSelectedModel: (model) => set({ selectedModel: model }),
+      setAvailableModels: (models) => set({ availableModels: models }),
+      setModelsError: (error) => set({ modelsError: error }),
+      loadModels: async () => {
+        if (_loadingModelsPromise) return _loadingModelsPromise
+        _loadingModelsPromise = (async () => {
+          set({ modelsError: null })
+          try {
+            const result = await window.api.models.list()
+            if (result.success && result.models) {
+              set({ availableModels: result.models })
+            }
+          } catch (err) {
+            set({ modelsError: err instanceof Error ? err.message : 'Failed to load models' })
+          } finally {
+            _loadingModelsPromise = null
+          }
+        })()
+        return _loadingModelsPromise
+      },
+
+      // ── Congestion tracking ────────────────────────────────────────────
       congestedModels: {},
-      terminalFontFamily: "Menlo, Monaco, 'Courier New', monospace",
-      terminalFontSize: 12,
       markModelAsCongested: (modelId, message) => {
         set((state) => ({
           congestedModels: {
@@ -142,6 +186,21 @@ export const useSettingsStore = create<SettingsState>()(
           return { congestedModels }
         })
       },
+
+      // ── Terminal fonts ─────────────────────────────────────────────────
+      terminalFontFamily: "Menlo, Monaco, 'Courier New', monospace",
+      terminalFontSize: 12,
+      setTerminalFontFamily: async (fontFamily) => {
+        await window.api.settings.setSetting('terminal-font-family', fontFamily)
+        set({ terminalFontFamily: fontFamily })
+      },
+      setTerminalFontSize: async (fontSize) => {
+        await window.api.settings.setSetting('terminal-font-size', String(fontSize))
+        set({ terminalFontSize: fontSize })
+      },
+
+      // ── Settings loading ───────────────────────────────────────────────
+      isLoaded: false,
       loadSettings: async () => {
         if (_loadingSettingsPromise) return _loadingSettingsPromise
         _loadingSettingsPromise = (async () => {
@@ -199,60 +258,6 @@ export const useSettingsStore = create<SettingsState>()(
           }
         })()
         return _loadingSettingsPromise
-      },
-      loadModels: async () => {
-        if (_loadingModelsPromise) return _loadingModelsPromise
-        _loadingModelsPromise = (async () => {
-          set({ modelsError: null })
-          try {
-            const result = await window.api.models.list()
-            if (result.success && result.models) {
-              set({ availableModels: result.models })
-            }
-          } catch (err) {
-            set({ modelsError: err instanceof Error ? err.message : 'Failed to load models' })
-          } finally {
-            _loadingModelsPromise = null
-          }
-        })()
-        return _loadingModelsPromise
-      },
-      setTheme: (theme: Theme) => set({ theme }),
-      setSelectedProvider: (provider) => set({ selectedProvider: provider }),
-      setSelectedModel: (model) => set({ selectedModel: model }),
-      setAvailableModels: (models) => set({ availableModels: models }),
-      setModelsError: (error) => set({ modelsError: error }),
-      setProviderApiKey: async (provider: string, key: string) => {
-        await window.api.settings.setApiKey(key, `${provider}-api-key`)
-        set((state) => ({
-          providers: {
-            ...state.providers,
-            [provider]: { ...state.providers[provider], apiKey: key }
-          }
-        }))
-        if (key) {
-          await get().loadModels()
-        }
-      },
-      getProviderApiKey: (provider: string) => {
-        return get().providers[provider]?.apiKey || null
-      },
-      setTerminalFontFamily: async (fontFamily: string) => {
-        await window.api.settings.setSetting('terminal-font-family', fontFamily)
-        set({ terminalFontFamily: fontFamily })
-      },
-      setTerminalFontSize: async (fontSize: number) => {
-        await window.api.settings.setSetting('terminal-font-size', String(fontSize))
-        set({ terminalFontSize: fontSize })
-      },
-      toggleMcpEnabled: async (mcpId: string, enabled: boolean) => {
-        await window.api.settings.setSetting(`mcp-enabled-${mcpId}`, String(enabled))
-        set((state) => ({
-          providers: {
-            ...state.providers,
-            [mcpId]: { ...state.providers[mcpId], enabled }
-          }
-        }))
       }
     }),
     {
