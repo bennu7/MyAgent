@@ -23,6 +23,16 @@ const TOOL_CATEGORY_MAP: Record<string, ToolCategory> = {
   // Filesystem — write/edit
   createFile: 'write',
   editFile: 'write',
+  patchFile: 'write',
+  moveFile: 'write',
+
+  // Filesystem — destructive
+  deleteFile: 'delete',
+
+  // Filesystem — read-only extras
+  grepFile: 'read',
+  getFileOutline: 'read',
+  getProjectTree: 'read',
 
   // Git — read-only
   gitStatus: 'read',

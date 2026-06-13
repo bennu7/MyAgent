@@ -5,7 +5,10 @@ import {
   existsSync,
   statSync,
   realpathSync,
-  mkdirSync
+  mkdirSync,
+  renameSync,
+  unlinkSync,
+  rmdirSync
 } from 'fs'
 import { join, resolve, dirname } from 'path'
 import type { ToolDefinition } from '../providers/types'
@@ -95,6 +98,44 @@ const FILESYSTEM_TOOLS: ToolDefinition[] = [
         }
       },
       required: ['path', 'content']
+    }
+  },
+  {
+    name: 'patchFile',
+    description:
+      'Apply a targeted patch to an existing file without reading or rewriting the whole file. Supports two operations:\n- "str_replace": replace the first occurrence of old_str with new_str. Use this for precise edits when you know the exact text to replace.\n- "insert_after": insert new content immediately after the first occurrence of anchor_str.\nPrefer patchFile over editFile for small, targeted changes to large files.',
+    parameters: {
+      type: 'object',
+      properties: {
+        path: {
+          type: 'string',
+          description: 'Path to the file. Can be absolute or relative to the project root.'
+        },
+        operation: {
+          type: 'string',
+          enum: ['str_replace', 'insert_after'],
+          description: 'The patch operation to perform.'
+        },
+        old_str: {
+          type: 'string',
+          description:
+            'Required for str_replace: the exact string to find and replace. Must be unique in the file to avoid ambiguous matches.'
+        },
+        new_str: {
+          type: 'string',
+          description:
+            'Required for str_replace: the replacement string. Use empty string "" to delete old_str.'
+        },
+        anchor_str: {
+          type: 'string',
+          description: 'Required for insert_after: the exact string to insert content after.'
+        },
+        content: {
+          type: 'string',
+          description: 'Required for insert_after: the content to insert after anchor_str.'
+        }
+      },
+      required: ['path', 'operation']
     }
   }
 ]
@@ -288,6 +329,64 @@ function handleCreateFile(
   }
 }
 
+function handlePatchFile(
+  args: Record<string, unknown>,
+  context: Record<string, unknown>
+): Record<string, unknown> {
+  const filePath = String(args.path ?? '')
+  if (!filePath) return { error: 'Parameter "path" is required' }
+
+  const operation = String(args.operation ?? '')
+  if (!operation) return { error: 'Parameter "operation" is required' }
+
+  const projectRoot = String(context.projectRoot ?? '')
+  if (!projectRoot) return { error: 'Project root is not available' }
+
+  try {
+    const safePath = resolveSafePath(filePath, projectRoot)
+    if (!existsSync(safePath)) return { error: `File not found: ${filePath}` }
+
+    const stat = statSync(safePath)
+    if (stat.isDirectory()) return { error: `'${filePath}' is a directory, cannot patch it.` }
+
+    const original = readFileSync(safePath, 'utf-8')
+
+    if (operation === 'str_replace') {
+      const oldStr = String(args.old_str ?? '')
+      if (!oldStr) return { error: 'Parameter "old_str" is required for str_replace' }
+      const newStr = String(args.new_str ?? '')
+
+      const count = original.split(oldStr).length - 1
+      if (count === 0) return { error: `"old_str" not found in file: ${filePath}` }
+      if (count > 1)
+        return {
+          error: `"old_str" matches ${count} occurrences — make it more specific to avoid ambiguous replacement`
+        }
+
+      writeFileSync(safePath, original.replace(oldStr, newStr), 'utf-8')
+      return { success: true, path: safePath, operation: 'str_replace', replacements: 1 }
+    }
+
+    if (operation === 'insert_after') {
+      const anchorStr = String(args.anchor_str ?? '')
+      if (!anchorStr) return { error: 'Parameter "anchor_str" is required for insert_after' }
+      const content = String(args.content ?? '')
+
+      const idx = original.indexOf(anchorStr)
+      if (idx === -1) return { error: `"anchor_str" not found in file: ${filePath}` }
+
+      const insertAt = idx + anchorStr.length
+      const patched = original.slice(0, insertAt) + content + original.slice(insertAt)
+      writeFileSync(safePath, patched, 'utf-8')
+      return { success: true, path: safePath, operation: 'insert_after' }
+    }
+
+    return { error: `Unknown operation: ${operation}. Use "str_replace" or "insert_after"` }
+  } catch (err) {
+    return { error: err instanceof Error ? err.message : String(err) }
+  }
+}
+
 function handleEditFile(
   args: Record<string, unknown>,
   context: Record<string, unknown>
@@ -319,8 +418,335 @@ function handleEditFile(
   }
 }
 
+// ── New tool definitions ──────────────────────────────────────────────────
+
+const EXTRA_TOOLS: ToolDefinition[] = [
+  {
+    name: 'grepFile',
+    description:
+      'Search for a pattern inside a specific file and return matching lines with line numbers. Use this instead of readFile when you only need to find where something occurs, not read the whole file.',
+    parameters: {
+      type: 'object',
+      properties: {
+        path: { type: 'string', description: 'File path to search in.' },
+        pattern: { type: 'string', description: 'Text or regex pattern to search for.' },
+        context_lines: {
+          type: 'number',
+          description: 'Number of lines of context to show before/after each match (default: 2).'
+        }
+      },
+      required: ['path', 'pattern']
+    }
+  },
+  {
+    name: 'getFileOutline',
+    description:
+      'Return a structural outline of a source file: top-level functions, classes, interfaces, type aliases, and exports with their line numbers. Use this to understand file structure without reading the entire file.',
+    parameters: {
+      type: 'object',
+      properties: {
+        path: { type: 'string', description: 'Path to the source file.' }
+      },
+      required: ['path']
+    }
+  },
+  {
+    name: 'getProjectTree',
+    description:
+      'Return a recursive directory tree of the project or a subdirectory. More useful than listFiles for understanding nested project structure at a glance.',
+    parameters: {
+      type: 'object',
+      properties: {
+        directory: {
+          type: 'string',
+          description: 'Directory to start from. Defaults to project root.'
+        },
+        max_depth: {
+          type: 'number',
+          description: 'Maximum depth to recurse (default: 4, max: 8).'
+        },
+        include_files: {
+          type: 'boolean',
+          description: 'Include files in output, not just directories (default: true).'
+        }
+      },
+      required: []
+    }
+  },
+  {
+    name: 'moveFile',
+    description: 'Move or rename a file or directory within the project.',
+    parameters: {
+      type: 'object',
+      properties: {
+        source: { type: 'string', description: 'Current path of the file/directory.' },
+        destination: { type: 'string', description: 'New path for the file/directory.' }
+      },
+      required: ['source', 'destination']
+    }
+  },
+  {
+    name: 'deleteFile',
+    description:
+      'Delete a file or empty directory from the project. For non-empty directories, use terminal_exec with rm -rf instead.',
+    parameters: {
+      type: 'object',
+      properties: {
+        path: { type: 'string', description: 'Path to the file or empty directory to delete.' }
+      },
+      required: ['path']
+    }
+  }
+]
+
+// ── New handlers ──────────────────────────────────────────────────────────
+
+function handleGrepFile(
+  args: Record<string, unknown>,
+  context: Record<string, unknown>
+): Record<string, unknown> {
+  const filePath = String(args.path ?? '')
+  const pattern = String(args.pattern ?? '')
+  if (!filePath) return { error: 'Parameter "path" is required' }
+  if (!pattern) return { error: 'Parameter "pattern" is required' }
+
+  const projectRoot = String(context.projectRoot ?? '')
+  if (!projectRoot) return { error: 'Project root is not available' }
+
+  const contextLines = Math.max(0, Math.min(10, Number(args.context_lines ?? 2)))
+
+  try {
+    const safePath = resolveSafePath(filePath, projectRoot)
+    if (!existsSync(safePath)) return { error: `File not found: ${filePath}` }
+    if (statSync(safePath).isDirectory()) return { error: `'${filePath}' is a directory` }
+
+    let regex: RegExp
+    try {
+      regex = new RegExp(pattern, 'g')
+    } catch {
+      regex = new RegExp(pattern.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'g')
+    }
+
+    const lines = readFileSync(safePath, 'utf-8').split('\n')
+    const matchingLineNums = new Set<number>()
+
+    lines.forEach((line, i) => {
+      regex.lastIndex = 0
+      if (regex.test(line)) matchingLineNums.add(i)
+    })
+
+    if (matchingLineNums.size === 0) return { matches: [], count: 0, pattern }
+
+    // Expand with context lines
+    const toInclude = new Set<number>()
+    for (const ln of matchingLineNums) {
+      for (let d = -contextLines; d <= contextLines; d++) {
+        const idx = ln + d
+        if (idx >= 0 && idx < lines.length) toInclude.add(idx)
+      }
+    }
+
+    const sorted = [...toInclude].sort((a, b) => a - b)
+    const matches: { line: number; content: string; is_match: boolean }[] = []
+    let prev = -2
+    for (const idx of sorted) {
+      if (prev >= 0 && idx > prev + 1) matches.push({ line: -1, content: '---', is_match: false })
+      matches.push({ line: idx + 1, content: lines[idx], is_match: matchingLineNums.has(idx) })
+      prev = idx
+    }
+
+    return { matches, count: matchingLineNums.size, pattern, path: safePath }
+  } catch (err) {
+    return { error: err instanceof Error ? err.message : String(err) }
+  }
+}
+
+function handleGetFileOutline(
+  args: Record<string, unknown>,
+  context: Record<string, unknown>
+): Record<string, unknown> {
+  const filePath = String(args.path ?? '')
+  if (!filePath) return { error: 'Parameter "path" is required' }
+
+  const projectRoot = String(context.projectRoot ?? '')
+  if (!projectRoot) return { error: 'Project root is not available' }
+
+  try {
+    const safePath = resolveSafePath(filePath, projectRoot)
+    if (!existsSync(safePath)) return { error: `File not found: ${filePath}` }
+    if (statSync(safePath).isDirectory()) return { error: `'${filePath}' is a directory` }
+
+    const content = readFileSync(safePath, 'utf-8')
+    const lines = content.split('\n')
+
+    // Patterns for common constructs across TS/JS/Python/Go/Rust
+    const patterns: { regex: RegExp; kind: string }[] = [
+      { regex: /^export\s+(default\s+)?(async\s+)?function\s+(\w+)/, kind: 'function' },
+      { regex: /^export\s+(abstract\s+)?class\s+(\w+)/, kind: 'class' },
+      { regex: /^export\s+(type|interface)\s+(\w+)/, kind: 'type' },
+      { regex: /^export\s+const\s+(\w+)\s*[:=]/, kind: 'const' },
+      { regex: /^export\s+enum\s+(\w+)/, kind: 'enum' },
+      { regex: /^(async\s+)?function\s+(\w+)/, kind: 'function' },
+      { regex: /^class\s+(\w+)/, kind: 'class' },
+      { regex: /^\s{2}(async\s+)?(\w+)\s*\(/, kind: 'method' },
+      { regex: /^def\s+(\w+)/, kind: 'function' }, // Python
+      { regex: /^func\s+(\w+)/, kind: 'function' }, // Go
+      { regex: /^pub\s+(async\s+)?fn\s+(\w+)/, kind: 'function' } // Rust
+    ]
+
+    const symbols: { line: number; kind: string; name: string }[] = []
+
+    lines.forEach((line, i) => {
+      for (const { regex, kind } of patterns) {
+        const m = line.match(regex)
+        if (m) {
+          // Extract name from last capture group that has a value
+          const name =
+            [...m].reverse().find((g, idx) => idx > 0 && g && /^\w/.test(g)) ?? m[0].trim()
+          symbols.push({ line: i + 1, kind, name })
+          break
+        }
+      }
+    })
+
+    return { path: safePath, symbols, total_lines: lines.length }
+  } catch (err) {
+    return { error: err instanceof Error ? err.message : String(err) }
+  }
+}
+
+const TREE_IGNORE = new Set([
+  'node_modules',
+  '.git',
+  'dist',
+  'out',
+  'build',
+  '.next',
+  '.nuxt',
+  'coverage',
+  '__pycache__',
+  '.venv',
+  'venv',
+  '.idea',
+  '.vscode',
+  'target'
+])
+
+function handleGetProjectTree(
+  args: Record<string, unknown>,
+  context: Record<string, unknown>
+): Record<string, unknown> {
+  const projectRoot = String(context.projectRoot ?? '')
+  if (!projectRoot) return { error: 'Project root is not available' }
+
+  const dir = String(args.directory ?? projectRoot)
+  const maxDepth = Math.min(8, Math.max(1, Number(args.max_depth ?? 4)))
+  const includeFiles = args.include_files !== false
+
+  try {
+    const safePath = resolveSafePath(dir, projectRoot)
+    if (!existsSync(safePath)) return { error: `Directory not found: ${dir}` }
+
+    const lines: string[] = []
+    let fileCount = 0
+    let dirCount = 0
+
+    function walk(current: string, depth: number, prefix: string) {
+      if (depth > maxDepth) return
+      const entries = readdirSync(current, { withFileTypes: true })
+        .filter((e) => !TREE_IGNORE.has(e.name) && !e.name.startsWith('.'))
+        .sort((a, b) => {
+          // Dirs first, then files
+          if (a.isDirectory() !== b.isDirectory()) return a.isDirectory() ? -1 : 1
+          return a.name.localeCompare(b.name)
+        })
+
+      entries.forEach((entry, idx) => {
+        const isLast = idx === entries.length - 1
+        const connector = isLast ? '└── ' : '├── '
+        const childPrefix = isLast ? prefix + '    ' : prefix + '│   '
+
+        if (entry.isDirectory()) {
+          lines.push(`${prefix}${connector}${entry.name}/`)
+          dirCount++
+          walk(join(current, entry.name), depth + 1, childPrefix)
+        } else if (includeFiles) {
+          lines.push(`${prefix}${connector}${entry.name}`)
+          fileCount++
+        }
+      })
+    }
+
+    lines.push(`${safePath.replace(projectRoot, '').replace(/^\//, '') || '.'}/`)
+    walk(safePath, 1, '')
+
+    return { tree: lines.join('\n'), dirs: dirCount, files: fileCount }
+  } catch (err) {
+    return { error: err instanceof Error ? err.message : String(err) }
+  }
+}
+
+function handleMoveFile(
+  args: Record<string, unknown>,
+  context: Record<string, unknown>
+): Record<string, unknown> {
+  const src = String(args.source ?? '')
+  const dst = String(args.destination ?? '')
+  if (!src) return { error: 'Parameter "source" is required' }
+  if (!dst) return { error: 'Parameter "destination" is required' }
+
+  const projectRoot = String(context.projectRoot ?? '')
+  if (!projectRoot) return { error: 'Project root is not available' }
+
+  try {
+    const safeSrc = resolveSafePath(src, projectRoot)
+    const safeDst = resolveSafePath(dst, projectRoot)
+    if (!existsSync(safeSrc)) return { error: `Source not found: ${src}` }
+    if (existsSync(safeDst)) return { error: `Destination already exists: ${dst}` }
+
+    mkdirSync(dirname(safeDst), { recursive: true })
+    renameSync(safeSrc, safeDst)
+    return { success: true, source: safeSrc, destination: safeDst }
+  } catch (err) {
+    return { error: err instanceof Error ? err.message : String(err) }
+  }
+}
+
+function handleDeleteFile(
+  args: Record<string, unknown>,
+  context: Record<string, unknown>
+): Record<string, unknown> {
+  const filePath = String(args.path ?? '')
+  if (!filePath) return { error: 'Parameter "path" is required' }
+
+  const projectRoot = String(context.projectRoot ?? '')
+  if (!projectRoot) return { error: 'Project root is not available' }
+
+  try {
+    const safePath = resolveSafePath(filePath, projectRoot)
+    if (!existsSync(safePath)) return { error: `Not found: ${filePath}` }
+
+    const s = statSync(safePath)
+    if (s.isDirectory()) {
+      const entries = readdirSync(safePath)
+      if (entries.length > 0)
+        return {
+          error: `Directory is not empty: ${filePath}. Use terminal_exec with rm -rf for non-empty directories.`
+        }
+      rmdirSync(safePath)
+    } else {
+      unlinkSync(safePath)
+    }
+
+    return { success: true, path: safePath, type: s.isDirectory() ? 'directory' : 'file' }
+  } catch (err) {
+    return { error: err instanceof Error ? err.message : String(err) }
+  }
+}
+
 export function registerFilesystemTools(): void {
-  FILESYSTEM_TOOLS.forEach((tool) => {
+  const allTools = [...FILESYSTEM_TOOLS, ...EXTRA_TOOLS]
+  allTools.forEach((tool) => {
     switch (tool.name) {
       case 'readFile':
         toolRegistry.register(tool, handleReadFile)
@@ -336,6 +762,24 @@ export function registerFilesystemTools(): void {
         break
       case 'editFile':
         toolRegistry.register(tool, handleEditFile)
+        break
+      case 'patchFile':
+        toolRegistry.register(tool, handlePatchFile)
+        break
+      case 'grepFile':
+        toolRegistry.register(tool, handleGrepFile)
+        break
+      case 'getFileOutline':
+        toolRegistry.register(tool, handleGetFileOutline)
+        break
+      case 'getProjectTree':
+        toolRegistry.register(tool, handleGetProjectTree)
+        break
+      case 'moveFile':
+        toolRegistry.register(tool, handleMoveFile)
+        break
+      case 'deleteFile':
+        toolRegistry.register(tool, handleDeleteFile)
         break
     }
   })

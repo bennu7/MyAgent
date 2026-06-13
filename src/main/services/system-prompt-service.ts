@@ -5,7 +5,8 @@ import { existsSync, readFileSync } from 'fs'
 
 export function buildSystemPrompt(
   projectId?: string,
-  providerId?: string
+  providerId?: string,
+  sessionId?: string
 ): {
   systemPrompt: string
   projectPath: string | null
@@ -44,6 +45,12 @@ export function buildSystemPrompt(
     systemPrompt += `Current Date and Time: ${dateStr}\n\n`
   } else {
     systemPrompt += `Tanggal dan Waktu Sekarang: ${dateStr}\n\n`
+  }
+
+  if (sessionId) {
+    systemPrompt += useEnglish
+      ? `Current Chat Session ID: ${sessionId}\n\n`
+      : `ID Sesi Chat Saat Ini: ${sessionId}\n\n`
   }
 
   if (projectPath && projectName) {
@@ -89,13 +96,17 @@ export function buildSystemPrompt(
           'Limit your file reading and code search depth to a maximum of 5 steps. If you cannot find the relevant code or target after 3 consecutive search attempts, stop searching, summarize your current findings, and ask the user for specific guidance instead of looping continuously.',
           'Do not repeat the exact same search query or file read if the previous output was empty or yielded no new information.',
           'Use available tools to read files and explore the project structure as needed.',
+          "When editing files: use patchFile (str_replace or insert_after) for small, targeted changes — you do NOT need to readFile first. Only use editFile when rewriting most or all of a file's content. Never use terminal_exec (cat, sed, awk, tee) to read or write files.",
+          'Before calling readFile, check if the file content is already visible in the current conversation context. If you already read or created the file earlier in this session and the content is still in context, use it directly — do NOT readFile again. Redundant reads waste token budget.',
+          "Use grepFile to find specific patterns inside a file with line numbers — faster than readFile when you only need to locate something. Use getFileOutline to understand a file's structure (functions, classes, exports) without reading the full content. Use getProjectTree for an overview of directory structure instead of chaining multiple listFiles calls.",
+          'Use moveFile to rename or relocate files, and deleteFile to remove single files. Only use terminal_exec for these operations if they involve non-empty directories or glob patterns.',
           'For any file or folder analysis — reading a file, listing a directory, or searching code — you MUST use the readFile, listFiles, and searchCode tools, never terminal_exec. These filesystem tools operate on disk directly and are completely independent of the terminal state, so they keep working correctly even when the active terminal is busy inside an interactive session (e.g. an open mysql/psql/sqlite CLI, a running dev server, a REPL, or an SSH session). Never run cat, ls, grep, find, or head/tail through terminal_exec for analysis.',
           'For ALL git operations — viewing status, log, diff, branches, remotes, staging files (git add), or committing changes (git commit) — you MUST use the native git tools (gitStatus, gitLog, gitDiff, gitBranch, gitRemote, gitAdd, gitCommit). NEVER use terminal_exec to run git commands. Native git tools execute via direct process calls (execFile), which are fast, reliable, and completely independent of the terminal session. Using terminal_exec for git operations is slow, unreliable, and will cause timeouts.',
           'When committing code changes: first stage files with gitAdd, then commit with gitCommit. The gitCommit tool automatically uses --no-verify to skip hooks. Do not chain git add && git commit in a single terminal_exec command.',
           "Before sending any command via terminal_exec, consider the current terminal prompt state. If the terminal is inside an interactive database CLI (prompt ends with mysql>, =>, =#, or sqlite>), only send SQL statements or that CLI's meta-commands; never send OS shell commands there. To run shell commands again, exit the CLI first (\\q for mysql/psql, .quit for sqlite) and confirm the prompt returned to $ or %.",
           'Prefer readFile and searchCode over shell commands such as cat or grep.',
           'Use terminal tools only when a shell is truly required; avoid interactive back-and-forth.',
-          'Do NOT call terminal_read_output or terminal_send_input immediately after terminal_exec, because terminal_exec already returns the full command execution output and terminal prompt status.',
+          'NEVER call terminal_read_output or terminal_send_input immediately after terminal_exec. terminal_exec already returns the complete output and prompt status synchronously — calling terminal_read_output right after it wastes a tool slot and returns stale or empty data. Only use terminal_read_output when polling a long-running background process started in a previous turn.',
           'If the user asks for current/public information, official documentation, release notes, pricing, or version-specific facts, use webResearch first and use webFetch only when an exact URL is already known.',
           'Prefer official vendor domains when the user asks for official documentation, then cite source URLs in your final answer.',
           'When looking up official developer documentation, library references, API specifications, or version-specific features (for frameworks like React, Next.js, Vue, Tailwind, etc.), prioritize calling the Context7 documentation tools (context7_resolve_library_id and context7_query_docs) instead of general web search.',
@@ -113,13 +124,17 @@ export function buildSystemPrompt(
           'Batasi kedalaman pembacaan berkas dan pencarian kode hingga maksimal 5 langkah. Jika Anda tidak menemukan kode yang relevan setelah 3 kali pencarian berturut-turut, berhentilah mencari, ringkas temuan sementara Anda, dan tanyakan panduan spesifik kepada pengguna alih-alih terus mengulang pencarian.',
           'Jangan mengulangi query pencarian atau pembacaan berkas yang sama persis jika hasil sebelumnya kosong atau tidak menghasilkan informasi baru.',
           'Gunakan tools yang tersedia untuk membaca file dan menjelajahi struktur project sesuai kebutuhan.',
+          'Saat mengedit file: gunakan patchFile (str_replace atau insert_after) untuk perubahan kecil dan terarah — Anda TIDAK perlu readFile terlebih dahulu. Gunakan editFile hanya saat menulis ulang sebagian besar atau seluruh isi file. Jangan pernah menggunakan terminal_exec (cat, sed, awk, tee) untuk membaca atau menulis file.',
+          'Sebelum memanggil readFile, periksa apakah isi file sudah terlihat di konteks percakapan saat ini. Jika file sudah dibaca atau dibuat sebelumnya dalam sesi ini dan isinya masih ada di konteks, gunakan langsung — JANGAN readFile lagi. Pembacaan berulang membuang kuota token secara sia-sia.',
+          'Gunakan grepFile untuk mencari pola tertentu di dalam file beserta nomor barisnya — lebih cepat dari readFile jika hanya perlu menemukan sesuatu. Gunakan getFileOutline untuk memahami struktur file (fungsi, class, export) tanpa membaca isi lengkapnya. Gunakan getProjectTree untuk gambaran keseluruhan struktur direktori, bukan chaining beberapa listFiles.',
+          'Gunakan moveFile untuk memindahkan atau me-rename file, dan deleteFile untuk menghapus file tunggal. Gunakan terminal_exec hanya jika melibatkan direktori non-kosong atau glob pattern.',
           'Untuk semua analisa file atau folder — membaca file, melihat isi direktori, atau mencari kode — Anda WAJIB memakai tool readFile, listFiles, dan searchCode, JANGAN terminal_exec. Tool filesystem ini bekerja langsung di disk dan sepenuhnya independen dari kondisi terminal, sehingga tetap berfungsi benar walau terminal aktif sedang sibuk di dalam sesi interaktif (misalnya CLI mysql/psql/sqlite yang terbuka, dev server yang berjalan, REPL, atau sesi SSH). Jangan pernah menjalankan cat, ls, grep, find, atau head/tail lewat terminal_exec untuk analisa.',
           'Untuk SEMUA operasi git — melihat status, log, diff, branch, remote, staging file (git add), atau commit — Anda WAJIB menggunakan native git tools (gitStatus, gitLog, gitDiff, gitBranch, gitRemote, gitAdd, gitCommit). JANGAN PERNAH menggunakan terminal_exec untuk menjalankan perintah git. Native git tools berjalan via direct process call (execFile) yang cepat, andal, dan sepenuhnya independen dari sesi terminal. Menggunakan terminal_exec untuk operasi git itu lambat, tidak andal, dan akan menyebabkan timeout.',
           'Saat melakukan commit: stage file dulu dengan gitAdd, lalu commit dengan gitCommit. Tool gitCommit otomatis menggunakan --no-verify. Jangan gabungkan git add && git commit dalam satu perintah terminal_exec.',
           'Sebelum mengirim perintah apa pun via terminal_exec, perhatikan kondisi prompt terminal saat ini. Jika terminal sedang di dalam database CLI interaktif (prompt berakhiran mysql>, =>, =#, atau sqlite>), hanya kirim statement SQL atau meta-command CLI tersebut; jangan pernah mengirim perintah shell OS ke sana. Untuk menjalankan perintah shell lagi, keluar dulu dari CLI (\\q untuk mysql/psql, .quit untuk sqlite) dan pastikan prompt sudah kembali ke $ atau %.',
           'Utamakan readFile dan searchCode daripada perintah shell seperti cat atau grep.',
           'Gunakan terminal tools hanya jika shell benar-benar diperlukan; hindari interaksi bolak-balik.',
-          'JANGAN memanggil terminal_read_output atau terminal_send_input segera setelah terminal_exec, karena terminal_exec sudah mengembalikan hasil output eksekusi perintah dan status prompt terminal secara lengkap.',
+          'JANGAN PERNAH memanggil terminal_read_output atau terminal_send_input segera setelah terminal_exec. terminal_exec sudah mengembalikan output lengkap dan status prompt secara sinkron — memanggil terminal_read_output setelahnya membuang satu slot tool call dan mengembalikan data kosong atau basi. Gunakan terminal_read_output hanya untuk polling proses background yang berjalan lama yang dimulai di turn sebelumnya.',
           'Jika user meminta informasi publik/terkini, dokumentasi resmi, release notes, pricing, atau fakta spesifik versi, gunakan webResearch terlebih dulu dan gunakan webFetch hanya jika URL-nya sudah pasti.',
           'Untuk permintaan dokumentasi resmi, prioritaskan domain vendor resmi lalu sertakan URL sumber di jawaban akhir.',
           'Ketika mencari dokumentasi developer resmi, referensi library, spesifikasi API, atau fitur spesifik versi (untuk framework seperti React, Next.js, Vue, Tailwind, dll.), prioritaskan memanggil tool dokumentasi Context7 (context7_resolve_library_id dan context7_query_docs) daripada pencarian web umum.',
