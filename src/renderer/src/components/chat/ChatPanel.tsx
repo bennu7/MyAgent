@@ -1,4 +1,4 @@
-import React, { useLayoutEffect, useState, useEffect } from 'react'
+import React, { useLayoutEffect, useState, useEffect, useCallback } from 'react'
 import { useAgents, useSettings, useProjects } from '../../hooks/useStores'
 import { useChatHistory } from '../../hooks/useChatHistory'
 import ChatTopBar from './ChatTopBar'
@@ -48,6 +48,7 @@ export default function ChatPanel({
     riskLevel: 'safe' | 'caution' | 'destructive'
     description: string
   } | null>(null)
+  const [isScrolled, setIsScrolled] = useState(false)
 
   useEffect(() => {
     // Listen for agent tool execution permission requests
@@ -251,6 +252,14 @@ export default function ChatPanel({
     schedulePinnedScroll('auto')
   }, [toolCallsMap, activeSessionId, schedulePinnedScroll, prevSessionIdRef])
 
+  const handleScrollWithShadow = useCallback(() => {
+    handleMessageListScroll()
+    const el = scrollContainerRef.current
+    if (el) {
+      setIsScrolled(el.scrollTop > 10)
+    }
+  }, [handleMessageListScroll, scrollContainerRef])
+
   const hasApiKey = Object.values(providers).some((p: any) => p.apiKey)
   const activeSessionObj = sessions.find((s) => s.id === activeSessionId)
   const sessionName = activeSessionObj ? activeSessionObj.title : 'MyAgent Workspace'
@@ -283,7 +292,7 @@ export default function ChatPanel({
                   activeProjectId={activeProject?.id ?? null}
                   messagesEndRef={messagesEndRef}
                   scrollContainerRef={scrollContainerRef}
-                  onScroll={handleMessageListScroll}
+                  onScroll={handleScrollWithShadow}
                   onOpenSettings={onOpenSettings}
                   onEditMessage={handleEditMessage}
                   isFetchingMore={isFetchingMore}
@@ -309,6 +318,7 @@ export default function ChatPanel({
                 selectedModel={selectedModel}
                 availableModels={availableModels}
                 activeSessionId={activeSessionId}
+                isScrolled={isScrolled}
                 onInputChange={setInput}
                 onSend={handleSendMessage}
                 onCancel={() => handleCancel()}

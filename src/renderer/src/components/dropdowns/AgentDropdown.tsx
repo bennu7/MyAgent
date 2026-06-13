@@ -15,9 +15,10 @@ function roleDotColor(role: string): string {
 
 interface Props {
   onOpen?: () => void
+  compact?: boolean
 }
 
-export default function AgentDropdown({ onOpen }: Props): React.JSX.Element {
+export default function AgentDropdown({ onOpen, compact }: Props): React.JSX.Element {
   const { agents, activeAgent, setActiveAgent } = useAgents()
   const [open, setOpen] = useState(false)
   const ref = useRef<HTMLDivElement>(null)
@@ -61,7 +62,7 @@ export default function AgentDropdown({ onOpen }: Props): React.JSX.Element {
       >
         {/* Role dot — warna dinamis tetap inline */}
         <span className="w-1.5 h-1.5 rounded-full shrink-0" style={{ background: displayColor }} />
-        <span className="font-medium text-foreground">{displayName}</span>
+        {!compact && <span className="font-medium text-foreground">{displayName}</span>}
         {/* chevron-down */}
         <svg
           width="10"

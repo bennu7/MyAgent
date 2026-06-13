@@ -23,13 +23,14 @@ interface Props {
   selectedModel: string
   availableModels: any[]
   activeSessionId?: string | null
+  isScrolled?: boolean
   onInputChange: (val: string) => void
   onSend: (overrideValue?: string) => void
   onCancel: () => void
   setOpenDropdown: (type: 'agent' | 'model' | null) => void
 }
 
-import { useState, useEffect, useRef } from 'react'
+import { useState, useEffect, useRef, useCallback } from 'react'
 
 const SLASH_COMMANDS = [
   {
@@ -49,6 +50,7 @@ export default function ChatInputBar({
   selectedModel,
   availableModels,
   activeSessionId,
+  isScrolled = false,
   onInputChange,
   onSend,
   onCancel,
@@ -57,6 +59,18 @@ export default function ChatInputBar({
   const textareaRef = useRef<HTMLTextAreaElement>(null)
   const { agents, activeAgent, setActiveAgent } = useAgents()
   const [announcement, setAnnouncement] = useState('')
+
+  // Auto-grow textarea
+  const adjustHeight = useCallback(() => {
+    const el = textareaRef.current
+    if (!el) return
+    el.style.height = '0'
+    el.style.height = `${Math.min(el.scrollHeight, 200)}px`
+  }, [])
+
+  useEffect(() => {
+    adjustHeight()
+  }, [input, adjustHeight])
 
   // Focus textarea when activeSessionId changes (e.g. Cmd+T or session switch)
   useEffect(() => {
@@ -153,7 +167,13 @@ export default function ChatInputBar({
   }
 
   return (
-    <div className="px-4 py-3 border-t border-border bg-panel/40 shrink-0 relative">
+    <div
+      className={`px-4 py-3 border-t shrink-0 relative transition-shadow duration-200 ${
+        isScrolled
+          ? 'border-border/80 bg-panel/90 shadow-[0_-4px_12px_rgba(0,0,0,0.06)]'
+          : 'border-border bg-panel/40'
+      }`}
+    >
       {/* Autocomplete Popover */}
       {showSlashMenu && (
         <div className="absolute bottom-[calc(100%-8px)] left-4 right-4 z-50 bg-popover border border-border rounded-lg shadow-lg p-1.5 max-h-48 overflow-y-auto flex flex-col gap-0.5 animate-in fade-in slide-in-from-bottom-2 duration-200">
@@ -187,7 +207,7 @@ export default function ChatInputBar({
         </div>
       )}
 
-      {/* Textarea */}
+      {/* Textarea — auto-grow */}
       <textarea
         ref={textareaRef}
         value={input}
@@ -195,9 +215,9 @@ export default function ChatInputBar({
         onKeyDown={handleKeyDown}
         placeholder="Give command to the agent..."
         disabled={isLoading}
-        rows={3}
+        rows={1}
         aria-keyshortcuts="Shift+Tab"
-        className="w-full bg-background border border-border/50 rounded-lg p-2.5 text-foreground text-[13px] resize-none outline-none font-inherit leading-relaxed box-border focus:border-muted-foreground transition-colors"
+        className="w-full bg-background border border-border/50 rounded-lg p-2.5 text-foreground text-[13px] resize-none outline-none font-inherit leading-relaxed box-border focus:border-muted-foreground transition-colors min-h-[80px] max-h-[200px] overflow-y-auto"
       />
 
       {/* Accessibility Announcement for Agent Switch */}
@@ -219,9 +239,9 @@ export default function ChatInputBar({
       </div>
 
       {/* Meta row: AgentDropdown + ModelDropdown + token counter */}
-      <div className="flex items-center gap-1.5 mt-2 relative">
-        <AgentDropdown onOpen={() => setOpenDropdown('agent')} />
-        <ModelDropdown onOpen={() => setOpenDropdown('model')} />
+      <div className="flex items-center gap-1.5 mt-2 relative min-w-0">
+        <AgentDropdown compact onOpen={() => setOpenDropdown('agent')} />
+        <ModelDropdown compact onOpen={() => setOpenDropdown('model')} />
         <TokenUsageIndicator
           modelName={selectedModel}
           availableModels={availableModels}
@@ -229,7 +249,7 @@ export default function ChatInputBar({
           sessionBase={sessionTokenBase}
           inputTokens={inputTokenEstimate}
         />
-        <span className="text-[11px] text-muted-foreground ml-auto">
+        <span className="text-[11px] text-muted-foreground ml-auto whitespace-nowrap">
           {inputTokenEstimate > 0 ? `~${inputTokenEstimate} tokens` : ''}
         </span>
 

@@ -4,6 +4,7 @@ import { useChatSessionStore } from '../../stores/chat-session-store'
 
 interface Props {
   onOpen?: () => void
+  compact?: boolean
 }
 
 interface Model {
@@ -15,7 +16,7 @@ interface Model {
   isCustom?: boolean
 }
 
-export default function ModelDropdown({ onOpen }: Props): React.JSX.Element {
+export default function ModelDropdown({ onOpen, compact }: Props): React.JSX.Element {
   const { selectedModel, availableModels, setSelectedModel, congestedModels, providers } =
     useSettings()
   const [open, setOpen] = useState(false)
@@ -150,7 +151,7 @@ export default function ModelDropdown({ onOpen }: Props): React.JSX.Element {
       {/* Trigger */}
       <button
         onClick={handleOpen}
-        className="flex items-center gap-1.5 px-2 py-0.5 rounded-md border border-border bg-transparent text-muted-foreground text-[11px] whitespace-nowrap cursor-pointer hover:border-foreground/20 hover:text-foreground transition-colors"
+        className="flex items-center gap-1.5 px-2 py-0.5 rounded-md border border-border bg-transparent text-muted-foreground text-[11px] whitespace-nowrap cursor-pointer hover:border-foreground/20 hover:text-foreground transition-colors max-w-[200px]"
       >
         {congestedModels[selectedModel] && (
           <span
@@ -158,7 +159,7 @@ export default function ModelDropdown({ onOpen }: Props): React.JSX.Element {
             title={`Congested: ${congestedModels[selectedModel]?.message}`}
           />
         )}
-        <span className="font-medium text-foreground">
+        <span className={`font-medium text-foreground ${compact ? 'truncate' : ''}`}>
           {currentModel.displayName.replace('models/', '')}
         </span>
         <svg
