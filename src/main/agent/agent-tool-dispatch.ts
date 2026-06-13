@@ -25,6 +25,27 @@ import type { ToolCall } from '../providers/types'
  */
 const DUPLICATE_TOOL_CALL_STOP_THRESHOLD = 3
 
+/** Maximum parallel filesystem/read tool calls per batch (prevents context window flood). */
+const MAX_CONCURRENT_READ = 8
+/** Maximum parallel web/mcp tool calls per batch (respects external server rate limits). */
+const MAX_CONCURRENT_WEB = 3
+
+/**
+ * Runs async task factories in chunks of `limit` at a time using Promise.allSettled.
+ * Preserves result order and isolates per-task errors.
+ */
+async function runConcurrentCapped<T>(
+  tasks: Array<() => Promise<T>>,
+  limit: number
+): Promise<PromiseSettledResult<T>[]> {
+  const results: PromiseSettledResult<T>[] = []
+  for (let i = 0; i < tasks.length; i += limit) {
+    const chunk = tasks.slice(i, i + limit).map((fn) => fn())
+    results.push(...(await Promise.allSettled(chunk)))
+  }
+  return results
+}
+
 /**
  * Dispatches and executes a set of tool calls for a single agentic loop step.
  *
@@ -142,7 +163,17 @@ export async function dispatchToolCalls(
     }
 
     // B. Search/read Quota limit check (use pre-computed state if available)
-    if (!isBlockedOrDenied && ['searchCode', 'readFile'].includes(tc.name)) {
+    if (
+      !isBlockedOrDenied &&
+      [
+        'searchCode',
+        'readFile',
+        'grepFile',
+        'getFileOutline',
+        'getProjectTree',
+        'listFiles'
+      ].includes(tc.name)
+    ) {
       if (preBlocked?.quotaBlocked) {
         result = {
           error: `Search/read quota exceeded (maximum ${context.maxSearchQuota} operations allowed per request). Do not call any more search/read tools. Summarize your current findings and answer the user directly.`
@@ -382,7 +413,17 @@ export async function dispatchToolCalls(
         : tokenManager.trimToolResult(result)
 
     let finalResultForContext = resultForContext
-    if (!isBlockedOrDenied && ['searchCode', 'readFile'].includes(tc.name)) {
+    if (
+      !isBlockedOrDenied &&
+      [
+        'searchCode',
+        'readFile',
+        'grepFile',
+        'getFileOutline',
+        'getProjectTree',
+        'listFiles'
+      ].includes(tc.name)
+    ) {
       const remaining = context.maxSearchQuota - context.searchToolCount
       if (remaining >= 0 && remaining <= 2) {
         const warningMsg = context.useEnglishPrompt
@@ -503,7 +544,17 @@ export async function dispatchToolCalls(
       }
 
       // Search quota pre-check
-      if (!isDuplicate && ['searchCode', 'readFile'].includes(tc.name)) {
+      if (
+        !isDuplicate &&
+        [
+          'searchCode',
+          'readFile',
+          'grepFile',
+          'getFileOutline',
+          'getProjectTree',
+          'listFiles'
+        ].includes(tc.name)
+      ) {
         context.searchToolCount++
         if (context.searchToolCount > context.maxSearchQuota) {
           quotaBlocked = true
@@ -539,17 +590,42 @@ export async function dispatchToolCalls(
       preBlockedMap.set(tc.id, { isDuplicate, argsString, webBlocked, quotaBlocked })
     }
 
-    // Execute all parallel calls with error isolation (allSettled)
-    const settled = await Promise.allSettled(
-      parallelizable.map(({ tc }) => executeSingle(tc, preBlockedMap.get(tc.id)))
+    // Execute parallel calls with per-category concurrency cap:
+    //   read/filesystem: MAX_CONCURRENT_READ — prevents context window flood
+    //   web/mcp: MAX_CONCURRENT_WEB — respects external server rate limits
+    const webGroup = parallelizable.filter(
+      ({ tc }) => isWebToolName(tc.name) || tc.name.startsWith('context7_')
+    )
+    const readGroup = parallelizable.filter(
+      ({ tc }) => !isWebToolName(tc.name) && !tc.name.startsWith('context7_')
     )
 
-    // Log any rejections (cancellation errors) but don't lose partial results
-    for (let i = 0; i < settled.length; i++) {
-      const s = settled[i]
-      if (s.status === 'rejected') {
-        console.error(`[Parallel dispatch] Tool ${parallelizable[i].tc.name} rejected:`, s.reason)
-      }
+    const [readSettled, webSettled] = await Promise.all([
+      runConcurrentCapped(
+        readGroup.map(
+          ({ tc }) =>
+            () =>
+              executeSingle(tc, preBlockedMap.get(tc.id))
+        ),
+        MAX_CONCURRENT_READ
+      ),
+      runConcurrentCapped(
+        webGroup.map(
+          ({ tc }) =>
+            () =>
+              executeSingle(tc, preBlockedMap.get(tc.id))
+        ),
+        MAX_CONCURRENT_WEB
+      )
+    ])
+
+    for (const [idx, s] of readSettled.entries()) {
+      if (s.status === 'rejected')
+        console.error(`[Parallel dispatch] Tool ${readGroup[idx].tc.name} rejected:`, s.reason)
+    }
+    for (const [idx, s] of webSettled.entries()) {
+      if (s.status === 'rejected')
+        console.error(`[Parallel dispatch] Tool ${webGroup[idx].tc.name} rejected:`, s.reason)
     }
   }
 
