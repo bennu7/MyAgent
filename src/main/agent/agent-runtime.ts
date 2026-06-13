@@ -96,7 +96,7 @@ class AgentRuntime {
       }
 
       // ── 1. Build project-aware system prompt ─────────────────
-      const { systemPrompt, projectPath } = buildSystemPrompt(projectId, provider.id)
+      const { systemPrompt, projectPath } = buildSystemPrompt(projectId, provider.id, sessionId)
 
       // ── 2. Load history before saving current prompt ─────────
       let tools = toolRegistry.list()
