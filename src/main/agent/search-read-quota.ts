@@ -7,15 +7,15 @@ export type TaskType =
   | 'explicit_audit'
 
 export const SEARCH_READ_QUOTA_BY_TASK: Record<TaskType, number> = {
-  simple_question: 4,
-  targeted_edit: 8,
-  debugging: 10,
-  codebase_analysis: 15,
-  large_refactor: 20,
-  explicit_audit: 25
+  simple_question: 8,
+  targeted_edit: 12,
+  debugging: 15,
+  codebase_analysis: 20,
+  large_refactor: 25,
+  explicit_audit: 30
 }
 
-export const MAX_SEARCH_READ_HARD_CAP = 25
+export const MAX_SEARCH_READ_HARD_CAP = 30
 
 export function classifyTaskIntent(prompt: string): TaskType {
   const p = prompt.toLowerCase()
@@ -66,7 +66,16 @@ export function classifyTaskIntent(prompt: string): TaskType {
     p.includes('ubah') ||
     p.includes('perbaiki') ||
     p.includes('tambah') ||
-    p.includes('tulis')
+    p.includes('tulis') ||
+    p.includes('buat') ||
+    p.includes('create') ||
+    p.includes('build') ||
+    p.includes('generate') ||
+    p.includes('implement') ||
+    p.includes('setup') ||
+    p.includes('init') ||
+    p.includes('add') ||
+    p.includes('write')
   ) {
     return 'targeted_edit'
   }

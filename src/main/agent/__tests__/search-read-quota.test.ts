@@ -53,7 +53,7 @@ describe('resolveSearchReadQuota', () => {
       maxSteps: 50
     })
     expect(res.taskType).toBe('codebase_analysis')
-    expect(res.quota).toBe(15)
+    expect(res.quota).toBe(20)
   })
 
   it('caps quota by maxSteps if maxSteps is smaller', () => {
@@ -70,7 +70,7 @@ describe('resolveSearchReadQuota', () => {
       prompt: 'security audit codebase',
       maxSteps: 100
     })
-    expect(res.quota).toBe(25) // explicit_audit is 25, capped by MAX_SEARCH_READ_HARD_CAP
+    expect(res.quota).toBe(30) // explicit_audit is 30, capped by MAX_SEARCH_READ_HARD_CAP
   })
 })
 
