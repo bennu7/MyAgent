@@ -6,6 +6,7 @@ import { ToolCall } from '../types/chat'
 
 interface Props {
   toolCalls: ToolCall[]
+  isStreaming?: boolean
 }
 
 const LONG_TOOL_CALL_LIST_THRESHOLD = 12
@@ -76,20 +77,32 @@ function ToolDetailBlock({ label, value }: { label: string; value: unknown }): R
   )
 }
 
-export default function ToolCallsAccordion({ toolCalls }: Props): React.JSX.Element {
+export default function ToolCallsAccordion({
+  toolCalls,
+  isStreaming = false
+}: Props): React.JSX.Element {
   const hasRunningTool = toolCalls.some((toolCall) => toolCall.status === 'executing')
   const isLongList = toolCalls.length > LONG_TOOL_CALL_LIST_THRESHOLD
-  const [isOpen, setIsOpen] = useState(hasRunningTool || !isLongList)
+  // Default collapsed for history (isStreaming never becomes true); open only while streaming
+  const [isOpen, setIsOpen] = useState(hasRunningTool)
   const [expandedToolCalls, setExpandedToolCalls] = useState<Set<string>>(new Set())
   const listRef = useRef<HTMLDivElement>(null)
   const autoExpandedFailuresRef = useRef<Set<string>>(new Set())
   const latestToolCallId = toolCalls.at(-1)?.id
+  const failedCount = toolCalls.filter((tc) => tc.status === 'failed').length
 
+  // Open while streaming/running
   useEffect(() => {
     if (!hasRunningTool) return
-
     setIsOpen(true)
   }, [hasRunningTool])
+
+  // Case A: collapse once streaming is done and no failures
+  useEffect(() => {
+    if (!isStreaming && !hasRunningTool && failedCount === 0) {
+      setIsOpen(false)
+    }
+  }, [isStreaming, hasRunningTool, failedCount])
 
   useEffect(() => {
     if (!hasRunningTool || !isOpen || !latestToolCallId) return
@@ -133,7 +146,6 @@ export default function ToolCallsAccordion({ toolCalls }: Props): React.JSX.Elem
   }
 
   const runningCount = toolCalls.filter((tc) => tc.status === 'executing').length
-  const failedCount = toolCalls.filter((tc) => tc.status === 'failed').length
 
   return (
     <Collapsible

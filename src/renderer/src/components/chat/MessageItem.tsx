@@ -110,7 +110,7 @@ const MessageItem = memo(function MessageItem({
             )}
 
           {msg.role === 'assistant' && toolCalls && toolCalls.length > 0 && (
-            <ToolCallsAccordion toolCalls={toolCalls} />
+            <ToolCallsAccordion toolCalls={toolCalls} isStreaming={isLoading} />
           )}
 
           {msg.role === 'assistant' ? (

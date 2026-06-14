@@ -7,7 +7,7 @@ import type { MarkdownHeading } from '../../lib/markdown-utils'
  * Only renders when there are at least 3 headings to avoid noisy UI for short responses.
  */
 export function ResponseOutline({ headings }: { headings: MarkdownHeading[] }): React.JSX.Element {
-  const [open, setOpen] = useState(false)
+  const [open, setOpen] = useState(true)
 
   const scrollToHeading = (headingId: string) => {
     const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches

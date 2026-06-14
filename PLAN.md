@@ -166,3 +166,71 @@ ikut berubah, dan jangan membuat commit kecuali diminta user.
   terpisah.
 - Collapse untuk respons ekstrem lebih dari sekitar 200 baris juga belum dibuat.
 - Keyboard navigation antar-heading/tool-step belum dibuat.
+
+---
+
+## Plan: Auto-collapse Reasoning & Tool Calls saat Response Selesai
+
+### Dua Case
+
+#### Case A — Response Baru Selesai Streaming
+
+Saat streaming selesai, Reasoning dan ToolCallsAccordion yang tadinya terbuka otomatis harus
+**collapse**, kecuali ada failed tool.
+
+State transition:
+
+- `isStreaming=true` → open (user lihat live activity)
+- `isStreaming=false` → closed (fokus ke jawaban akhir)
+- Exception: `failedCount > 0` → tetap open agar user sadar ada error
+
+**`MessageReasoningBlock`** — sudah benar via `wasThinkingRef` + effect collapse-on-done.
+Tidak perlu diubah.
+
+**`ToolCallsAccordion`** — belum ada logic collapse-on-done. Perlu:
+
+- Tambah prop `isStreaming: boolean`
+- Effect baru:
+  ```ts
+  useEffect(() => {
+    if (!isStreaming && !hasRunningTool && failedCount === 0) {
+      setIsOpen(false)
+    }
+  }, [isStreaming, hasRunningTool, failedCount])
+  ```
+- Pass prop `isStreaming` dari `MessageContentBlock` atau `MessageItem`
+
+#### Case B — Response dari History (pesan lama, bukan streaming)
+
+Pesan lama dimuat dari DB. `isStreaming` tidak pernah true — tidak ada transisi.
+Init state harus langsung collapsed.
+
+- `MessageReasoningBlock`: `useState(isThinking)` = false untuk history — **sudah benar** ✅
+- `ToolCallsAccordion`: `useState(hasRunningTool || !isLongList)`:
+  - Untuk history `hasRunningTool` selalu false
+  - Tapi `!isLongList` masih `true` untuk list ≤ 12 → **ini yang bikin semua history tool calls terbuka**
+
+  Fix: ubah init state menjadi `useState(hasRunningTool)` — collapsed by default untuk semua
+  history, terbuka hanya kalau ada running tool (tidak mungkin di history).
+
+#### Case C — Reasoning Parts Pendek Terlalu Banyak (Bonus)
+
+Saat `isThinking=true` dengan banyak step pendek (Agent activity), semua parts ditampilkan flat
+tanpa collapse per-item karena threshold 8 baris tidak tercapai. User harus scroll panjang.
+
+Fix: saat `isThinking=true` dan parts > 5, tampilkan hanya **3 parts terakhir**, sisanya collapsed
+dengan "show N earlier steps" button.
+
+### "On this response" (ResponseOutline)
+
+Dari screenshot: outline collapsed padahal harusnya expanded untuk response terbaru.
+Fix: ubah init state di `ResponseOutline.tsx` dari `useState(false)` ke `useState(true)`.
+
+### Files yang Diubah
+
+| File                                             | Perubahan                                                                                   |
+| ------------------------------------------------ | ------------------------------------------------------------------------------------------- |
+| `ToolCallsAccordion.tsx`                         | Tambah prop `isStreaming`; fix init `useState(hasRunningTool)`; tambah effect close-on-done |
+| `MessageContentBlock.tsx` atau `MessageItem.tsx` | Pass `isStreaming` ke `ToolCallsAccordion`                                                  |
+| `ResponseOutline.tsx`                            | Ubah init state ke `useState(true)`                                                         |
+| `MessageReasoningBlock.tsx`                      | (Case C) Limit visible parts ke 3 terbaru saat thinking aktif                               |
