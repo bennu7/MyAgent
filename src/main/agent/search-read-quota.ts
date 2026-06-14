@@ -8,8 +8,8 @@ export type TaskType =
 
 export const SEARCH_READ_QUOTA_BY_TASK: Record<TaskType, number> = {
   simple_question: 8,
-  targeted_edit: 12,
-  debugging: 15,
+  targeted_edit: 16,
+  debugging: 18,
   codebase_analysis: 20,
   large_refactor: 25,
   explicit_audit: 30
