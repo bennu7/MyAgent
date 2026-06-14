@@ -1,10 +1,10 @@
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
-import type { GeminiModel, ProviderConfig } from '../types/provider'
+import type { ProviderModel, ProviderConfig } from '../types/provider'
 import type { Theme } from '../lib/theme/theme-types'
 
 // Re-export for backward compatibility — consumers may import from this module.
-export type { GeminiModel, ProviderConfig }
+export type { ProviderModel, ProviderConfig }
 
 // ── Promise-based mutex to prevent duplicate concurrent loads ────────────────
 let _loadingSettingsPromise: Promise<void> | null = null
@@ -61,11 +61,11 @@ interface ModelSlice {
   /** Active AI model identifier (e.g., 'gemini-2.5-flash') */
   selectedModel: string
   /** List of AI models resolved and available for the configured API keys */
-  availableModels: GeminiModel[]
+  availableModels: ProviderModel[]
   /** Error message if loading models fails */
   modelsError: string | null
   setSelectedModel: (model: string) => void
-  setAvailableModels: (models: GeminiModel[]) => void
+  setAvailableModels: (models: ProviderModel[]) => void
   setModelsError: (error: string | null) => void
   /** Fetches available AI models from the provider gateway */
   loadModels: () => Promise<void>

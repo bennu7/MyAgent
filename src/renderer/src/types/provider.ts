@@ -1,5 +1,5 @@
 /** Model metadata returned by provider gateways (Gemini, OpenRouter, etc.). */
-export interface GeminiModel {
+export interface ProviderModel {
   name: string
   displayName: string
   description: string
