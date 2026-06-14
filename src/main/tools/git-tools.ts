@@ -30,13 +30,15 @@ const GIT_TOOLS: ToolDefinition[] = [
   },
   {
     name: 'gitDiff',
-    description: 'View uncommitted changes. Shows diff from the working directory.',
+    description:
+      'View uncommitted changes in the working directory. Use this to verify, review, or check what has changed in a file or the whole project — e.g. "periksa git diff", "apakah perubahan sudah sesuai", "cek diff file ini". Prefer this over terminal_exec for any git diff operation.',
     parameters: {
       type: 'object',
       properties: {
         file: {
           type: 'string',
-          description: 'Optional: view diff for a specific file only.'
+          description:
+            'Optional: path to a specific file to diff. If omitted, shows all uncommitted changes.'
         }
       }
     }
