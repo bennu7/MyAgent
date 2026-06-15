@@ -130,15 +130,26 @@ export default function MermaidPreview({ source, title }: MermaidPreviewProps) {
         // Preprocess source text to automatically wrap long labels (exceeding 25 chars)
         const processedSource = preprocessMermaidSource(source, 25)
 
+        // Recolor inline `rect rgb(...)` / `rgba(...)` background blocks. Models often emit
+        // these to group sequence-diagram sections, but hardcoded light fills render the
+        // light message text unreadable on dark themes (and vice-versa). Swap them for a
+        // subtle, theme-aware translucent tint that preserves the grouping cue while
+        // keeping text legible.
+        const isDarkTheme = resolvedTheme === 'dark' || resolvedTheme === 'dim'
+        const themedSource = processedSource.replace(
+          /\brect\s+rgba?\([^)]*\)/gi,
+          isDarkTheme ? 'rect rgba(255, 255, 255, 0.045)' : 'rect rgba(0, 0, 0, 0.045)'
+        )
+
         // Check syntax first
         try {
-          await mermaid.parse(processedSource)
+          await mermaid.parse(themedSource)
         } catch (parseErr: any) {
           throw new Error(parseErr?.message || 'Syntax error in Mermaid code.')
         }
 
         // Perform async SVG render
-        let { svg } = await mermaid.render(cleanId, processedSource)
+        let { svg } = await mermaid.render(cleanId, themedSource)
 
         // Post-process SVG to make foreignObject overflow visible (prevents clipping)
         svg = svg.replace(
@@ -256,12 +267,13 @@ export default function MermaidPreview({ source, title }: MermaidPreviewProps) {
           overflow: visible !important;
         }
         
-        /* Force dark text inside sequence diagram yellow notes for readability */
+        /* Notes now use a dark surface fill (see mermaid-theme.ts), so note text must be
+           light to stay readable. */
         .my-mermaid-container .noteText,
         .my-mermaid-container .noteText tspan,
         .my-mermaid-container [class*="noteText"],
         .my-mermaid-container [class*="noteText"] tspan {
-          fill: #09090b !important;
+          fill: var(--foreground) !important;
         }
         
         .my-mermaid-container .entityLabel,

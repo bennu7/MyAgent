@@ -29,6 +29,17 @@ describe('Chart.js Visualizer Core Pipeline', () => {
       expect(() => validateChartSpec(dangerousJson)).toThrow('Dangerous keys detected')
     })
 
+    it('should gracefully coerce an invalid dataset color to "auto" instead of failing', () => {
+      const json = JSON.stringify({
+        version: 1,
+        type: 'pie',
+        labels: ['A', 'B', 'C'],
+        datasets: [{ label: 'Share', data: [50, 30, 20], color: '#3b82f6' }]
+      })
+      const spec = validateChartSpec(json)
+      expect(spec.datasets[0].color).toBe('auto')
+    })
+
     it('should throw on min > max in options', () => {
       const invalidJson = JSON.stringify({
         version: 1,

@@ -223,7 +223,7 @@ export default function CustomModelsSection({ provider }: Props): React.JSX.Elem
             htmlFor="supportVision"
             className="text-[10px] font-medium text-muted-foreground cursor-pointer"
           >
-            Mendukung Input Gambar (Vision)
+            Support Image Input (Vision)
           </label>
         </div>
 

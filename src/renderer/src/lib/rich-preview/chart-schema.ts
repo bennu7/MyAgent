@@ -15,7 +15,9 @@ export const chartSemanticColorSchema = z.enum([
 export const chartDatasetSpecSchema = z.object({
   label: z.string().max(VISUAL_LIMITS.maxDatasetLabelLength).default('Dataset'),
   data: z.array(z.number().finite().nullable()).max(VISUAL_LIMITS.maxTotalDataPoints),
-  color: chartSemanticColorSchema.optional(),
+  // Lenient: an unrecognized color (e.g. a hex code or "blue") should not fail the
+  // entire chart — fall back to "auto" so the categorical palette handles it.
+  color: chartSemanticColorSchema.catch('auto').optional(),
   fill: z.boolean().optional(),
   tension: z.number().min(0).max(0.5).optional(),
   stack: z.string().max(50).optional()

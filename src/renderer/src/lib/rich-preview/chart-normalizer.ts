@@ -1,6 +1,6 @@
 import { ChartSpecV1 } from './chart-spec'
 import { VISUAL_LIMITS } from './visual-limits'
-import { getChartTheme } from '../theme/chart-theme'
+import { getChartTheme, adjustOpacity } from '../theme/chart-theme'
 
 export interface NormalizedDataset {
   label: string
@@ -128,17 +128,11 @@ export function normalizeChartSpec(spec: ChartSpecV1): NormalizedChartSpec {
 
     // Resolve explicit color if provided
     if (ds.color && ds.color !== 'auto') {
-      const colorMap: Record<string, number> = {
-        accent: 0,
-        primary: 1,
-        success: 2,
-        warning: 3,
-        destructive: 4,
-        muted: 5
+      const semantic = theme.semanticColors[ds.color]
+      if (semantic) {
+        baseColor = semantic
+        translucentColor = adjustOpacity(semantic, 0.2)
       }
-      const colorIdx = colorMap[ds.color] ?? 0
-      baseColor = theme.palette[colorIdx]
-      translucentColor = theme.translucentPalette[colorIdx]
     }
 
     let backgroundColor: string | string[] = translucentColor

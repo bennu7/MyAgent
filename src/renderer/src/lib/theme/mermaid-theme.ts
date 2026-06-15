@@ -12,32 +12,89 @@ export function getMermaidTheme(): MermaidTheme {
   const dataTheme = document.documentElement.dataset.theme
   const isDark = dataTheme === 'dark' || dataTheme === 'dim'
 
+  // Readability strategy: node fill uses an elevated dark/light surface (--panel/--muted)
+  // paired with --foreground text, so contrast holds in BOTH themes automatically
+  // (dark surface + light text in dark mode, light surface + dark text in light mode).
+  // The accent color is used only for borders/edges as a highlight, never as a fill
+  // behind text — saturated fills behind light text were the source of the contrast issue.
+  const surface = getCSSVar('--panel', isDark ? '#18181b' : '#fafafa')
+  const surfaceAlt = getCSSVar('--muted', isDark ? '#27272a' : '#f4f4f5')
+  const fg = getCSSVar('--foreground', isDark ? '#f4f4f5' : '#09090b')
+  const mutedFg = getCSSVar('--muted-foreground', '#a1a1aa')
+  const accent = getCSSVar('--accent', '#10b981')
+  const border = getCSSVar('--border', isDark ? '#3f3f46' : '#d4d4d8')
+  const bg = getCSSVar('--background', isDark ? '#09090b' : '#ffffff')
+
   return {
     theme: 'base',
     themeVariables: {
       fontFamily: "'Inter', system-ui, -apple-system, sans-serif",
-      background: getCSSVar('--background', isDark ? '#09090b' : '#ffffff'),
-      primaryColor: getCSSVar('--accent', '#10b981'),
-      primaryBorderColor: getCSSVar('--border', isDark ? '#27272a' : '#e4e4e7'),
-      primaryTextColor: getCSSVar('--foreground', isDark ? '#f4f4f5' : '#09090b'),
-      secondaryColor: getCSSVar('--muted', isDark ? '#27272a' : '#f4f4f5'),
-      secondaryBorderColor: getCSSVar('--border', isDark ? '#27272a' : '#e4e4e7'),
-      secondaryTextColor: getCSSVar('--muted-foreground', '#71717a'),
-      tertiaryColor: getCSSVar('--panel', isDark ? '#18181b' : '#fafafa'),
-      tertiaryBorderColor: getCSSVar('--border', isDark ? '#27272a' : '#e4e4e7'),
-      tertiaryTextColor: getCSSVar('--muted-foreground', '#71717a'),
-      lineColor: getCSSVar('--border', isDark ? '#3f3f46' : '#d4d4d8'),
-      textColor: getCSSVar('--foreground', isDark ? '#f4f4f5' : '#09090b'),
-      mainBkg: getCSSVar('--accent', '#10b981'),
-      nodeBorder: getCSSVar('--border', isDark ? '#27272a' : '#e4e4e7'),
-      clusterBkg: getCSSVar('--panel', isDark ? '#18181b' : '#fafafa'),
-      clusterBorder: getCSSVar('--border', isDark ? '#27272a' : '#e4e4e7'),
-      titleColor: getCSSVar('--foreground', isDark ? '#f4f4f5' : '#09090b'),
+      background: bg,
+
+      // Primary nodes — dark/light surface fill, accent border, high-contrast text
+      primaryColor: surface,
+      primaryBorderColor: accent,
+      primaryTextColor: fg,
+      mainBkg: surface,
+      nodeBorder: accent,
+      nodeTextColor: fg,
+
+      // Secondary nodes — alternate surface so adjacent nodes stay distinguishable
+      secondaryColor: surfaceAlt,
+      secondaryBorderColor: border,
+      secondaryTextColor: fg,
+
+      // Tertiary nodes — base background with subtle border
+      tertiaryColor: bg,
+      tertiaryBorderColor: border,
+      tertiaryTextColor: fg,
+
+      // Edges & labels — accent-tinted lines that read on any background
+      lineColor: isDark ? mutedFg : border,
+      textColor: fg,
+      titleColor: fg,
       edgeLabelBackground: getCSSVar('--popover', isDark ? '#18181b' : '#ffffff'),
-      nodeTextColor: getCSSVar('--foreground', isDark ? '#f4f4f5' : '#09090b'),
+
+      // Clusters / subgraphs — slightly recessed surface with clear border
+      clusterBkg: isDark ? bg : surfaceAlt,
+      clusterBorder: border,
+
       // ER Diagram attribute alternating row backgrounds
-      attributeBackgroundColorOdd: getCSSVar('--panel', isDark ? '#18181b' : '#fafafa'),
-      attributeBackgroundColorEven: getCSSVar('--background', isDark ? '#09090b' : '#ffffff')
+      attributeBackgroundColorOdd: surface,
+      attributeBackgroundColorEven: bg,
+
+      // --- Sequence diagram ---
+      // Actors: surface fill + accent border + light text (same contrast strategy)
+      actorBkg: surface,
+      actorBorder: accent,
+      actorTextColor: fg,
+      actorLineColor: mutedFg,
+      // Message lines & their labels must read on the diagram background
+      signalColor: mutedFg,
+      signalTextColor: fg,
+      // alt/opt/loop label tabs
+      labelBoxBkgColor: surfaceAlt,
+      labelBoxBorderColor: border,
+      labelTextColor: fg,
+      loopTextColor: fg,
+      // alt/opt section background — keep it the base background so light text stays readable
+      altSectionBkgColor: bg,
+      // Activation bars
+      activationBkgColor: surfaceAlt,
+      activationBorderColor: accent,
+      sequenceNumberColor: bg,
+
+      // --- Notes (shared by sequence, state, flowchart) ---
+      // Default mermaid note is light yellow with dark text — unreadable against our
+      // light text. Force a surface fill + light text + accent border instead.
+      noteBkgColor: surfaceAlt,
+      noteTextColor: fg,
+      noteBorderColor: accent,
+
+      // --- State diagram ---
+      labelColor: fg,
+      // --- Class diagram ---
+      classText: fg
     }
   }
 }
