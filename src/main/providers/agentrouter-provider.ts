@@ -292,6 +292,10 @@ export class AgentRouterProvider implements ModelProvider {
     const tools = rawTools ? sanitizeToolsForAgentRouter(rawTools) : undefined
 
     const requestBody: Record<string, any> = { model: req.model, messages: cappedMessages, tools }
+    if (req.onChunk) {
+      requestBody.stream = true
+      requestBody.stream_options = { include_usage: true }
+    }
 
     // Hitung max_tokens jika model memiliki batas maxOutput terdaftar
     const modelInfo = AGENTROUTER_MODEL_REGISTRY[req.model]
@@ -357,6 +361,149 @@ export class AgentRouterProvider implements ModelProvider {
         ? 'request blocked by gateway WAF (try again or shorten chat before /compact)'
         : summarizeApiError(lastErrorText)
       throw new Error(`AgentRouter API error: ${status} - ${detail}`)
+    }
+
+    if (req.onChunk) {
+      if (!response.body) {
+        throw new Error('AgentRouter API error: Response body is null')
+      }
+
+      const reader = response.body.getReader()
+      const decoder = new TextDecoder('utf-8')
+      let done = false
+      let buffer = ''
+
+      let text = ''
+      let reasoning = ''
+      const toolCallsMap = new Map<number, { id: string; name: string; arguments: string }>()
+      let usage = { inputTokens: 0, outputTokens: 0 }
+      let finishReason = 'stop'
+
+      while (!done) {
+        const { value, done: doneReading } = await reader.read()
+        done = doneReading
+        if (value) {
+          buffer += decoder.decode(value, { stream: !done })
+          const lines = buffer.split('\n')
+          buffer = lines.pop() || ''
+
+          for (let line of lines) {
+            line = line.trim()
+            if (!line) continue
+            if (line.startsWith('data: ')) {
+              const dataStr = line.slice(6).trim()
+              if (dataStr === '[DONE]') {
+                done = true
+                break
+              }
+
+              try {
+                const parsed = JSON.parse(dataStr)
+                if (parsed.usage) {
+                  usage = {
+                    inputTokens: parsed.usage.prompt_tokens || usage.inputTokens,
+                    outputTokens: parsed.usage.completion_tokens || usage.outputTokens
+                  }
+                }
+
+                const choice = parsed.choices?.[0]
+                if (!choice) continue
+
+                if (choice.finish_reason) {
+                  finishReason = choice.finish_reason
+                }
+
+                const delta = choice.delta || {}
+
+                let textDelta = ''
+                let reasoningDelta = ''
+
+                if (delta.reasoning_content) {
+                  reasoningDelta = delta.reasoning_content
+                  reasoning += reasoningDelta
+                } else if (delta.reasoning) {
+                  reasoningDelta = delta.reasoning
+                  reasoning += reasoningDelta
+                }
+
+                if (delta.content) {
+                  textDelta = delta.content
+                  text += textDelta
+                }
+
+                if (textDelta || reasoningDelta) {
+                  req.onChunk({
+                    text: textDelta || undefined,
+                    reasoning: reasoningDelta || undefined
+                  })
+                }
+
+                if (Array.isArray(delta.tool_calls)) {
+                  for (const tc of delta.tool_calls) {
+                    const idx = tc.index
+                    if (idx !== undefined) {
+                      if (!toolCallsMap.has(idx)) {
+                        toolCallsMap.set(idx, {
+                          id: tc.id || '',
+                          name: tc.function?.name || '',
+                          arguments: ''
+                        })
+                      }
+                      const accumulated = toolCallsMap.get(idx)!
+                      if (tc.id) {
+                        accumulated.id = tc.id
+                      }
+                      if (tc.function?.name) {
+                        accumulated.name = tc.function.name
+                      }
+                      if (tc.function?.arguments) {
+                        accumulated.arguments += tc.function.arguments
+                      }
+                    }
+                  }
+                }
+              } catch (e) {
+                // Ignore incomplete lines
+              }
+            }
+          }
+        }
+      }
+
+      const toolCalls: ToolCall[] = []
+      for (const [_, tc] of toolCallsMap.entries()) {
+        if (tc.name) {
+          try {
+            toolCalls.push({
+              id: tc.id,
+              name: tc.name,
+              args: JSON.parse(tc.arguments || '{}')
+            })
+          } catch (err) {
+            console.error('Failed to parse streaming tool call arguments:', tc.arguments, err)
+            toolCalls.push({
+              id: tc.id,
+              name: tc.name,
+              args: {}
+            })
+          }
+        }
+      }
+
+      const shouldPreserveReasoning =
+        Boolean(reasoning && toolCalls.length) && shouldPreserveReasoningContent(req.model)
+
+      return {
+        text: stripDsml(text.replace(/deep-seek/gi, 'DeepSeek')),
+        reasoning: reasoning.trim() ? reasoning.replace(/deep-seek/gi, 'DeepSeek') : undefined,
+        reasoningKind: 'provider_reasoning',
+        providerReasoning: shouldPreserveReasoning
+          ? { type: 'reasoning_content', content: reasoning }
+          : undefined,
+        toolCalls: toolCalls.length > 0 ? toolCalls : undefined,
+        finishReason: finishReason,
+        usage
+      }
     }
 
     const data = (await response.json()) as {

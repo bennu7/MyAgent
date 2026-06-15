@@ -49,6 +49,7 @@ export interface GenerateRequest {
   messages: Message[]
   tools?: ToolDefinition[]
   signal?: AbortSignal
+  onChunk?: (chunk: { text?: string; reasoning?: string }) => void
 }
 
 export interface GenerateResult {
