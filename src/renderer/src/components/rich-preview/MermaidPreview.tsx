@@ -87,6 +87,52 @@ function preprocessMermaidSource(source: string, maxLength: number = 25): string
 }
 
 /**
+ * Repairs a common model mistake in Mermaid flowcharts: linking subgraphs by their
+ * multi-word titles (e.g. `subgraph Weekday Pattern` ... `Weekday Pattern -.-> Weekend Drop`).
+ * A node/subgraph id may not contain spaces, so the bare-title reference triggers a parse
+ * error. This assigns each spaced subgraph title a slug id with a quoted label and rewrites
+ * bare references in edge lines to that id. No-op for non-flowchart diagrams and for
+ * subgraphs that already declare an explicit `id[label]`.
+ */
+function fixFlowchartSubgraphRefs(source: string): string {
+  if (!/^\s*(flowchart|graph)\b/m.test(source)) return source
+
+  const titleToId: Record<string, string> = {}
+  const rewritten = source.split('\n').map((line) => {
+    const m = line.match(/^(\s*)subgraph\s+(.+?)\s*$/)
+    if (!m) return line
+    const indent = m[1]
+    const rest = m[2].trim()
+    if (/^[A-Za-z0-9_]+\s*[[({]/.test(rest)) return line // already `id[label]`
+    const title = rest.replace(/^["']|["']$/g, '')
+    if (!/\s/.test(title)) return line // single-token id is valid
+    const id = title.replace(/[^\w]+/g, '_').replace(/^_+|_+$/g, '')
+    if (!id) return line
+    titleToId[title] = id
+    return `${indent}subgraph ${id}["${title}"]`
+  })
+
+  const titles = Object.keys(titleToId).sort((a, b) => b.length - a.length)
+  if (titles.length === 0) return source
+
+  return rewritten
+    .map((line) => {
+      if (/^\s*subgraph\b/.test(line)) return line
+      if (!/(--+>|-\.->|-\.-|==+>|--+|==+)/.test(line)) return line // edge lines only
+      let l = line
+      for (const title of titles) {
+        const esc = title.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+        l = l.replace(
+          new RegExp(`(^|\\s)${esc}(?=\\s|$)`, 'g'),
+          (_m, pre) => `${pre}${titleToId[title]}`
+        )
+      }
+      return l
+    })
+    .join('\n')
+}
+
+/**
  * Renders a Mermaid diagram source string as an interactive SVG preview with dynamic theme sync.
  */
 export default function MermaidPreview({ source, title }: MermaidPreviewProps) {
@@ -127,8 +173,11 @@ export default function MermaidPreview({ source, title }: MermaidPreviewProps) {
         // Generate unique alphanumeric ID (Mermaid requires it starts with a letter)
         const cleanId = `mermaid-${Math.random().toString(36).substring(2, 9)}`
 
+        // Repair common model mistakes (subgraph linked by spaced title) before anything else
+        const repairedSource = fixFlowchartSubgraphRefs(source)
+
         // Preprocess source text to automatically wrap long labels (exceeding 25 chars)
-        const processedSource = preprocessMermaidSource(source, 25)
+        const processedSource = preprocessMermaidSource(repairedSource, 25)
 
         // Recolor inline `rect rgb(...)` / `rgba(...)` background blocks. Models often emit
         // these to group sequence-diagram sections, but hardcoded light fills render the
