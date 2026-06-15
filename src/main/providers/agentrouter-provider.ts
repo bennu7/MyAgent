@@ -22,7 +22,7 @@ const MAX_GENERATE_RETRIES = 1
 const DEFAULT_RATE_LIMIT_RETRY_MS = 3000
 const MAX_RATE_LIMIT_RETRY_MS = 15000
 
-function messageToAgentRouterMessages(msg: Message): Record<string, unknown>[] {
+export function messageToAgentRouterMessages(msg: Message): Record<string, unknown>[] {
   if (msg.role === 'tool') {
     if (msg.toolResults && msg.toolResults.length > 0) {
       return msg.toolResults.map((tr) => {
@@ -78,16 +78,43 @@ function messageToAgentRouterMessages(msg: Message): Record<string, unknown>[] {
     ]
   }
 
-  const sanitized = sanitizeForAgentRouter(msg.content || '')
-  const hasIndonesianRequest =
-    msg.role === 'user' && /[a-z]/i.test(msg.content || '') && msg.content !== sanitized
+  let content: string | any[] = msg.content || ''
+
+  if (msg.contentParts && msg.contentParts.length > 0) {
+    content = msg.contentParts.map((part) => {
+      if (part.type === 'text') {
+        const textSanitized = sanitizeForAgentRouter(part.text || '')
+        const hasIndo =
+          msg.role === 'user' && /[a-z]/i.test(part.text || '') && part.text !== textSanitized
+        return {
+          type: 'text',
+          text: hasIndo
+            ? `${textSanitized} (please use Indonesian language for your response)`
+            : textSanitized
+        }
+      } else if (part.type === 'image') {
+        return {
+          type: 'image_url',
+          image_url: {
+            url: `data:${part.mimeType};base64,${part.data}`
+          }
+        }
+      }
+      return { type: 'text', text: '' }
+    })
+  } else {
+    const sanitized = sanitizeForAgentRouter(msg.content || '')
+    const hasIndonesianRequest =
+      msg.role === 'user' && /[a-z]/i.test(msg.content || '') && msg.content !== sanitized
+    content = hasIndonesianRequest
+      ? `${sanitized} (please use Indonesian language for your response)`
+      : sanitized
+  }
 
   return [
     {
       role: msg.role === 'assistant' ? 'assistant' : 'user',
-      content: hasIndonesianRequest
-        ? `${sanitized} (please use Indonesian language for your response)`
-        : sanitized
+      content
     }
   ]
 }
@@ -219,6 +246,22 @@ export class AgentRouterProvider implements ModelProvider {
 
     messages.push(...req.messages.flatMap((msg) => messageToAgentRouterMessages(msg)))
     const cappedMessages = capAgentRouterMessages(messages)
+
+    let totalImages = 0
+    cappedMessages.forEach((msg) => {
+      if (Array.isArray(msg.content)) {
+        msg.content.forEach((part) => {
+          if (part.type === 'image_url') {
+            totalImages++
+          }
+        })
+      }
+    })
+    if (totalImages > 0) {
+      console.log(
+        `[MULTIMODAL_FLOW] [AgentRouterProvider] Sending API request with ${totalImages} image(s) to model "${req.model}"`
+      )
+    }
 
     const rawTools = req.tools && req.tools.length > 0 ? toolRegistry.toOpenAIFormat() : undefined
     const tools = rawTools ? sanitizeToolsForAgentRouter(rawTools) : undefined

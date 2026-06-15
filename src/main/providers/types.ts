@@ -11,9 +11,21 @@ export interface ModelInfo {
   outputPrice?: number
 }
 
+export type ContentPart =
+  | {
+      type: 'text'
+      text: string
+    }
+  | {
+      type: 'image'
+      mimeType: string
+      data: string // base64
+    }
+
 export interface Message {
   role: 'user' | 'assistant' | 'tool'
   content: string
+  contentParts?: ContentPart[]
   toolCalls?: ToolCall[]
   toolResults?: ToolResult[]
   providerReasoning?: ProviderReasoningContinuation

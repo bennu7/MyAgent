@@ -3,6 +3,31 @@ import type { WebExecutionBudget } from './web-budget'
 import type { ReasoningDisplayPart } from '../providers/reasoning-utils'
 
 /**
+ * Interface for emitting agent execution events.
+ * Bypasses direct Electron IPC dependency for unit testing and headless workers.
+ */
+export interface AgentEventEmitter {
+  emit(channel: string, payload: any): void
+}
+
+/**
+ * Implementation of AgentEventEmitter that wraps the Electron IPC event.
+ */
+export class ElectronAgentEventEmitter implements AgentEventEmitter {
+  constructor(private event: any) {}
+
+  emit(channel: string, payload: any): void {
+    if (this.event && this.event.sender && typeof this.event.sender.send === 'function') {
+      this.event.sender.send(channel, payload)
+    } else {
+      console.warn(
+        `[ElectronAgentEventEmitter] event.sender.send is not available for channel "${channel}"`
+      )
+    }
+  }
+}
+
+/**
  * Defines the shared execution context for an AgentRuntime execution run.
  *
  * Wraps all configuration, provider/model settings, session details, and
@@ -10,8 +35,8 @@ import type { ReasoningDisplayPart } from '../providers/reasoning-utils'
  * Parameter Object Rule.
  */
 export interface AgentExecutionContext {
-  /** The Electron IPC event to send streaming responses back to the renderer. */
-  event: any
+  /** The event emitter to send streaming responses back to the renderer. */
+  event: AgentEventEmitter
   /** Unique ID of the agent configuration. */
   agentId: string
   /** The initial user prompt. */
@@ -34,6 +59,12 @@ export interface AgentExecutionContext {
   useEnglishPrompt: boolean
   /** The provider ID (e.g. 'gemini', 'agentrouter'). */
   providerId: string
+  /** The parent run ID if this context belongs to a worker. */
+  parentRunId?: string
+  /** The tier of the model used in this run. */
+  agentTier?: string
+  /** Flag indicating if this is a worker execution run. */
+  isWorker?: boolean
 
   // Mutable loop state:
   /** Current step index. */

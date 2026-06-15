@@ -30,14 +30,39 @@ export class TokenManager {
 
   estimateMessageTokens(messages: Message[]): number {
     return messages.reduce((total, message) => {
-      const serializable = {
+      const cleanParts = message.contentParts?.map((part) => {
+        if (part.type === 'text') {
+          return part
+        } else if (part.type === 'image') {
+          return {
+            type: 'image' as const,
+            mimeType: part.mimeType,
+            data: '[IMAGE_DATA_PLACEHOLDER]'
+          }
+        }
+        return part
+      })
+
+      const serializable: any = {
         role: message.role,
         content: message.content,
         toolCalls: message.toolCalls,
         toolResults: message.toolResults,
         providerReasoning: message.providerReasoning
       }
-      return total + this.estimateTokens(JSON.stringify(serializable))
+
+      if (cleanParts) {
+        serializable.contentParts = cleanParts
+      }
+
+      let tokens = this.estimateTokens(JSON.stringify(serializable))
+
+      if (message.contentParts) {
+        const imageCount = message.contentParts.filter((p) => p.type === 'image').length
+        tokens += imageCount * 1000
+      }
+
+      return total + tokens
     }, 0)
   }
 

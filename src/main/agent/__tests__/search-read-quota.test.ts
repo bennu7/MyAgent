@@ -47,13 +47,28 @@ describe('classifyTaskIntent', () => {
 })
 
 describe('resolveSearchReadQuota', () => {
-  it('returns corresponding quota by task type', () => {
+  it('returns corresponding quota and recommendedTier by task type', () => {
     const res = resolveSearchReadQuota({
       prompt: 'jelaskan arsitektur project ini',
       maxSteps: 50
     })
     expect(res.taskType).toBe('codebase_analysis')
     expect(res.quota).toBe(20)
+    expect(res.recommendedTier).toBe('powerful')
+
+    const res2 = resolveSearchReadQuota({
+      prompt: 'halo MyAgent',
+      maxSteps: 50
+    })
+    expect(res2.taskType).toBe('simple_question')
+    expect(res2.recommendedTier).toBe('fast')
+
+    const res3 = resolveSearchReadQuota({
+      prompt: 'tambahkan test case baru',
+      maxSteps: 50
+    })
+    expect(res3.taskType).toBe('targeted_edit')
+    expect(res3.recommendedTier).toBe('standard')
   })
 
   it('caps quota by maxSteps if maxSteps is smaller', () => {
@@ -63,6 +78,7 @@ describe('resolveSearchReadQuota', () => {
     })
     expect(res.quota).toBe(8)
     expect(res.reason).toContain('Capped by maxSteps')
+    expect(res.recommendedTier).toBe('powerful')
   })
 
   it('caps quota by global hard cap', () => {
@@ -71,6 +87,7 @@ describe('resolveSearchReadQuota', () => {
       maxSteps: 100
     })
     expect(res.quota).toBe(30) // explicit_audit is 30, capped by MAX_SEARCH_READ_HARD_CAP
+    expect(res.recommendedTier).toBe('powerful')
   })
 })
 
@@ -88,5 +105,48 @@ describe('stableStringify', () => {
     const objB = { y: 'test', z: [1, { a: 1, b: 2 }] }
 
     expect(stableStringify(objA)).toBe(stableStringify(objB))
+  })
+})
+
+const SNAPSHOT_PROMPTS = [
+  'halo MyAgent, apa kabar?',
+  'jelaskan perbedaan Antara typescript dan javascript',
+  'buatkan file src/main/utils.ts yang berisi helper string capitalization',
+  'debug error TypeError: Cannot read properties of undefined (reading "map") di src/main/agent/agent-runtime.ts',
+  'lakukan audit keamanan pada codebase untuk mendeteksi kerentanan SQL injection',
+  'pecah class AgentRuntime di src/main/agent/agent-runtime.ts menjadi beberapa sub-modul kecil agar lebih maintainable',
+  'update background warna tombol utama di src/renderer/src/components/chat/ChatInputBar.tsx menjadi biru',
+  'apa itu better-sqlite3?',
+  'bagaimana cara kerja electron IPC?',
+  'perbaiki logic parsing JSON di src/main/ipc/settings-ipc.ts agar tidak crash saat menerima payload rusak',
+  'tulis unit test komprehensif untuk git-tools.ts',
+  'jelaskan arsitektur data flow dari renderer ke main process pada project ini',
+  'restructure folder structure dari packages/shared agar lebih modular',
+  'vulnerability check for current dependency packages',
+  'review security system pada file db.ts',
+  'scan security leaks in env variables',
+  'pecah file db.ts agar logic migrations terpisah',
+  'modularisasi parser markdown',
+  'kenapa runtime test fail?',
+  'app crash on startup with stacktrace',
+  'exception thrown at line 200 of ipc.ts',
+  'tambah column attachments di table conversations',
+  'buat file schema.sql baru',
+  'update package.json dependencies',
+  'explore directory src/main/providers'
+]
+
+describe('classifyTaskIntent stability snapshot', () => {
+  it('matches classification snapshots', () => {
+    const results = SNAPSHOT_PROMPTS.map((prompt) => {
+      const taskType = classifyTaskIntent(prompt)
+      const res = resolveSearchReadQuota({ prompt, maxSteps: 50 })
+      return {
+        prompt,
+        taskType,
+        recommendedTier: res.recommendedTier
+      }
+    })
+    expect(results).toMatchSnapshot()
   })
 })

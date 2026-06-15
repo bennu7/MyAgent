@@ -75,8 +75,20 @@ export interface IpcApi {
       agentId: string,
       prompt: string,
       model?: string,
-      options?: { projectId?: string; messageId?: string; sessionId?: string; maxSteps?: number }
+      options?: {
+        projectId?: string
+        messageId?: string
+        sessionId?: string
+        maxSteps?: number
+        images?: Array<{ mimeType: string; data: string; fileName?: string }>
+      }
     ) => Promise<unknown>
+    classifyTask: (params: { prompt: string }) => Promise<{
+      success: boolean
+      taskType: string
+      recommendedTier: 'fast' | 'standard' | 'powerful'
+      reason: string
+    }>
     onStream: (
       callback: (data: {
         chunk: string

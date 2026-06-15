@@ -13,7 +13,7 @@ import { firstNonBlank } from './reasoning-utils'
 
 const CURATED_MODELS = ['gpt-4o', 'gpt-4o-mini', 'o3-mini', 'o1-mini']
 
-function messageToOpenAIMessages(msg: Message): OpenAI.ChatCompletionMessageParam[] {
+export function messageToOpenAIMessages(msg: Message): OpenAI.ChatCompletionMessageParam[] {
   if (msg.role === 'tool') {
     if (msg.toolResults && msg.toolResults.length > 0) {
       return msg.toolResults.map((tr) => ({
@@ -48,10 +48,28 @@ function messageToOpenAIMessages(msg: Message): OpenAI.ChatCompletionMessagePara
     ]
   }
 
+  let content: string | any[] = msg.content
+
+  if (msg.contentParts && msg.contentParts.length > 0) {
+    content = msg.contentParts.map((part) => {
+      if (part.type === 'text') {
+        return { type: 'text' as const, text: part.text }
+      } else if (part.type === 'image') {
+        return {
+          type: 'image_url' as const,
+          image_url: {
+            url: `data:${part.mimeType};base64,${part.data}`
+          }
+        }
+      }
+      return { type: 'text' as const, text: '' }
+    })
+  }
+
   return [
     {
       role: msg.role === 'assistant' ? ('assistant' as const) : ('user' as const),
-      content: msg.content
+      content
     }
   ]
 }
@@ -89,7 +107,7 @@ export class OpenAIProvider implements ModelProvider {
       displayName: id,
       description: `Context: ${(limits[id] || 128000).toLocaleString()} tokens`,
       supportedMethods: ['generateContent'],
-      type: 'text' as const,
+      type: id.includes('gpt-4o') || id === 'o1' ? ('vision' as const) : ('text' as const),
       contextWindow: limits[id] || 128000
     }))
   }
@@ -103,6 +121,22 @@ export class OpenAIProvider implements ModelProvider {
     }
 
     messages.push(...req.messages.flatMap((msg) => messageToOpenAIMessages(msg)))
+
+    let totalImages = 0
+    messages.forEach((msg) => {
+      if (Array.isArray(msg.content)) {
+        msg.content.forEach((part) => {
+          if (part.type === 'image_url') {
+            totalImages++
+          }
+        })
+      }
+    })
+    if (totalImages > 0) {
+      console.log(
+        `[MULTIMODAL_FLOW] [OpenAIProvider] Sending API request with ${totalImages} image(s) to model "${req.model}"`
+      )
+    }
 
     const tools = req.tools && req.tools.length > 0 ? toolRegistry.toOpenAIFormat() : undefined
 

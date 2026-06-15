@@ -35,7 +35,7 @@ export function emitReasoningPart(
   }
   context.reasoningParts.push(part)
   context.reasoningChars += part.content.length
-  context.event.sender.send('agent:stream', {
+  context.event.emit('agent:stream', {
     chunk: part.content,
     isReasoning: true,
     reasoningPart: part,
@@ -57,7 +57,7 @@ export async function streamFinalResponse(context: AgentExecutionContext): Promi
       throw new Error('Agent execution cancelled by user')
     }
     if (part) {
-      context.event.sender.send('agent:stream', {
+      context.event.emit('agent:stream', {
         chunk: part,
         messageId: context.messageId,
         sessionId: context.sessionId
@@ -95,11 +95,12 @@ export function saveAssistantRunAndEmitEnd(
       durationMs: executionDuration,
       reasoning: fullReasoning || undefined,
       reasoningParts: context.reasoningParts,
-      toolCalls: toolCallsToSave
+      toolCalls: toolCallsToSave,
+      isArchived: context.isWorker
     })
   }
 
-  context.event.sender.send('agent:stream-end', {
+  context.event.emit('agent:stream-end', {
     messageId: context.messageId,
     assistantId,
     usage: context.totalUsage,

@@ -6,6 +6,8 @@ export type TaskType =
   | 'large_refactor'
   | 'explicit_audit'
 
+export type ModelTier = 'fast' | 'standard' | 'powerful'
+
 export const SEARCH_READ_QUOTA_BY_TASK: Record<TaskType, number> = {
   simple_question: 8,
   targeted_edit: 16,
@@ -13,6 +15,15 @@ export const SEARCH_READ_QUOTA_BY_TASK: Record<TaskType, number> = {
   codebase_analysis: 20,
   large_refactor: 25,
   explicit_audit: 30
+}
+
+export const MODEL_TIER_BY_TASK: Record<TaskType, ModelTier> = {
+  simple_question: 'fast',
+  targeted_edit: 'standard',
+  debugging: 'standard',
+  codebase_analysis: 'powerful',
+  large_refactor: 'powerful',
+  explicit_audit: 'powerful'
 }
 
 export const MAX_SEARCH_READ_HARD_CAP = 30
@@ -115,9 +126,11 @@ export function resolveSearchReadQuota(input: {
   quota: number
   hardCap: number
   reason: string
+  recommendedTier: ModelTier
 } {
   const taskType = classifyTaskIntent(input.prompt)
   const quotaForTask = SEARCH_READ_QUOTA_BY_TASK[taskType]
+  const recommendedTier = MODEL_TIER_BY_TASK[taskType]
 
   // Batas kuota tidak boleh melebihi maxSteps dan MAX_SEARCH_READ_HARD_CAP
   const resolvedQuota = Math.min(quotaForTask, input.maxSteps, MAX_SEARCH_READ_HARD_CAP)
@@ -133,7 +146,8 @@ export function resolveSearchReadQuota(input: {
     taskType,
     quota: resolvedQuota,
     hardCap: MAX_SEARCH_READ_HARD_CAP,
-    reason
+    reason,
+    recommendedTier
   }
 }
 

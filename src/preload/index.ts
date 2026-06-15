@@ -41,8 +41,15 @@ const api = {
       agentId,
       prompt,
       model,
-      options?: { projectId?: string; messageId?: string; sessionId?: string; maxSteps?: number }
+      options?: {
+        projectId?: string
+        messageId?: string
+        sessionId?: string
+        maxSteps?: number
+        images?: Array<{ mimeType: string; data: string; fileName?: string }>
+      }
     ) => ipcRenderer.invoke('agent:execute', { agentId, prompt, model, ...options }),
+    classifyTask: (params) => ipcRenderer.invoke('agent:classify-task', params),
     onStream: (cb) => {
       const listener = (_: unknown, data: any) => cb(data)
       ipcRenderer.on('agent:stream', listener)

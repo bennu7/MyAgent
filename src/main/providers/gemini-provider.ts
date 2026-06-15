@@ -60,7 +60,10 @@ function fetchModelsViaRest(apiKey: string): Promise<ModelInfo[]> {
                     displayName: id,
                     description: m.description || '',
                     supportedMethods: m.supportedGenerationMethods || [],
-                    type: id.includes('vision') ? 'vision' : 'text',
+                    type:
+                      id.includes('gemini') || id.includes('vision')
+                        ? ('vision' as const)
+                        : ('text' as const),
                     contextWindow:
                       m.inputTokenLimit ||
                       (id.includes('pro') || id.includes('1.5-pro') || id.includes('3.1-pro')
@@ -90,13 +93,26 @@ function fetchModelsViaRest(apiKey: string): Promise<ModelInfo[]> {
   })
 }
 
-function messageToGeminiContent(msg: Message): Content {
+export function messageToGeminiContent(msg: Message): Content {
   // Gemini only supports 'user' and 'model' roles
   // Tool results are sent as 'user' role with functionResponse
   const role = msg.role === 'assistant' ? 'model' : 'user'
   const parts: any[] = []
 
-  if (msg.content) {
+  if (msg.contentParts && msg.contentParts.length > 0) {
+    for (const part of msg.contentParts) {
+      if (part.type === 'text') {
+        parts.push({ text: part.text })
+      } else if (part.type === 'image') {
+        parts.push({
+          inlineData: {
+            mimeType: part.mimeType,
+            data: part.data
+          }
+        })
+      }
+    }
+  } else if (msg.content) {
     parts.push({ text: msg.content })
   }
 
@@ -152,6 +168,20 @@ export class GeminiProvider implements ModelProvider {
   async generate(req: GenerateRequest): Promise<GenerateResult> {
     const client = this.getClient()
     const contents = req.messages.map((msg) => messageToGeminiContent(msg))
+
+    let totalImages = 0
+    contents.forEach((c) => {
+      c.parts?.forEach((part) => {
+        if ('inlineData' in part) {
+          totalImages++
+        }
+      })
+    })
+    if (totalImages > 0) {
+      console.log(
+        `[MULTIMODAL_FLOW] [GeminiProvider] Sending API request with ${totalImages} image(s) to model "${req.model}"`
+      )
+    }
 
     const tools = req.tools && req.tools.length > 0 ? toolRegistry.toGeminiFormat() : undefined
 

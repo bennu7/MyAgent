@@ -35,9 +35,16 @@ import { loadAvailableModels, prepareMessagesWithinBudget } from './message-help
 // Import summarizer helpers
 import { buildWebResearchFallbackAnswer } from './summarizer'
 
+// Import model capabilities helper
+import { isModelVisionCapable } from './model-capabilities'
+
 // Refactored sub-modules
 import { agentSessionManager } from './agent-session'
-import type { AgentExecutionContext } from './agent-executor-context'
+import {
+  ElectronAgentEventEmitter,
+  type AgentExecutionContext,
+  type AgentEventEmitter
+} from './agent-executor-context'
 import { dispatchToolCalls } from './agent-tool-dispatch'
 import {
   emitReasoningPart,
@@ -46,6 +53,52 @@ import {
 } from './agent-response-handler'
 
 const WEB_RESEARCH_ROUND_LIMIT = 2
+
+/**
+ * Resolves the execution model based on auto-routing settings in SQLite database.
+ * If auto-routing is enabled, it maps the prompt complexity to a recommended tier
+ * and returns the user-configured model for that tier.
+ */
+export function resolveExecutionModel({
+  model,
+  prompt,
+  maxStepsInput,
+  dbInstance
+}: {
+  model: string
+  prompt: string
+  maxStepsInput?: number
+  dbInstance: any
+}): string {
+  try {
+    const routeEnabledRow = dbInstance
+      .prepare("SELECT value FROM app_settings WHERE key = 'auto-route-enabled'")
+      .get() as { value: string } | undefined
+    const autoRouteEnabled = routeEnabledRow?.value === 'true'
+
+    if (autoRouteEnabled) {
+      const quotaResolution = resolveSearchReadQuota({
+        prompt,
+        maxSteps: maxStepsInput || 50
+      })
+      const tier = quotaResolution.recommendedTier
+      const targetKey = `auto-route-${tier}-model`
+      const modelRow = dbInstance
+        .prepare('SELECT value FROM app_settings WHERE key = ?')
+        .get(targetKey) as { value: string } | undefined
+
+      if (modelRow?.value) {
+        console.log(
+          `[AgentRuntime] Auto-routing active. Intent tier "${tier}" overrides model "${model}" with "${modelRow.value}"`
+        )
+        return modelRow.value
+      }
+    }
+  } catch (err) {
+    console.error('Failed to resolve auto-routing model:', err)
+  }
+  return model
+}
 
 /**
  * Orchestrator class managing the agentic loop execution run.
@@ -61,7 +114,7 @@ class AgentRuntime {
    * @returns Success status, final text response, and token usage summary.
    */
   async execute(
-    event: any,
+    event: AgentEventEmitter | any,
     {
       agentId,
       prompt,
@@ -69,7 +122,11 @@ class AgentRuntime {
       projectId,
       messageId,
       sessionId,
-      maxSteps: maxStepsInput
+      maxSteps: maxStepsInput,
+      parentRunId,
+      agentTier,
+      isWorker = false,
+      images
     }: {
       agentId: string
       prompt: string
@@ -78,6 +135,10 @@ class AgentRuntime {
       messageId: string
       sessionId?: string
       maxSteps?: number
+      parentRunId?: string
+      agentTier?: string
+      isWorker?: boolean
+      images?: Array<{ mimeType: string; data: string; fileName?: string }>
     }
   ): Promise<{ success: boolean; response: string; usage: any }> {
     const executionStartTime = Date.now()
@@ -85,21 +146,222 @@ class AgentRuntime {
       `Executing agent ${agentId} with model: ${model || 'default'} for session: ${sessionId}`
     )
 
+    const eventEmitter =
+      event && typeof event.emit === 'function' ? event : new ElectronAgentEventEmitter(event)
+
     const abortController = new AbortController()
     agentSessionManager.register(messageId, abortController)
 
+    const runId = messageId
+
     try {
-      const selectedModel = model
+      const selectedModel = resolveExecutionModel({
+        model,
+        prompt,
+        maxStepsInput,
+        dbInstance: db
+      })
+
       const provider = providerGateway.getProviderForModel(selectedModel)
       if (!provider) {
         throw new Error(`No provider found for model: ${selectedModel}`)
       }
 
+      // ── 0. Load models and determine vision capability ─────────
+      const availableModels = await loadAvailableModels()
+      const isVisionCapable = isModelVisionCapable(selectedModel, availableModels)
+
+      let currentPrompt = prompt
+      let currentImages = images || []
+
+      // ── 0.1 Vision Fallback Chain for Text-only Models ──────────
+      if (currentImages.length > 0 && !isVisionCapable) {
+        const fallbackEnabledRow = db
+          .prepare("SELECT value FROM app_settings WHERE key = 'vision-fallback-enabled'")
+          .get() as { value: string } | undefined
+        const isFallbackEnabled = fallbackEnabledRow?.value === 'true'
+
+        if (isFallbackEnabled) {
+          const model1 =
+            (
+              db
+                .prepare("SELECT value FROM app_settings WHERE key = 'vision-fallback-model-1'")
+                .get() as { value: string } | undefined
+            )?.value || ''
+          const model2 =
+            (
+              db
+                .prepare("SELECT value FROM app_settings WHERE key = 'vision-fallback-model-2'")
+                .get() as { value: string } | undefined
+            )?.value || ''
+          const model3 =
+            (
+              db
+                .prepare("SELECT value FROM app_settings WHERE key = 'vision-fallback-model-3'")
+                .get() as { value: string } | undefined
+            )?.value || ''
+          const timeoutRow = db
+            .prepare("SELECT value FROM app_settings WHERE key = 'vision-fallback-timeout-ms'")
+            .get() as { value: string } | undefined
+          const timeoutMs = timeoutRow ? parseInt(timeoutRow.value, 10) : 30000
+
+          const fallbackChain = [model1, model2, model3].filter(Boolean)
+          if (fallbackChain.length === 0) {
+            throw new Error(
+              'Vision fallback is enabled but no fallback models are configured in Settings.'
+            )
+          }
+
+          let descriptionResult = ''
+          let fallbackSuccess = false
+          let lastError: Error | null = null
+
+          for (const fallbackModel of fallbackChain) {
+            if (abortController.signal.aborted) {
+              throw new Error('Agent execution was aborted')
+            }
+
+            console.log(
+              `[MULTIMODAL_FLOW] Vision fallback: Attempting to describe image(s) using model "${fallbackModel}" with timeout ${timeoutMs}ms...`
+            )
+
+            let timeoutId: NodeJS.Timeout | undefined
+            const fallbackAbortController = new AbortController()
+
+            const onParentAbort = () => {
+              fallbackAbortController.abort()
+            }
+            abortController.signal.addEventListener('abort', onParentAbort)
+
+            try {
+              const fallbackProvider = providerGateway.getProviderForModel(fallbackModel)
+              if (!fallbackProvider) {
+                throw new Error(`No provider found for fallback model: ${fallbackModel}`)
+              }
+
+              const fallbackPrompt = `Describe the key visible elements, text, code, or structure in the image(s) concisely. Keep the description direct and brief so a text-only AI model can understand it, without introductory or concluding remarks.`
+
+              const fallbackMessages: Message[] = [
+                {
+                  role: 'user',
+                  content: fallbackPrompt,
+                  contentParts: [
+                    { type: 'text', text: fallbackPrompt },
+                    ...currentImages.map((img) => ({
+                      type: 'image' as const,
+                      mimeType: img.mimeType,
+                      data: img.data
+                    }))
+                  ]
+                }
+              ]
+
+              // Call generating description with timeout and custom abort signal
+              const generatePromise = fallbackProvider.generate({
+                model: fallbackModel,
+                messages: fallbackMessages,
+                signal: fallbackAbortController.signal
+              })
+
+              const timeoutPromise = new Promise<never>((_, reject) => {
+                timeoutId = setTimeout(() => {
+                  fallbackAbortController.abort()
+                  reject(
+                    new Error(
+                      `Vision fallback request to model "${fallbackModel}" timed out after ${timeoutMs}ms`
+                    )
+                  )
+                }, timeoutMs)
+              })
+
+              const result = await Promise.race([generatePromise, timeoutPromise])
+
+              if (result && result.text) {
+                descriptionResult = result.text.trim()
+                fallbackSuccess = true
+                console.log(
+                  `[MULTIMODAL_FLOW] Vision fallback: Successfully described image(s) using model "${fallbackModel}". Description length: ${descriptionResult.length} chars.`
+                )
+                break
+              } else {
+                throw new Error('Fallback model returned empty response')
+              }
+            } catch (err: any) {
+              console.warn(
+                `[MULTIMODAL_FLOW] Vision fallback model "${fallbackModel}" failed:`,
+                err.message || err
+              )
+              lastError = err instanceof Error ? err : new Error(String(err))
+            } finally {
+              if (timeoutId) {
+                clearTimeout(timeoutId)
+              }
+              abortController.signal.removeEventListener('abort', onParentAbort)
+            }
+          }
+
+          if (!fallbackSuccess) {
+            throw new Error(
+              `Vision fallback failed for all configured models. Last error: ${lastError?.message || 'Unknown error'}`
+            )
+          }
+
+          // Prepend descriptions to prompt and clear active image payload so main request is text-only
+          const descriptionsHeader = `[Image Analysis Context]\n${currentImages
+            .map(
+              (img, idx) => `Image #${idx + 1} (${img.fileName || 'Image'}):\n${descriptionResult}`
+            )
+            .join('\n\n')}\n\n`
+          currentPrompt = `${descriptionsHeader}${currentPrompt}`
+          currentImages = []
+        }
+      }
+
+      // ── 0. Register execution run in DB ──────────────────────
+      const maxSteps = resolveMaxAgentSteps(maxStepsInput)
+      const quotaResolution = resolveSearchReadQuota({
+        prompt: currentPrompt,
+        maxSteps,
+        model: selectedModel
+      })
+      const resolvedTier = agentTier || quotaResolution.recommendedTier
+
+      if (projectId && sessionId) {
+        try {
+          db.prepare(
+            'INSERT OR REPLACE INTO execution_runs (id, parent_run_id, session_id, project_id, agent_id, agent_tier, status) VALUES (?, ?, ?, ?, ?, ?, ?)'
+          ).run(runId, parentRunId || null, sessionId, projectId, agentId, resolvedTier, 'running')
+        } catch (e) {
+          console.error('Failed to log execution run in DB:', e)
+        }
+      }
+
+      // ── 1. Fetch Agent Configuration from DB ──────────────────
+      const agentRow = db
+        .prepare('SELECT system_prompt, tools FROM agents WHERE id = ?')
+        .get(agentId) as { system_prompt: string | null; tools: string | null } | undefined
+
       // ── 1. Build project-aware system prompt ─────────────────
-      const { systemPrompt, projectPath } = buildSystemPrompt(projectId, provider.id, sessionId)
+      const { systemPrompt, projectPath } = buildSystemPrompt(
+        projectId,
+        provider.id,
+        sessionId,
+        agentRow?.system_prompt || undefined
+      )
 
       // ── 2. Load history before saving current prompt ─────────
       let tools = toolRegistry.list()
+      if (agentRow?.tools) {
+        try {
+          const allowedNames = JSON.parse(agentRow.tools) as string[]
+          if (Array.isArray(allowedNames)) {
+            tools = tools.filter((t) => allowedNames.includes(t.name))
+          }
+        } catch (err) {
+          console.error('Failed to parse agent tools from DB:', err)
+        }
+      }
+
       // Read MCP enabled state fresh from DB on every agent run (real-time)
       const mcpDisabledPrefixes: string[] = []
       try {
@@ -125,47 +387,73 @@ class AgentRuntime {
         console.error('Failed to read MCP enabled settings from DB:', e)
       }
       const history = sessionId ? conversationService.loadHistory(sessionId, 100) : []
-      const availableModels = await loadAvailableModels()
-      const messages: Message[] = await prepareMessagesWithinBudget({
-        event,
-        messageId,
-        projectId,
-        agentId,
-        sessionId,
-        selectedModel,
-        systemPrompt,
-        history,
-        prompt,
-        tools,
-        availableModels
-      })
+      const messages: Message[] = isWorker
+        ? [{ role: 'user' as const, content: currentPrompt }]
+        : await prepareMessagesWithinBudget({
+            event: eventEmitter,
+            messageId,
+            projectId,
+            agentId,
+            sessionId,
+            selectedModel,
+            systemPrompt,
+            history,
+            prompt: currentPrompt,
+            tools,
+            availableModels,
+            images: currentImages
+          })
+
+      // Strip image parts from all messages if the model doesn't support vision
+      if (!isVisionCapable) {
+        messages.forEach((msg) => {
+          if (msg.contentParts) {
+            msg.contentParts = msg.contentParts.filter((part) => part.type === 'text')
+            if (msg.contentParts.length === 1 && msg.contentParts[0].type === 'text') {
+              msg.content = msg.contentParts[0].text
+              delete msg.contentParts
+            } else if (msg.contentParts.length === 0) {
+              delete msg.contentParts
+            }
+          }
+        })
+      }
+
+      if (images && images.length > 0) {
+        console.log(
+          `[MULTIMODAL_FLOW] AgentRuntime preparing ${images.length} image(s) for LLM payload (Selected Model: "${selectedModel}")`
+        )
+      }
 
       // ── 3. Save user message after payload is built ──────────
-      if (projectId && messageId && sessionId) {
+      if (!isWorker && projectId && messageId && sessionId) {
+        const dbAttachments = images?.map((img) => ({
+          id: Math.random().toString(36).substring(2, 9),
+          name: img.fileName || 'Image',
+          mimeType: img.mimeType,
+          size: 0,
+          dataUrl: `data:${img.mimeType};base64,${img.data}`
+        }))
+
         conversationService.saveMessage({
           sessionId,
           projectId,
           agentId,
           role: 'user',
-          content: prompt,
-          messageId
+          content: currentPrompt,
+          messageId,
+          attachments: dbAttachments
         })
       }
 
       // ── 5. Agentic loop ──────────────────────────────────────
-      const maxSteps = resolveMaxAgentSteps(maxStepsInput)
       const useEnglishPrompt = provider.id === 'agentrouter'
-      const quotaResolution = resolveSearchReadQuota({
-        prompt,
-        maxSteps,
-        model: selectedModel
-      })
 
       // Construct shared execution context (Parameter Object Pattern)
       const context: AgentExecutionContext = {
-        event,
+        event: eventEmitter,
         agentId,
-        prompt,
+        prompt: currentPrompt,
         selectedModel,
         projectId,
         messageId,
@@ -175,6 +463,9 @@ class AgentRuntime {
         projectPath: projectPath || '',
         useEnglishPrompt,
         providerId: provider.id,
+        parentRunId,
+        agentTier: resolvedTier,
+        isWorker,
         steps: 0,
         stoppedReason: 'completed',
         fullResponse: '',
@@ -199,7 +490,13 @@ class AgentRuntime {
         `[AgentRuntime] Quota Resolved: taskType=${quotaResolution.taskType}, quota=${quotaResolution.quota}, hardCap=${quotaResolution.hardCap}, maxSteps=${maxSteps}, reason="${quotaResolution.reason}"`
       )
 
-      logAgentRequest(agentId, selectedModel, prompt, systemPrompt, toolRegistry.list().length)
+      logAgentRequest(
+        agentId,
+        selectedModel,
+        currentPrompt,
+        systemPrompt,
+        toolRegistry.list().length
+      )
       if (agentSessionManager.isCancelled(messageId)) {
         throw new Error('Agent execution cancelled by user')
       }
@@ -469,10 +766,25 @@ class AgentRuntime {
       // ── 7. Atomically save assistant response and tool calls ──
       saveAssistantRunAndEmitEnd(context, executionDuration, toolCallsToSave)
 
+      if (projectId && sessionId) {
+        try {
+          db.prepare('UPDATE execution_runs SET status = ? WHERE id = ?').run('completed', runId)
+        } catch (e) {
+          console.error('Failed to update execution run status to completed:', e)
+        }
+      }
+
       logAgentCompletion(agentId, context.steps, context.fullResponse.length, executionDuration)
 
       return { success: true, response: context.fullResponse, usage: context.totalUsage }
     } catch (error: unknown) {
+      if (projectId && sessionId) {
+        try {
+          db.prepare('UPDATE execution_runs SET status = ? WHERE id = ?').run('failed', runId)
+        } catch (e) {
+          console.error('Failed to update execution run status to failed:', e)
+        }
+      }
       if (agentSessionManager.isCancelled(messageId)) {
         throw new Error('Agent execution cancelled by user')
       }
@@ -488,6 +800,30 @@ class AgentRuntime {
     } finally {
       agentSessionManager.remove(messageId)
     }
+  }
+
+  /**
+   * Spawns an isolated background worker execution run.
+   */
+  async executeWorker(
+    event: AgentEventEmitter,
+    params: {
+      agentId: string
+      prompt: string
+      model: string
+      projectId?: string
+      sessionId?: string
+      parentRunId?: string
+      maxSteps?: number
+      agentTier?: string
+    }
+  ): Promise<{ success: boolean; response: string; usage: any }> {
+    const { randomUUID } = await import('crypto')
+    return this.execute(event, {
+      ...params,
+      messageId: randomUUID(),
+      isWorker: true
+    })
   }
 
   /**

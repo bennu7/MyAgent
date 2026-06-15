@@ -11,7 +11,7 @@ import { toolRegistry } from '../tools/tool-registry'
 import { customModelService } from '../services/custom-model-service'
 import { firstNonBlank } from './reasoning-utils'
 
-function messageToOpenRouterMessages(msg: Message): Record<string, unknown>[] {
+export function messageToOpenRouterMessages(msg: Message): Record<string, unknown>[] {
   if (msg.role === 'tool') {
     if (msg.toolResults && msg.toolResults.length > 0) {
       return msg.toolResults.map((tr) => ({
@@ -51,10 +51,28 @@ function messageToOpenRouterMessages(msg: Message): Record<string, unknown>[] {
     ]
   }
 
+  let content: string | any[] = msg.content
+
+  if (msg.contentParts && msg.contentParts.length > 0) {
+    content = msg.contentParts.map((part) => {
+      if (part.type === 'text') {
+        return { type: 'text', text: part.text }
+      } else if (part.type === 'image') {
+        return {
+          type: 'image_url',
+          image_url: {
+            url: `data:${part.mimeType};base64,${part.data}`
+          }
+        }
+      }
+      return { type: 'text', text: '' }
+    })
+  }
+
   return [
     {
       role: msg.role === 'assistant' ? 'assistant' : 'user',
-      content: msg.content
+      content
     }
   ]
 }
@@ -155,6 +173,22 @@ export class OpenRouterProvider implements ModelProvider {
     }
 
     messages.push(...req.messages.flatMap((msg) => messageToOpenRouterMessages(msg)))
+
+    let totalImages = 0
+    messages.forEach((msg) => {
+      if (Array.isArray(msg.content)) {
+        msg.content.forEach((part) => {
+          if (part.type === 'image_url') {
+            totalImages++
+          }
+        })
+      }
+    })
+    if (totalImages > 0) {
+      console.log(
+        `[MULTIMODAL_FLOW] [OpenRouterProvider] Sending API request with ${totalImages} image(s) to model "${req.model}"`
+      )
+    }
 
     const tools = req.tools && req.tools.length > 0 ? toolRegistry.toOpenAIFormat() : undefined
 

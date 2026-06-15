@@ -6,7 +6,8 @@ import { existsSync, readFileSync } from 'fs'
 export function buildSystemPrompt(
   projectId?: string,
   providerId?: string,
-  sessionId?: string
+  sessionId?: string,
+  customSystemPrompt?: string
 ): {
   systemPrompt: string
   projectPath: string | null
@@ -25,9 +26,11 @@ export function buildSystemPrompt(
 
   const useEnglish = providerId === 'agentrouter'
 
-  let systemPrompt = useEnglish
-    ? 'You are MyAgent — an AI engineering assistant that helps developers work on coding projects.\n\n'
-    : 'Kamu adalah MyAgent — AI engineering assistant yang membantu developer mengerjakan project coding.\n\n'
+  let systemPrompt = customSystemPrompt
+    ? `${customSystemPrompt}\n\n`
+    : useEnglish
+      ? 'You are MyAgent — an AI engineering assistant that helps developers work on coding projects.\n\n'
+      : 'Kamu adalah MyAgent — AI engineering assistant yang membantu developer mengerjakan project coding.\n\n'
 
   const dateOptions: Intl.DateTimeFormatOptions = {
     weekday: 'long',

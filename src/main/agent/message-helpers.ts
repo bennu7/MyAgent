@@ -1,3 +1,4 @@
+import type { AgentEventEmitter } from './agent-executor-context'
 import db from '../db'
 import { conversationService, type ConversationRow } from '../services/conversation-service'
 import { modelService } from '../services/model-service'
@@ -88,10 +89,32 @@ export function rehydrateHistory(history: ConversationRow[]): Message[] {
     }
 
     if (row.role === 'user' || row.role === 'assistant') {
-      messages.push({
+      const msgObj: Message = {
         role: row.role as 'user' | 'assistant',
-        content: row.content
-      })
+        content: row.content || ''
+      }
+      if (row.role === 'user' && row.attachments) {
+        try {
+          const parsed =
+            typeof row.attachments === 'string' ? JSON.parse(row.attachments) : row.attachments
+          if (Array.isArray(parsed) && parsed.length > 0) {
+            msgObj.contentParts = [
+              { type: 'text', text: row.content || '' },
+              ...parsed.map((att: any) => {
+                const rawBase64 = att.dataUrl?.split(',')[1] || att.dataUrl || ''
+                return {
+                  type: 'image' as const,
+                  mimeType: att.mimeType || 'image/png',
+                  data: rawBase64
+                }
+              })
+            ]
+          }
+        } catch (e) {
+          console.error('Failed to parse attachments during rehydrateHistory:', e)
+        }
+      }
+      messages.push(msgObj)
     }
   }
 
@@ -114,7 +137,7 @@ export function loadAvailableModels(): Promise<any[]> {
 }
 
 interface PrepareMessagesWithinBudgetOptions {
-  event: any
+  event: AgentEventEmitter
   messageId: string
   projectId?: string
   agentId: string
@@ -125,6 +148,7 @@ interface PrepareMessagesWithinBudgetOptions {
   prompt: string
   tools: any[]
   availableModels: any[]
+  images?: Array<{ mimeType: string; data: string; fileName?: string }>
 }
 
 /**
@@ -141,17 +165,35 @@ export async function prepareMessagesWithinBudget({
   history,
   prompt,
   tools,
-  availableModels
+  availableModels,
+  images
 }: PrepareMessagesWithinBudgetOptions): Promise<Message[]> {
   const contextLimit = tokenManager.getModelContextLimit(selectedModel, availableModels)
   const budget = tokenManager.getTokenBudget(contextLimit)
-  let messages = [...rehydrateHistory(history), { role: 'user' as const, content: prompt }]
+
+  const userMessage: Message = {
+    role: 'user' as const,
+    content: prompt
+  }
+
+  if (images && images.length > 0) {
+    userMessage.contentParts = [
+      { type: 'text', text: prompt },
+      ...images.map((img) => ({
+        type: 'image' as const,
+        mimeType: img.mimeType,
+        data: img.data
+      }))
+    ]
+  }
+
+  let messages = [...rehydrateHistory(history), userMessage]
 
   if (tokenManager.estimateRequestTokens({ system: systemPrompt, messages, tools }) <= budget) {
     return messages
   }
 
-  event.sender.send('agent:compressing', {
+  event.emit('agent:compressing', {
     messageId,
     status: 'started',
     contextLimit,
@@ -195,7 +237,7 @@ export async function prepareMessagesWithinBudget({
   }
 
   const finalMessages = trimMessagesToBudget(messages, systemPrompt, tools, budget)
-  event.sender.send('agent:compressed', {
+  event.emit('agent:compressed', {
     messageId,
     status: 'completed',
     estimatedTokens: tokenManager.estimateRequestTokens({

@@ -11,7 +11,7 @@ import { toolRegistry } from '../tools/tool-registry'
 import { customModelService } from '../services/custom-model-service'
 import { firstNonBlank, shouldPreserveReasoningContent } from './reasoning-utils'
 
-function messageToOpenCodeMessage(msg: Message): Record<string, unknown> {
+export function messageToOpenCodeMessage(msg: Message): Record<string, unknown> {
   if (msg.role === 'tool') {
     return {
       role: 'tool',
@@ -40,9 +40,27 @@ function messageToOpenCodeMessage(msg: Message): Record<string, unknown> {
     }
   }
 
+  let content: string | any[] = msg.content || ''
+
+  if (msg.contentParts && msg.contentParts.length > 0) {
+    content = msg.contentParts.map((part) => {
+      if (part.type === 'text') {
+        return { type: 'text' as const, text: part.text }
+      } else if (part.type === 'image') {
+        return {
+          type: 'image_url' as const,
+          image_url: {
+            url: `data:${part.mimeType};base64,${part.data}`
+          }
+        }
+      }
+      return { type: 'text' as const, text: '' }
+    })
+  }
+
   return {
     role: msg.role === 'assistant' ? 'assistant' : 'user',
-    content: msg.content
+    content
   }
 }
 
@@ -110,24 +128,60 @@ export class OpenCodeProvider implements ModelProvider {
       }
     }
 
+    let totalImages = 0
+    apiMessages.forEach((msg) => {
+      if (Array.isArray(msg.content)) {
+        msg.content.forEach((part) => {
+          if (part.type === 'image_url') {
+            totalImages++
+          }
+        })
+      }
+    })
+    if (totalImages > 0) {
+      console.log(
+        `[MULTIMODAL_FLOW] [OpenCodeProvider] Sending API request with ${totalImages} image(s) to model "${req.model}"`
+      )
+    }
+
     const tools = req.tools && req.tools.length > 0 ? toolRegistry.toOpenAIFormat() : undefined
 
-    const response = await fetch('https://opencode.ai/zen/v1/chat/completions', {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${apiKey}`,
-        'Content-Type': 'application/json'
-      },
-      body: JSON.stringify({
-        model: req.model,
-        messages: apiMessages,
-        tools
-      }),
-      signal: req.signal
+    const requestBody = JSON.stringify({
+      model: req.model,
+      messages: apiMessages,
+      tools
     })
+    console.log(
+      `[MULTIMODAL_FLOW] [OpenCodeProvider] Sending request to OpenCode: ${requestBody.substring(0, 500)}... (truncated, total length: ${requestBody.length} chars)`
+    )
+
+    const startTime = Date.now()
+    let response
+    try {
+      response = await fetch('https://opencode.ai/zen/v1/chat/completions', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${apiKey}`,
+          'Content-Type': 'application/json'
+        },
+        body: requestBody,
+        signal: req.signal
+      })
+    } catch (err: any) {
+      console.error(
+        `[MULTIMODAL_FLOW] [OpenCodeProvider] Fetch failed after ${Date.now() - startTime}ms:`,
+        err
+      )
+      throw err
+    }
+
+    console.log(
+      `[MULTIMODAL_FLOW] [OpenCodeProvider] Response received in ${Date.now() - startTime}ms. Status: ${response.status}`
+    )
 
     if (!response.ok) {
       const error = await response.text()
+      console.error(`[MULTIMODAL_FLOW] [OpenCodeProvider] OpenCode error response: ${error}`)
       throw new Error(`OpenCode API error: ${response.status} - ${error}`)
     }
 

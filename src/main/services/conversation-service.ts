@@ -22,6 +22,7 @@ export interface ConversationRow {
   duration_ms?: number | null
   reasoning?: string | null
   reasoning_parts?: string | null
+  attachments?: string | null
 }
 
 export interface SaveMessageInput {
@@ -33,10 +34,12 @@ export interface SaveMessageInput {
   inputTokens?: number
   outputTokens?: number
   isSummary?: boolean
+  isArchived?: boolean
   durationMs?: number
   messageId?: string
   reasoning?: string
   reasoningParts?: ReasoningDisplayPart[]
+  attachments?: any[]
 }
 
 export interface SaveToolCallInput {
@@ -50,6 +53,8 @@ export interface SaveToolCallInput {
   status: string
   durationMs?: number
   resultSizeBytes?: number
+  agentTier?: string
+  parentRunId?: string
 }
 
 export interface SaveAssistantRunInput extends Omit<SaveMessageInput, 'role' | 'messageId'> {
@@ -69,14 +74,16 @@ export class ConversationService {
     inputTokens,
     outputTokens,
     isSummary = false,
+    isArchived = false,
     durationMs,
     messageId,
     reasoning,
-    reasoningParts
+    reasoningParts,
+    attachments
   }: SaveMessageInput): string {
     const id = messageId ?? randomUUID()
     db.prepare(
-      'INSERT INTO conversations (id, session_id, project_id, agent_id, role, content, input_tokens, output_tokens, is_summary, is_archived, duration_ms, reasoning, reasoning_parts, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, CURRENT_TIMESTAMP)'
+      'INSERT INTO conversations (id, session_id, project_id, agent_id, role, content, input_tokens, output_tokens, is_summary, is_archived, duration_ms, reasoning, reasoning_parts, attachments, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)'
     ).run(
       id,
       sessionId,
@@ -87,9 +94,11 @@ export class ConversationService {
       inputTokens ?? null,
       outputTokens ?? null,
       isSummary ? 1 : 0,
+      isArchived ? 1 : 0,
       durationMs ?? null,
       reasoning ?? null,
-      serializeReasoningParts(reasoningParts ?? []) ?? null
+      serializeReasoningParts(reasoningParts ?? []) ?? null,
+      attachments ? JSON.stringify(attachments) : null
     )
     logConversationSave(projectId, agentId, id, role, content.length)
     chatSessionService.touchSession(sessionId)
@@ -133,9 +142,10 @@ export class ConversationService {
       const insertToolCall = db.prepare(`
         INSERT INTO tool_calls (
           id, conversation_id, project_id, agent_id, step,
-          tool_name, tool_args, tool_result, status, duration_ms, result_size_bytes
+          tool_name, tool_args, tool_result, status, duration_ms, result_size_bytes,
+          agent_tier, parent_run_id
         )
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       `)
       for (const toolCall of toolCalls) {
         insertToolCall.run(
@@ -149,7 +159,9 @@ export class ConversationService {
           toolCall.toolResult === undefined ? null : JSON.stringify(toolCall.toolResult),
           toolCall.status,
           toolCall.durationMs ?? null,
-          toolCall.resultSizeBytes ?? null
+          toolCall.resultSizeBytes ?? null,
+          toolCall.agentTier ?? null,
+          toolCall.parentRunId ?? null
         )
       }
     })

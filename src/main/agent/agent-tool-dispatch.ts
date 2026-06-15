@@ -118,7 +118,7 @@ export async function dispatchToolCalls(
     console.log(`Tool call [step ${context.steps + 1}]: ${tc.name}`)
     logToolCall(context.agentId, context.steps + 1, tc.name, tc.args)
 
-    context.event.sender.send('agent:tool-call', {
+    context.event.emit('agent:tool-call', {
       toolCallId: tc.id,
       step: context.steps + 1,
       toolName: tc.name,
@@ -252,7 +252,7 @@ export async function dispatchToolCalls(
               resolvePromise(val)
             })
 
-            context.event.sender.send('permission:requested', {
+            context.event.emit('permission:requested', {
               id: permissionId,
               agentId: context.agentId,
               toolName: tc.name,
@@ -457,7 +457,7 @@ export async function dispatchToolCalls(
     const resultSizeBytes = Buffer.byteLength(JSON.stringify(result ?? null), 'utf8')
     logToolResult(context.agentId, context.steps + 1, tc.name, result, toolDuration)
 
-    context.event.sender.send('agent:tool-call-complete', {
+    context.event.emit('agent:tool-call-complete', {
       toolCallId: tc.id,
       step: context.steps + 1,
       toolName: tc.name,
@@ -492,7 +492,9 @@ export async function dispatchToolCalls(
         toolResult: resultForContext,
         status: toolStatus,
         durationMs: toolDuration,
-        resultSizeBytes
+        resultSizeBytes,
+        agentTier: context.agentTier,
+        parentRunId: context.parentRunId
       })
     }
   }
