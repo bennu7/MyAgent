@@ -113,3 +113,68 @@ export function saveAssistantRunAndEmitEnd(
 
   return assistantId
 }
+
+export interface StreamChunk {
+  text?: string
+  reasoning?: string
+}
+
+/**
+ * Creates a stream chunk handler that encapsulates real-time streaming state,
+ * reducing inline complexity in agent-runtime.ts and optimizing memory usage.
+ */
+export function createStreamChunkHandler(
+  context: AgentExecutionContext,
+  messageId: string,
+  stepIndex: number
+): {
+  onChunk: (chunk: StreamChunk) => void
+  getHasStreamed: () => boolean
+  getReasoningPartId: () => string
+  getAccumulatedReasoning: () => string
+} {
+  let hasStreamed = false
+  const reasoningChunks: string[] = []
+  const reasoningPartId = `reasoning-${stepIndex}-${context.reasoningSequence++}`
+
+  const onChunk = (chunk: StreamChunk) => {
+    if (agentSessionManager.isCancelled(messageId)) {
+      return
+    }
+    hasStreamed = true
+
+    if (chunk.reasoning) {
+      reasoningChunks.push(chunk.reasoning)
+      const currentReasoning = reasoningChunks.join('')
+      const part: ReasoningDisplayPart = {
+        id: reasoningPartId,
+        step: stepIndex,
+        kind: 'provider_reasoning',
+        content: currentReasoning
+      }
+      context.event.emit('agent:stream', {
+        chunk: chunk.reasoning,
+        isReasoning: true,
+        reasoningPart: part,
+        messageId: context.messageId,
+        sessionId: context.sessionId
+      })
+    }
+
+    if (chunk.text) {
+      context.event.emit('agent:stream', {
+        chunk: chunk.text,
+        isReasoning: false,
+        messageId: context.messageId,
+        sessionId: context.sessionId
+      })
+    }
+  }
+
+  return {
+    onChunk,
+    getHasStreamed: () => hasStreamed,
+    getReasoningPartId: () => reasoningPartId,
+    getAccumulatedReasoning: () => reasoningChunks.join('')
+  }
+}

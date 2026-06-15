@@ -42,6 +42,8 @@ import { buildWebResearchFallbackAnswer } from './summarizer'
 // Import model capabilities helper
 import { isModelVisionCapable } from './model-capabilities'
 
+import { capReasoningText, MAX_REASONING_TOTAL_CHARS } from '../providers/reasoning-utils'
+
 // Refactored sub-modules
 import { agentSessionManager } from './agent-session'
 import {
@@ -53,7 +55,8 @@ import { dispatchToolCalls } from './agent-tool-dispatch'
 import {
   emitReasoningPart,
   streamFinalResponse,
-  saveAssistantRunAndEmitEnd
+  saveAssistantRunAndEmitEnd,
+  createStreamChunkHandler
 } from './agent-response-handler'
 
 const WEB_RESEARCH_ROUND_LIMIT = 2
@@ -642,13 +645,34 @@ class AgentRuntime {
         })
         const providerStartedAt = Date.now()
         try {
+          const stepIndex = context.steps + 1
+          const streamHandler = createStreamChunkHandler(context, messageId, stepIndex)
+
           const providerResponse = await provider.generate({
             model: selectedModel,
             system: systemPrompt,
             messages: requestMessages,
             tools: requestTools && requestTools.length > 0 ? requestTools : undefined,
-            signal: abortController.signal
+            signal: abortController.signal,
+            onChunk: streamHandler.onChunk
           })
+
+          const hasStreamed = streamHandler.getHasStreamed()
+          const finalReasoning = streamHandler.getAccumulatedReasoning()
+
+          if (finalReasoning && hasStreamed) {
+            const remaining = MAX_REASONING_TOTAL_CHARS - context.reasoningChars
+            const capped = capReasoningText(finalReasoning, remaining)
+            context.reasoningParts.push({
+              id: streamHandler.getReasoningPartId(),
+              step: stepIndex,
+              kind: 'provider_reasoning',
+              content: capped.content,
+              truncated: capped.truncated || undefined
+            })
+            context.reasoningChars += capped.content.length
+          }
+
           logProviderAPIResponse(
             provider.id,
             selectedModel,
@@ -656,6 +680,11 @@ class AgentRuntime {
             providerResponse.finishReason,
             { verbose: process.env.MYAGENT_VERBOSE_API === '1' }
           )
+
+          if (hasStreamed) {
+            ;(providerResponse as any).wasStreamed = true
+          }
+
           return providerResponse
         } catch (error) {
           logProviderAPIResponse(
@@ -722,12 +751,21 @@ class AgentRuntime {
         })
         responseAddedToMessages = true
 
-        emitReasoningPart(
-          context,
-          response.reasoning,
-          response.reasoningKind ?? 'provider_reasoning',
-          context.steps + 1
-        )
+        if ((response as any).wasStreamed) {
+          context.event.emit('agent:stream', {
+            chunk: '',
+            isReplace: true,
+            messageId: context.messageId,
+            sessionId: context.sessionId
+          })
+        } else {
+          emitReasoningPart(
+            context,
+            response.reasoning,
+            response.reasoningKind ?? 'provider_reasoning',
+            context.steps + 1
+          )
+        }
         emitReasoningPart(context, response.text, 'assistant_narration', context.steps + 1)
 
         // Execute tools via delegated dispatch module
@@ -878,16 +916,20 @@ class AgentRuntime {
         context.fullResponse += `\n\n---\n*Reached maximum tool steps (${context.steps}/${maxSteps}).*`
       }
 
-      emitReasoningPart(
-        context,
-        response.reasoning,
-        response.reasoningKind ?? 'provider_reasoning',
-        context.steps + 1
-      )
+      if (!(response as any).wasStreamed) {
+        emitReasoningPart(
+          context,
+          response.reasoning,
+          response.reasoningKind ?? 'provider_reasoning',
+          context.steps + 1
+        )
+      }
       const executionDuration = Date.now() - executionStartTime
 
       // ── 6. Stream response via delegated helper ──────────────
-      await streamFinalResponse(context)
+      if (!(response as any).wasStreamed) {
+        await streamFinalResponse(context)
+      }
 
       if (agentSessionManager.isCancelled(messageId)) {
         throw new Error('Agent execution cancelled by user')
