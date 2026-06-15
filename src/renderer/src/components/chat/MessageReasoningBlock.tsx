@@ -14,6 +14,9 @@ interface ReasoningBlockProps {
   responseDurationMs?: number
 }
 
+const EARLY_PARTS_THRESHOLD = 5
+const EARLY_PARTS_VISIBLE = 3
+
 export function MessageReasoningBlock({
   reasoningParts,
   isThinking,
@@ -23,6 +26,7 @@ export function MessageReasoningBlock({
   const [open, setOpen] = useState(isThinking)
   const [partExpansionOverrides, setPartExpansionOverrides] = useState<Record<string, boolean>>({})
   const [longPartIds, setLongPartIds] = useState<Set<string>>(new Set())
+  const [showAllParts, setShowAllParts] = useState(false)
   const wasThinkingRef = useRef(isThinking)
   const latestPartId = reasoningParts.at(-1)?.id
   const stepCount = new Set(reasoningParts.map((part) => part.step).filter((step) => step > 0)).size
@@ -32,6 +36,7 @@ export function MessageReasoningBlock({
   useEffect(() => {
     if (isThinking) {
       setOpen(true)
+      setShowAllParts(false)
     } else if (wasThinkingRef.current) {
       setOpen(false)
     }
@@ -55,6 +60,13 @@ export function MessageReasoningBlock({
     (partId: string) => partExpansionOverrides[partId] ?? (isThinking && partId === latestPartId),
     [isThinking, latestPartId, partExpansionOverrides]
   )
+
+  const shouldHideEarlyParts =
+    isThinking && reasoningParts.length > EARLY_PARTS_THRESHOLD && !showAllParts
+  const hiddenCount = shouldHideEarlyParts ? reasoningParts.length - EARLY_PARTS_VISIBLE : 0
+  const visibleParts = shouldHideEarlyParts
+    ? reasoningParts.slice(-EARLY_PARTS_VISIBLE)
+    : reasoningParts
 
   const allLongPartsExpanded =
     longPartIds.size > 0 && [...longPartIds].every((partId) => isPartExpanded(partId))
@@ -121,7 +133,16 @@ export function MessageReasoningBlock({
             </div>
           )}
           <div className="space-y-3 text-[11px] leading-relaxed">
-            {reasoningParts.map((part) => (
+            {hiddenCount > 0 && (
+              <button
+                type="button"
+                onClick={() => setShowAllParts(true)}
+                className="w-full rounded-md border border-dashed border-border/60 bg-muted/20 px-2 py-1.5 text-center text-[10px] font-medium text-muted-foreground transition-colors hover:bg-foreground/[0.04] hover:text-foreground"
+              >
+                Show {hiddenCount} earlier {hiddenCount === 1 ? 'step' : 'steps'}
+              </button>
+            )}
+            {visibleParts.map((part) => (
               <ReasoningPartSection
                 key={part.id}
                 part={part}
