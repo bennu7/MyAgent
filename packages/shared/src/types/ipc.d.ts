@@ -105,6 +105,7 @@ export interface IpcApi {
         messageId: string
         sessionId?: string
         isReasoning?: boolean
+        isReplace?: boolean
         reasoningPart?: {
           id: string
           step: number

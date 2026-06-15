@@ -4,7 +4,8 @@ import { useResolvedTheme } from '../../hooks/useResolvedTheme'
 import { useElementVisibility } from '../../hooks/useElementVisibility'
 import { RichPreviewShell } from './RichPreviewShell'
 import { RichPreviewError } from './RichPreviewError'
-import { Loader2 } from 'lucide-react'
+import { Loader2, Terminal } from 'lucide-react'
+import { useChatSessionStore } from '../../stores/chat-session-store'
 
 interface MermaidPreviewProps {
   source: string
@@ -224,13 +225,18 @@ export default function MermaidPreview({ source, title }: MermaidPreviewProps) {
   const shellRef = useRef<HTMLDivElement>(null)
   const elementVisible = useElementVisibility(shellRef)
 
+  const activeSessionId = useChatSessionStore((state) => state.activeSessionId)
+  const isRunning = useChatSessionStore((state) =>
+    activeSessionId ? !!state.runningSessionIds[activeSessionId] : false
+  )
+
   const [svgHtml, setSvgHtml] = useState<string>('')
   const [error, setError] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
   const [retryKey, setRetryKey] = useState(0)
 
   useEffect(() => {
-    if (!elementVisible) return
+    if (!elementVisible || isRunning) return
 
     let isMounted = true
 
@@ -335,10 +341,36 @@ export default function MermaidPreview({ source, title }: MermaidPreviewProps) {
     return () => {
       isMounted = false
     }
-  }, [source, resolvedTheme, elementVisible, retryKey])
+  }, [source, resolvedTheme, elementVisible, retryKey, isRunning])
 
   const handleRetry = () => {
     setRetryKey((prev) => prev + 1)
+  }
+
+  // Live Editor Preview during active agent streaming
+  if (isRunning) {
+    return (
+      <div className="w-full my-4 rounded-xl border border-border bg-muted/20 overflow-hidden shadow-sm">
+        {/* Editor Header */}
+        <div className="flex items-center justify-between border-b border-border bg-panel/60 px-4 py-2.5 text-xs select-none">
+          <div className="flex items-center gap-2 text-muted-foreground font-medium">
+            <Terminal className="h-4.5 w-4.5 text-accent" />
+            <span className="font-mono text-foreground/90">diagram.mmd</span>
+          </div>
+          <span className="text-[10px] uppercase tracking-wider font-semibold text-accent bg-accent/10 border border-accent/25 px-2 py-0.5 rounded-full animate-pulse">
+            Streaming...
+          </span>
+        </div>
+        {/* Code Block Container */}
+        <div className="p-4 font-mono text-[13px] text-foreground/85 leading-relaxed bg-background/40 overflow-x-auto whitespace-pre select-all max-h-72 scrollbar-thin">
+          {source}
+        </div>
+        {/* Info Footer */}
+        <div className="px-4 py-2 border-t border-border bg-panel/20 text-[10px] text-muted-foreground/80 italic text-right select-none">
+          Interactive diagram will render once the response completes
+        </div>
+      </div>
+    )
   }
 
   // Fallback if not visible yet (IntersectionObserver lazy-load)

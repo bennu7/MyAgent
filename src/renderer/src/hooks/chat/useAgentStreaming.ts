@@ -1,5 +1,5 @@
 import { useEffect } from 'react'
-import type { ToolCall, ReasoningPart } from '../../types/chat'
+import type { ToolCall, ReasoningPart, Message } from '../../types/chat'
 import { useChatSessionStore } from '../../stores/chat-session-store'
 import { useSettingsStore } from '../../stores/settings-store'
 import { useProjectStore } from '../../stores/project-store'
@@ -14,6 +14,35 @@ interface UseAgentStreamingOptions {
   setLiveToolCalls: (assistantMsgId: string, toolCalls: ToolCall[]) => void
   replacePersistedToolCalls: (persistedId: string, toolCalls: ToolCall[]) => void
   refreshTokenBase?: () => void
+}
+
+function updateMessageReasoning(
+  msg: Message,
+  data: { reasoningPart?: ReasoningPart; chunk: string }
+): Message {
+  if (data.reasoningPart) {
+    const part = data.reasoningPart
+    const exists = msg.reasoningParts?.some((p) => p.id === part.id)
+    const newParts = exists
+      ? msg.reasoningParts!.map((p) => (p.id === part.id ? part : p))
+      : [...(msg.reasoningParts || []), part]
+
+    const newReasoning = newParts
+      .map((p) => p.content)
+      .filter(Boolean)
+      .join('\n\n')
+
+    return {
+      ...msg,
+      reasoningParts: newParts,
+      reasoning: newReasoning
+    }
+  } else {
+    return {
+      ...msg,
+      reasoning: (msg.reasoning || '') + data.chunk
+    }
+  }
 }
 
 /**
@@ -49,6 +78,7 @@ export function useAgentStreaming({
         messageId: string
         sessionId?: string
         isReasoning?: boolean
+        isReplace?: boolean
         reasoningPart?: ReasoningPart
       }) => {
         const sid = data.sessionId || activeSessionId
@@ -56,21 +86,18 @@ export function useAgentStreaming({
         const assistantMsgId = activeAssistantMsgIdsRef.current[sid]
         if (assistantMsgId) {
           updateSessionMessages(sid, (prev) =>
-            prev.map((msg) =>
-              msg.id === assistantMsgId
-                ? data.isReasoning
-                  ? data.reasoningPart
-                    ? {
-                        ...msg,
-                        reasoningParts: [...(msg.reasoningParts || []), data.reasoningPart],
-                        reasoning: [msg.reasoning, data.reasoningPart.content]
-                          .filter(Boolean)
-                          .join('\n\n')
-                      }
-                    : { ...msg, reasoning: (msg.reasoning || '') + data.chunk }
-                  : { ...msg, content: msg.content + data.chunk }
-                : msg
-            )
+            prev.map((msg) => {
+              if (msg.id !== assistantMsgId) return msg
+
+              if (data.isReasoning) {
+                return updateMessageReasoning(msg, data)
+              } else {
+                return {
+                  ...msg,
+                  content: data.isReplace ? data.chunk : msg.content + data.chunk
+                }
+              }
+            })
           )
         }
       }
