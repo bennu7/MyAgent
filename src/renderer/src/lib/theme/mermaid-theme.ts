@@ -21,7 +21,7 @@ export function getMermaidTheme(): MermaidTheme {
   const surfaceAlt = getCSSVar('--muted', isDark ? '#27272a' : '#f4f4f5')
   const fg = getCSSVar('--foreground', isDark ? '#f4f4f5' : '#09090b')
   const mutedFg = getCSSVar('--muted-foreground', '#a1a1aa')
-  const accent = getCSSVar('--accent', '#10b981')
+  const accent = getCSSVar('--accent', '#3f3f46')
   const border = getCSSVar('--border', isDark ? '#3f3f46' : '#d4d4d8')
   const bg = getCSSVar('--background', isDark ? '#09090b' : '#ffffff')
 
@@ -31,12 +31,14 @@ export function getMermaidTheme(): MermaidTheme {
       fontFamily: "'Inter', system-ui, -apple-system, sans-serif",
       background: bg,
 
-      // Primary nodes — dark/light surface fill, accent border, high-contrast text
+      // Primary nodes — dark/light surface fill, subtle border, high-contrast text.
+      // nodeBorder uses --border (not accent) so the default node looks calm;
+      // accent is reserved for highlighted/important nodes via inline style.
       primaryColor: surface,
-      primaryBorderColor: accent,
+      primaryBorderColor: border,
       primaryTextColor: fg,
       mainBkg: surface,
-      nodeBorder: accent,
+      nodeBorder: border,
       nodeTextColor: fg,
 
       // Secondary nodes — alternate surface so adjacent nodes stay distinguishable

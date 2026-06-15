@@ -133,6 +133,90 @@ function fixFlowchartSubgraphRefs(source: string): string {
 }
 
 /**
+ * Remaps AI-generated saturated node fill colors in `style` directives to a calm,
+ * muted palette that reads well on dark and light surfaces.
+ *
+ * Models often emit vivid fills like `#ff6b6b` or `#ffa502` which clash with our
+ * dark surfaces. We parse each hex fill, classify its hue bucket (red/orange/amber/
+ * green/blue/purple/neutral), and replace it with a desaturated, theme-aware
+ * equivalent that preserves the semantic intent without visual harshness.
+ * Only `style <id> fill:#...` lines are affected; `color:` (text) is left alone
+ * when calmer fills ensure adequate contrast automatically.
+ */
+function remapSaturatedFills(source: string, isDark: boolean): string {
+  // Calm palette: [dark-mode fill, light-mode fill] per hue bucket
+  const palette: Record<string, [string, string]> = {
+    red: ['#4a1c1c', '#fee2e2'],
+    orange: ['#3d2010', '#ffedd5'],
+    amber: ['#3b2a10', '#fef3c7'],
+    yellow: ['#2f2a10', '#fefce8'],
+    green: ['#0f2a1e', '#dcfce7'],
+    teal: ['#0f2a28', '#ccfbf1'],
+    cyan: ['#0e2533', '#cffafe'],
+    blue: ['#0f1f3d', '#dbeafe'],
+    indigo: ['#1a1a3e', '#e0e7ff'],
+    purple: ['#28103d', '#f3e8ff'],
+    pink: ['#3d1028', '#fce7f3'],
+    neutral: ['#27272a', '#f4f4f5']
+  }
+  const calmText = isDark ? '#e4e4e7' : '#1c1917' // zinc-200 / stone-900 — always legible
+
+  function classifyHex(hex: string): string {
+    const r = parseInt(hex.slice(1, 3), 16)
+    const g = parseInt(hex.slice(3, 5), 16)
+    const b = parseInt(hex.slice(5, 7), 16)
+    const max = Math.max(r, g, b)
+    const min = Math.min(r, g, b)
+    const sat = max === 0 ? 0 : (max - min) / max
+    if (sat < 0.2) return 'neutral' // near-gray, keep as neutral
+    const h = (() => {
+      if (max === r) return (60 * ((g - b) / (max - min)) + 360) % 360
+      if (max === g) return 60 * ((b - r) / (max - min)) + 120
+      return 60 * ((r - g) / (max - min)) + 240
+    })()
+    if (h < 15 || h >= 345) return 'red'
+    if (h < 40) return 'orange'
+    if (h < 65) return 'amber'
+    if (h < 85) return 'yellow'
+    if (h < 165) return 'green'
+    if (h < 185) return 'teal'
+    if (h < 200) return 'cyan'
+    if (h < 255) return 'blue'
+    if (h < 280) return 'indigo'
+    if (h < 320) return 'purple'
+    if (h < 345) return 'pink'
+    return 'neutral'
+  }
+
+  // Only transform `style <id> ...` lines; leave other lines untouched.
+  // - fill:   remap saturated hex → calm palette
+  // - color:  always force calmText (handles both 6-digit and 3-digit hex, and named like #000)
+  // - stroke: remap saturated hex → calm border (muted variant of the fill bucket)
+  const calmBorder = isDark ? '#3f3f46' : '#d4d4d8' // zinc-700 / zinc-300 — neutral subtle border
+  return source.replace(/^(\s*style\s+\S+\s+.*)$/gm, (line) => {
+    return line
+      .replace(/\bfill:(#[0-9a-fA-F]{3,6})\b/g, (_m, hex) => {
+        const full =
+          hex.length === 4 ? `#${hex[1]}${hex[1]}${hex[2]}${hex[2]}${hex[3]}${hex[3]}` : hex
+        const bucket = classifyHex(full)
+        const [darkFill, lightFill] = palette[bucket]
+        return `fill:${isDark ? darkFill : lightFill}`
+      })
+      .replace(/\bcolor:(#[0-9a-fA-F]{3,6}|[a-z]+)\b/g, `color:${calmText}`)
+      .replace(/\bstroke:(#[0-9a-fA-F]{3,6})\b/g, (_m, hex) => {
+        const full =
+          hex.length === 4 ? `#${hex[1]}${hex[1]}${hex[2]}${hex[2]}${hex[3]}${hex[3]}` : hex
+        const bucket = classifyHex(full)
+        // For neutral strokes keep a neutral border; for coloured strokes use a dim tint
+        if (bucket === 'neutral') return `stroke:${calmBorder}`
+        const [darkFill, lightFill] = palette[bucket]
+        // Use fill colour at reduced opacity by mixing toward surface — just use fill as stroke for consistency
+        return `stroke:${isDark ? darkFill : lightFill}`
+      })
+  })
+}
+
+/**
  * Renders a Mermaid diagram source string as an interactive SVG preview with dynamic theme sync.
  */
 export default function MermaidPreview({ source, title }: MermaidPreviewProps) {
@@ -172,19 +256,25 @@ export default function MermaidPreview({ source, title }: MermaidPreviewProps) {
 
         // Generate unique alphanumeric ID (Mermaid requires it starts with a letter)
         const cleanId = `mermaid-${Math.random().toString(36).substring(2, 9)}`
+        const isDarkTheme = resolvedTheme === 'dark' || resolvedTheme === 'dim'
 
         // Repair common model mistakes (subgraph linked by spaced title) before anything else
         const repairedSource = fixFlowchartSubgraphRefs(source)
 
+        // Remap AI-generated saturated node colors to calm theme-aware palette.
+        // Models commonly emit high-saturation fills like #ff6b6b or #ffa502 which look
+        // harsh against our dark surfaces. We classify the hue bucket of each fill and
+        // replace it with a muted, on-theme equivalent while preserving semantic intent.
+        const calmSource = remapSaturatedFills(repairedSource, isDarkTheme)
+
         // Preprocess source text to automatically wrap long labels (exceeding 25 chars)
-        const processedSource = preprocessMermaidSource(repairedSource, 25)
+        const processedSource = preprocessMermaidSource(calmSource, 25)
 
         // Recolor inline `rect rgb(...)` / `rgba(...)` background blocks. Models often emit
         // these to group sequence-diagram sections, but hardcoded light fills render the
         // light message text unreadable on dark themes (and vice-versa). Swap them for a
         // subtle, theme-aware translucent tint that preserves the grouping cue while
         // keeping text legible.
-        const isDarkTheme = resolvedTheme === 'dark' || resolvedTheme === 'dim'
         const themedSource = processedSource.replace(
           /\brect\s+rgba?\([^)]*\)/gi,
           isDarkTheme ? 'rect rgba(255, 255, 255, 0.045)' : 'rect rgba(0, 0, 0, 0.045)'
@@ -205,6 +295,27 @@ export default function MermaidPreview({ source, title }: MermaidPreviewProps) {
           /<foreignObject\b/gi,
           '<foreignObject style="overflow: visible !important;" overflow="visible"'
         )
+
+        // Inject distinct alternating background tints on subgraphs (clusters) that have
+        // no explicit fill set. Mermaid renders clusters as <g class="cluster"> with a
+        // <rect> inside. We append a <style> block inside the SVG that paints each
+        // nth-of-type cluster rect with a subtle, theme-aware surface tint so nested
+        // subgraphs are visually distinct without needing AI-authored style lines.
+        const clusterTints = isDarkTheme
+          ? ['rgba(30,30,40,0.6)', 'rgba(20,30,25,0.6)', 'rgba(30,20,25,0.6)', 'rgba(20,25,35,0.6)']
+          : [
+              'rgba(241,245,249,0.8)',
+              'rgba(240,253,244,0.8)',
+              'rgba(253,242,248,0.8)',
+              'rgba(239,246,255,0.8)'
+            ]
+        const clusterStyle = clusterTints
+          .map(
+            (color, i) =>
+              `g.cluster:nth-of-type(${clusterTints.length}n+${i + 1}) > rect { fill: ${color} !important; }`
+          )
+          .join(' ')
+        svg = svg.replace('</svg>', `<style>${clusterStyle}</style></svg>`)
 
         if (isMounted) {
           setSvgHtml(svg)
