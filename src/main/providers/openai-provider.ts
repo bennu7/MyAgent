@@ -9,6 +9,7 @@ import type {
   ToolCall
 } from './types'
 import { toolRegistry } from '../tools/tool-registry'
+import { resolveModelTypeFromCapabilities } from '../agent/model-capabilities'
 import { firstNonBlank } from './reasoning-utils'
 
 const CURATED_MODELS = ['gpt-4o', 'gpt-4o-mini', 'o3-mini', 'o1-mini']
@@ -101,7 +102,7 @@ export class OpenAIProvider implements ModelProvider {
       'o1-mini': 128000,
       o1: 200000
     }
-    return CURATED_MODELS.map((id) => ({
+    const curated = CURATED_MODELS.map((id) => ({
       id,
       name: id,
       displayName: id,
@@ -110,6 +111,28 @@ export class OpenAIProvider implements ModelProvider {
       type: id.includes('gpt-4o') || id === 'o1' ? ('vision' as const) : ('text' as const),
       contextWindow: limits[id] || 128000
     }))
+
+    try {
+      const { customModelService } = await import('../services/custom-model-service')
+      const customModels = customModelService
+        .listCustomModels()
+        .filter((m) => m.provider === 'openai')
+      const manual = customModels.map((m) => ({
+        id: m.model_id,
+        name: m.model_id,
+        displayName: m.display_name,
+        description: 'Manual OpenAI Model',
+        supportedMethods: ['generateContent'],
+        type: resolveModelTypeFromCapabilities(m.capabilities),
+        contextWindow: 128000
+      }))
+      const manualIds = new Set(manual.map((m) => m.id))
+      const uniqueCurated = curated.filter((m) => !manualIds.has(m.id))
+      return [...manual, ...uniqueCurated]
+    } catch (error) {
+      console.error('Error loading custom OpenAI models:', error)
+      return curated
+    }
   }
 
   async generate(req: GenerateRequest): Promise<GenerateResult> {

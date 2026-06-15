@@ -11,6 +11,7 @@ import type {
   ToolCall
 } from './types'
 import { toolRegistry } from '../tools/tool-registry'
+import { resolveModelTypeFromCapabilities } from '../agent/model-capabilities'
 
 const CURATED_MODELS = [
   'gemini-2.5-flash',
@@ -160,9 +161,36 @@ export class GeminiProvider implements ModelProvider {
   }
 
   async listModels(): Promise<ModelInfo[]> {
+    let manualModels: ModelInfo[] = []
+    try {
+      const { customModelService } = await import('../services/custom-model-service')
+      const customModels = customModelService
+        .listCustomModels()
+        .filter((m) => m.provider === 'gemini')
+      manualModels = customModels.map((m) => ({
+        id: m.model_id,
+        name: m.model_id,
+        displayName: m.display_name,
+        description: 'Manual Gemini Model',
+        supportedMethods: ['generateContent'],
+        type: resolveModelTypeFromCapabilities(m.capabilities),
+        contextWindow: 1000000
+      }))
+    } catch (error) {
+      console.error('Error loading custom Gemini models:', error)
+    }
+
     const apiKey = getApiKey()
-    if (!apiKey) return []
-    return fetchModelsViaRest(apiKey)
+    if (!apiKey) return manualModels
+    try {
+      const fetched = await fetchModelsViaRest(apiKey)
+      const manualIds = new Set(manualModels.map((m) => m.id))
+      const uniqueFetched = fetched.filter((m) => !manualIds.has(m.id))
+      return [...manualModels, ...uniqueFetched]
+    } catch (error) {
+      console.error('Error fetching dynamic Gemini models:', error)
+      return manualModels
+    }
   }
 
   async generate(req: GenerateRequest): Promise<GenerateResult> {

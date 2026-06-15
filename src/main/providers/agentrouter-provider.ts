@@ -8,6 +8,7 @@ import type {
   ToolCall
 } from './types'
 import { toolRegistry } from '../tools/tool-registry'
+import { resolveModelTypeFromCapabilities } from '../agent/model-capabilities'
 import { tokenManager } from '../services/token-manager'
 import {
   AGENTROUTER_MAX_TOOL_MESSAGE_CHARS,
@@ -184,8 +185,27 @@ export class AgentRouterProvider implements ModelProvider {
   }
 
   async listModels(): Promise<ModelInfo[]> {
+    let manualModels: ModelInfo[] = []
+    try {
+      const { customModelService } = await import('../services/custom-model-service')
+      const customModels = customModelService
+        .listCustomModels()
+        .filter((m) => m.provider === 'agentrouter')
+      manualModels = customModels.map((m) => ({
+        id: m.model_id,
+        name: m.model_id,
+        displayName: m.display_name,
+        description: 'Manual AgentRouter Model',
+        supportedMethods: ['generateContent'],
+        type: resolveModelTypeFromCapabilities(m.capabilities),
+        contextWindow: 128000
+      }))
+    } catch (error) {
+      console.error('Error loading custom AgentRouter models:', error)
+    }
+
     const apiKey = getApiKey('agentrouter-api-key')
-    if (!apiKey) return []
+    if (!apiKey) return manualModels
 
     try {
       const response = await fetch('https://agentrouter.org/v1/models', {
@@ -213,7 +233,7 @@ export class AgentRouterProvider implements ModelProvider {
         }>
       }
 
-      return data.data.map((model) => {
+      const fetched = data.data.map((model) => {
         const registered = AGENTROUTER_MODEL_REGISTRY[model.id]
         const contextWindow = registered ? registered.contextWindow : 128000
         const maxOutput = registered ? registered.maxOutput : undefined
@@ -223,14 +243,19 @@ export class AgentRouterProvider implements ModelProvider {
           displayName: model.id,
           description: `Context: ${contextWindow.toLocaleString()} tokens (Owned by: ${model.owned_by || 'custom'})`,
           supportedMethods: ['generateContent'],
-          type: 'text' as const,
+          type: 'text' as const, // default text from API listing, fallback heuristic will handle vision if applicable
           contextWindow,
           maxOutput
         }
       })
+
+      const manualIds = new Set(manualModels.map((m) => m.id))
+      const uniqueFetched = fetched.filter((m) => !manualIds.has(m.id))
+
+      return [...manualModels, ...uniqueFetched]
     } catch (error) {
       console.error('Error fetching AgentRouter models:', error)
-      return []
+      return manualModels
     }
   }
 

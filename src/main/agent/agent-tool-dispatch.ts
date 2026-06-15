@@ -115,7 +115,6 @@ export async function dispatchToolCalls(
       console.log(`Agent execution cancelled before tool call ${tc.name}`)
       throw new Error('Agent execution cancelled by user')
     }
-    console.log(`Tool call [step ${context.steps + 1}]: ${tc.name}`)
     logToolCall(context.agentId, context.steps + 1, tc.name, tc.args)
 
     context.event.emit('agent:tool-call', {

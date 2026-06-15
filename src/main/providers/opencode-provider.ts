@@ -7,8 +7,8 @@ import type {
   Message,
   ToolCall
 } from './types'
+import { resolveModelTypeFromCapabilities } from '../agent/model-capabilities'
 import { toolRegistry } from '../tools/tool-registry'
-import { customModelService } from '../services/custom-model-service'
 import { firstNonBlank, shouldPreserveReasoningContent } from './reasoning-utils'
 
 export function messageToOpenCodeMessage(msg: Message): Record<string, unknown> {
@@ -82,6 +82,7 @@ export class OpenCodeProvider implements ModelProvider {
 
   async listModels(): Promise<ModelInfo[]> {
     try {
+      const { customModelService } = await import('../services/custom-model-service')
       // Load manual models from SQLite custom_models table
       const customModels = customModelService
         .listCustomModels()
@@ -94,7 +95,7 @@ export class OpenCodeProvider implements ModelProvider {
           displayName: m.display_name,
           description: 'Manual OpenCode Model',
           supportedMethods: ['generateContent'],
-          type: 'text' as const,
+          type: resolveModelTypeFromCapabilities(m.capabilities),
           contextWindow: registered ? registered.contextWindow : 128000
         }
       })

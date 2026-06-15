@@ -1,4 +1,4 @@
-import { vi, describe, expect, it } from 'vitest'
+import { vi, describe, expect, it, beforeEach } from 'vitest'
 import { Message } from '../../providers/types'
 
 // Mock database
@@ -7,11 +7,14 @@ let mockModel1 = 'model-vision-1'
 let mockModel2 = 'model-vision-2'
 let mockTimeoutMs = '500'
 
+// Mock database cache
+const mockCache = new Map<string, string>()
+
 vi.mock('../../db', () => ({
   default: {
     prepare: vi.fn().mockImplementation((query) => {
       return {
-        get: vi.fn().mockImplementation(() => {
+        get: vi.fn().mockImplementation((...args) => {
           if (query.includes('vision-fallback-enabled')) {
             return { value: mockEnabledSetting }
           }
@@ -33,9 +36,26 @@ vi.mock('../../db', () => ({
           if (query.includes('auto-route-enabled')) {
             return { value: 'false' }
           }
+          if (query.includes('FROM image_description_cache')) {
+            const hash = args[0]
+            const modelId = args[1]
+            const key = `${hash}:${modelId}`
+            if (mockCache.has(key)) {
+              return { description: mockCache.get(key) }
+            }
+            return undefined
+          }
           return undefined
         }),
-        run: vi.fn().mockReturnValue({ changes: 1 }),
+        run: vi.fn().mockImplementation((...args) => {
+          if (query.includes('image_description_cache')) {
+            const hash = args[0]
+            const modelId = args[1]
+            const desc = args[2]
+            mockCache.set(`${hash}:${modelId}`, desc)
+          }
+          return { changes: 1 }
+        }),
         all: vi.fn().mockReturnValue([])
       }
     })
@@ -146,6 +166,10 @@ vi.mock('../message-helpers', () => ({
 import { agentRuntime } from '../agent-runtime'
 
 describe('Vision Fallback Chain', () => {
+  beforeEach(() => {
+    mockCache.clear()
+  })
+
   it('triggers fallback and successfully describes the image using Model 1', async () => {
     mockEnabledSetting = 'true'
     mockModel1 = 'model-vision-1'
@@ -229,5 +253,40 @@ describe('Vision Fallback Chain', () => {
 
     const callArgs = mockTextProvider.generate.mock.calls[0][0]
     expect(callArgs.messages[0].content).toContain('Description from Model 2')
+  })
+
+  it('hits cache instead of calling the provider if description exists in cache', async () => {
+    mockEnabledSetting = 'true'
+    mockModel1 = 'model-vision-1'
+    mockModel2 = 'model-vision-2'
+
+    // Seed the cache in mock db
+    const { createHash } = await import('crypto')
+    const buffer = Buffer.from('fakebase64', 'base64')
+    const sha256Hash = createHash('sha256').update(buffer).digest('hex')
+    const key = `${sha256Hash}:model-vision-1`
+    mockCache.set(key, 'Cached description of the image')
+
+    mockTextProvider.generate.mockClear()
+    mockVisionProvider1.generate.mockClear()
+
+    await agentRuntime.execute(null, {
+      agentId: 'executor-agent',
+      model: 'text-model-only',
+      prompt: 'Describe this image',
+      messageId: 'msg-124',
+      sessionId: 'sess-123',
+      projectId: 'proj-123',
+      images: [{ mimeType: 'image/png', data: 'fakebase64', fileName: 'test.png' }]
+    })
+
+    // Vision provider 1 should NOT have been called because of cache hit
+    expect(mockVisionProvider1.generate).not.toHaveBeenCalled()
+    // Main text provider should have been called
+    expect(mockTextProvider.generate).toHaveBeenCalled()
+
+    const callArgs = mockTextProvider.generate.mock.calls[0][0]
+    expect(callArgs.messages[0].content).toContain('[Image Analysis Context]')
+    expect(callArgs.messages[0].content).toContain('Cached description of the image')
   })
 })

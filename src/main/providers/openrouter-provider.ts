@@ -7,8 +7,8 @@ import type {
   Message,
   ToolCall
 } from './types'
+import { resolveModelTypeFromCapabilities } from '../agent/model-capabilities'
 import { toolRegistry } from '../tools/tool-registry'
-import { customModelService } from '../services/custom-model-service'
 import { firstNonBlank } from './reasoning-utils'
 
 export function messageToOpenRouterMessages(msg: Message): Record<string, unknown>[] {
@@ -89,6 +89,7 @@ export class OpenRouterProvider implements ModelProvider {
   async listModels(): Promise<ModelInfo[]> {
     let manualModels: ModelInfo[] = []
     try {
+      const { customModelService } = await import('../services/custom-model-service')
       const customModels = customModelService
         .listCustomModels()
         .filter((m) => m.provider === 'openrouter')
@@ -98,7 +99,7 @@ export class OpenRouterProvider implements ModelProvider {
         displayName: m.display_name,
         description: 'Manual OpenRouter Model',
         supportedMethods: ['generateContent'],
-        type: 'text' as const,
+        type: resolveModelTypeFromCapabilities(m.capabilities),
         contextWindow: 128000
       }))
     } catch (error) {
@@ -152,10 +153,10 @@ export class OpenRouterProvider implements ModelProvider {
         outputPrice: model.pricing?.completion ? parseFloat(model.pricing.completion) : undefined
       }))
 
-      const fetchedIds = new Set(fetchedModels.map((m) => m.id))
-      const uniqueManual = manualModels.filter((m) => !fetchedIds.has(m.id))
+      const manualIds = new Set(manualModels.map((m) => m.id))
+      const uniqueFetched = fetchedModels.filter((m) => !manualIds.has(m.id))
 
-      return [...uniqueManual, ...fetchedModels]
+      return [...manualModels, ...uniqueFetched]
     } catch (error) {
       console.error('Error fetching OpenRouter models:', error)
       return manualModels

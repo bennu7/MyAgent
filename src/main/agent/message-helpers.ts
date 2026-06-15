@@ -7,6 +7,9 @@ import { buildCompactSummaryContent } from '../../../packages/shared/src/compact
 import type { Message } from '../providers/types'
 import { trimMessagesToBudget } from './message-budget'
 import { summarizeRows } from './summarizer'
+import * as fs from 'fs'
+import { join } from 'path'
+import * as os from 'os'
 
 /**
  * Safely parses tool arguments from various types (JSON string or object).
@@ -101,7 +104,23 @@ export function rehydrateHistory(history: ConversationRow[]): Message[] {
             msgObj.contentParts = [
               { type: 'text', text: row.content || '' },
               ...parsed.map((att: any) => {
-                const rawBase64 = att.dataUrl?.split(',')[1] || att.dataUrl || ''
+                let rawBase64 = ''
+                if (att.dataUrl && att.dataUrl.startsWith('myagent-attachment://')) {
+                  try {
+                    const hash = att.dataUrl.replace('myagent-attachment://', '')
+                    const filePath = join(os.homedir(), '.myagent', 'attachments', `${hash}.webp`)
+                    if (fs.existsSync(filePath)) {
+                      const buffer = fs.readFileSync(filePath)
+                      rawBase64 = buffer.toString('base64')
+                    } else {
+                      console.warn(`Attachment file not found during rehydrateHistory: ${filePath}`)
+                    }
+                  } catch (err) {
+                    console.error('Error rehydrating attachment from disk:', err)
+                  }
+                } else {
+                  rawBase64 = att.dataUrl?.split(',')[1] || att.dataUrl || ''
+                }
                 return {
                   type: 'image' as const,
                   mimeType: att.mimeType || 'image/png',

@@ -1,3 +1,7 @@
+import { createHash } from 'crypto'
+import * as fs from 'fs'
+import { join } from 'path'
+import * as os from 'os'
 import db from '../db'
 import { conversationService } from '../services/conversation-service'
 import { tokenManager } from '../services/token-manager'
@@ -101,6 +105,36 @@ export function resolveExecutionModel({
 }
 
 /**
+ * Helper to determine if a prompt is generic (e.g. asking to describe the image generally)
+ * or specific (e.g. asking for specific details, text, values, uptime, errors).
+ */
+export function isQueryGeneric(prompt: string): boolean {
+  if (!prompt) return true
+  const p = prompt.toLowerCase().trim().replace(/[?.!]/g, '')
+  const genericPhrases = [
+    'itu apa',
+    'ini apa',
+    'apa ini',
+    'apa itu',
+    'jelaskan',
+    'jelaskan gambar',
+    'jelaskan gambar ini',
+    'describe',
+    'describe this',
+    'describe this image',
+    'describe image',
+    'what is this',
+    'what is in this picture',
+    'what is this image',
+    'what is in this image',
+    'show me what is this',
+    'read this',
+    'baca ini'
+  ]
+  return genericPhrases.includes(p) || p.length < 5
+}
+
+/**
  * Orchestrator class managing the agentic loop execution run.
  * Delegates session tracking, tool execution dispatching, and streaming responses
  * to smaller, specialized sub-modules.
@@ -171,6 +205,30 @@ class AgentRuntime {
       const availableModels = await loadAvailableModels()
       const isVisionCapable = isModelVisionCapable(selectedModel, availableModels)
 
+      // Decode any attachment urls from renderer back to base64
+      if (images && images.length > 0) {
+        images = images.map((img) => {
+          if (img.data && img.data.startsWith('myagent-attachment://')) {
+            try {
+              const hash = img.data.replace('myagent-attachment://', '')
+              const filePath = join(os.homedir(), '.myagent', 'attachments', `${hash}.webp`)
+              if (fs.existsSync(filePath)) {
+                const buffer = fs.readFileSync(filePath)
+                return {
+                  ...img,
+                  data: buffer.toString('base64')
+                }
+              } else {
+                console.warn(`Attachment file not found during agent execute: ${filePath}`)
+              }
+            } catch (err) {
+              console.error('Error loading attachment from disk in agent execute:', err)
+            }
+          }
+          return img
+        })
+      }
+
       let currentPrompt = prompt
       let currentImages = images || []
 
@@ -212,95 +270,155 @@ class AgentRuntime {
             )
           }
 
-          let descriptionResult = ''
-          let fallbackSuccess = false
+          const imageDescriptions: string[] = []
+          const imageHashes: string[] = []
+          let allImagesSuccess = true
           let lastError: Error | null = null
 
-          for (const fallbackModel of fallbackChain) {
-            if (abortController.signal.aborted) {
-              throw new Error('Agent execution was aborted')
-            }
+          for (let idx = 0; idx < currentImages.length; idx++) {
+            const img = currentImages[idx]
+            const buffer = Buffer.from(img.data, 'base64')
+            const sha256Hash = createHash('sha256').update(buffer).digest('hex')
+            imageHashes.push(sha256Hash)
 
-            console.log(
-              `[MULTIMODAL_FLOW] Vision fallback: Attempting to describe image(s) using model "${fallbackModel}" with timeout ${timeoutMs}ms...`
-            )
+            let imgDescription = ''
+            let imgSuccess = false
 
-            let timeoutId: NodeJS.Timeout | undefined
-            const fallbackAbortController = new AbortController()
-
-            const onParentAbort = () => {
-              fallbackAbortController.abort()
-            }
-            abortController.signal.addEventListener('abort', onParentAbort)
-
-            try {
-              const fallbackProvider = providerGateway.getProviderForModel(fallbackModel)
-              if (!fallbackProvider) {
-                throw new Error(`No provider found for fallback model: ${fallbackModel}`)
-              }
-
-              const fallbackPrompt = `Describe the key visible elements, text, code, or structure in the image(s) concisely. Keep the description direct and brief so a text-only AI model can understand it, without introductory or concluding remarks.`
-
-              const fallbackMessages: Message[] = [
-                {
-                  role: 'user',
-                  content: fallbackPrompt,
-                  contentParts: [
-                    { type: 'text', text: fallbackPrompt },
-                    ...currentImages.map((img) => ({
-                      type: 'image' as const,
-                      mimeType: img.mimeType,
-                      data: img.data
-                    }))
-                  ]
-                }
-              ]
-
-              // Call generating description with timeout and custom abort signal
-              const generatePromise = fallbackProvider.generate({
-                model: fallbackModel,
-                messages: fallbackMessages,
-                signal: fallbackAbortController.signal
-              })
-
-              const timeoutPromise = new Promise<never>((_, reject) => {
-                timeoutId = setTimeout(() => {
-                  fallbackAbortController.abort()
-                  reject(
-                    new Error(
-                      `Vision fallback request to model "${fallbackModel}" timed out after ${timeoutMs}ms`
-                    )
+            // Try to find cached description in order of fallback chain models only if the prompt is generic
+            let cacheHitModel = ''
+            const isGeneric = isQueryGeneric(prompt)
+            if (isGeneric) {
+              for (const fallbackModel of fallbackChain) {
+                const cached = db
+                  .prepare(
+                    'SELECT description FROM image_description_cache WHERE image_hash = ? AND model_id = ?'
                   )
-                }, timeoutMs)
-              })
-
-              const result = await Promise.race([generatePromise, timeoutPromise])
-
-              if (result && result.text) {
-                descriptionResult = result.text.trim()
-                fallbackSuccess = true
-                console.log(
-                  `[MULTIMODAL_FLOW] Vision fallback: Successfully described image(s) using model "${fallbackModel}". Description length: ${descriptionResult.length} chars.`
-                )
-                break
-              } else {
-                throw new Error('Fallback model returned empty response')
+                  .get(sha256Hash, fallbackModel) as { description: string } | undefined
+                if (cached && cached.description) {
+                  imgDescription = cached.description
+                  imgSuccess = true
+                  cacheHitModel = fallbackModel
+                  break
+                }
               }
-            } catch (err: any) {
-              console.warn(
-                `[MULTIMODAL_FLOW] Vision fallback model "${fallbackModel}" failed:`,
-                err.message || err
+            }
+
+            if (imgSuccess) {
+              console.log(
+                `[MULTIMODAL_FLOW] Vision fallback: Cache hit for image #${idx + 1} (${img.fileName || 'Image'}) using model "${cacheHitModel}".`
               )
-              lastError = err instanceof Error ? err : new Error(String(err))
-            } finally {
-              if (timeoutId) {
-                clearTimeout(timeoutId)
+              imageDescriptions.push(imgDescription)
+              continue
+            }
+
+            // Cache miss - query the fallback models
+            for (let chainIdx = 0; chainIdx < fallbackChain.length; chainIdx++) {
+              const fallbackModel = fallbackChain[chainIdx]
+              if (abortController.signal.aborted) {
+                throw new Error('Agent execution was aborted')
               }
-              abortController.signal.removeEventListener('abort', onParentAbort)
+
+              // Use user-configured fallback timeout for all models in the chain
+              const currentModelTimeoutMs = timeoutMs
+
+              console.log(
+                `[MULTIMODAL_FLOW] Vision fallback: Cache miss for image #${idx + 1}. Attempting to describe using model "${fallbackModel}" with timeout ${currentModelTimeoutMs}ms...`
+              )
+
+              let timeoutId: NodeJS.Timeout | undefined
+              const fallbackAbortController = new AbortController()
+
+              const onParentAbort = () => {
+                fallbackAbortController.abort()
+              }
+              abortController.signal.addEventListener('abort', onParentAbort)
+
+              try {
+                const fallbackProvider = providerGateway.getProviderForModel(fallbackModel)
+                if (!fallbackProvider) {
+                  throw new Error(`No provider found for fallback model: ${fallbackModel}`)
+                }
+
+                const promptDetail = prompt
+                  ? ` Focus especially on answering or capturing any details related to the user's query: "${prompt}".`
+                  : ''
+                const fallbackPrompt = `Describe the key visible elements, text, code, or structure in the image concisely. Keep the description direct and brief so a text-only AI model can understand it, without introductory or concluding remarks.${promptDetail}`
+
+                const fallbackMessages: Message[] = [
+                  {
+                    role: 'user',
+                    content: fallbackPrompt,
+                    contentParts: [
+                      { type: 'text', text: fallbackPrompt },
+                      {
+                        type: 'image' as const,
+                        mimeType: img.mimeType,
+                        data: img.data
+                      }
+                    ]
+                  }
+                ]
+
+                const generatePromise = fallbackProvider.generate({
+                  model: fallbackModel,
+                  messages: fallbackMessages,
+                  signal: fallbackAbortController.signal
+                })
+
+                const timeoutPromise = new Promise<never>((_, reject) => {
+                  timeoutId = setTimeout(() => {
+                    fallbackAbortController.abort()
+                    reject(
+                      new Error(
+                        `Vision fallback request to model "${fallbackModel}" timed out after ${currentModelTimeoutMs}ms`
+                      )
+                    )
+                  }, currentModelTimeoutMs)
+                })
+
+                const result = await Promise.race([generatePromise, timeoutPromise])
+
+                if (result && result.text) {
+                  imgDescription = result.text.trim()
+                  imgSuccess = true
+                  console.log(
+                    `[MULTIMODAL_FLOW] Vision fallback: Successfully described image #${idx + 1} using model "${fallbackModel}". Description length: ${imgDescription.length} chars.`
+                  )
+
+                  // Save to cache only if the prompt is generic
+                  if (isGeneric) {
+                    db.prepare(
+                      'INSERT OR REPLACE INTO image_description_cache (image_hash, model_id, description) VALUES (?, ?, ?)'
+                    ).run(sha256Hash, fallbackModel, imgDescription)
+                  }
+
+                  break
+                } else {
+                  throw new Error('Fallback model returned empty response')
+                }
+              } catch (err: any) {
+                console.warn(
+                  `[MULTIMODAL_FLOW] Vision fallback model "${fallbackModel}" failed for image #${idx + 1}:`,
+                  err.message || err
+                )
+                lastError = err instanceof Error ? err : new Error(String(err))
+              } finally {
+                if (timeoutId) {
+                  clearTimeout(timeoutId)
+                }
+                abortController.signal.removeEventListener('abort', onParentAbort)
+              }
+            }
+
+            if (imgSuccess) {
+              imageDescriptions.push(imgDescription)
+            } else {
+              allImagesSuccess = false
+              break
             }
           }
 
-          if (!fallbackSuccess) {
+          if (!allImagesSuccess) {
             throw new Error(
               `Vision fallback failed for all configured models. Last error: ${lastError?.message || 'Unknown error'}`
             )
@@ -308,9 +426,21 @@ class AgentRuntime {
 
           // Prepend descriptions to prompt and clear active image payload so main request is text-only
           const descriptionsHeader = `[Image Analysis Context]\n${currentImages
-            .map(
-              (img, idx) => `Image #${idx + 1} (${img.fileName || 'Image'}):\n${descriptionResult}`
-            )
+            .map((img, idx) => {
+              let desc = imageDescriptions[idx] || ''
+              const hash = imageHashes[idx] || ''
+
+              // Apply adaptive token (character) pruning
+              // Batas ukuran deskripsi adaptif: 1500 * Math.min(images.length, 3) karakter
+              const maxDescLength = 1500 * Math.min(currentImages.length, 3)
+              if (desc.length > maxDescLength) {
+                desc =
+                  desc.substring(0, maxDescLength) +
+                  '\n[... description truncated to save context window ...]'
+              }
+
+              return `Image #${idx + 1} (Name: ${img.fileName || 'Image'}, Hash: ${hash}):\n${desc}`
+            })
             .join('\n\n')}\n\n`
           currentPrompt = `${descriptionsHeader}${currentPrompt}`
           currentImages = []
