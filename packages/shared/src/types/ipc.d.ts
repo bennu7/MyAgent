@@ -1,3 +1,13 @@
+export interface WorkerResult {
+  success: boolean
+  summary: string
+  changed: string[]
+  validation?: string
+  risk?: string
+  needsEscalation?: boolean
+  error?: string
+}
+
 export interface GeminiModel {
   name: string
   displayName: string
@@ -349,11 +359,17 @@ export interface IpcApi {
     >
   }
   customModel: {
-    add: (
-      modelId: string,
-      displayName: string,
+    add: (params: {
+      modelId: string
+      displayName: string
       provider?: string
-    ) => Promise<{ success: boolean; model: unknown }>
+      capabilities?: string[]
+    }) => Promise<{ success: boolean; model: unknown }>
+    update: (params: {
+      modelId: string
+      displayName: string
+      capabilities?: string[]
+    }) => Promise<{ success: boolean }>
     remove: (modelId: string) => Promise<{ success: boolean }>
     list: () => Promise<{ success: boolean; models: unknown[] }>
   }

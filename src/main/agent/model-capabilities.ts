@@ -10,7 +10,15 @@ export function isModelVisionCapable(
   if (!modelId) return false
   const idLower = modelId.toLowerCase()
 
-  // 1. Check if model ID matches common vision/multimodal keywords
+  // Priority 1: Check explicit type from available models list if present (e.g. from database or dynamic API metadata)
+  if (availableModels) {
+    const matched = availableModels.find((m) => m.name === modelId)
+    if (matched) {
+      return matched.type === 'vision'
+    }
+  }
+
+  // Priority 2 (Fallback): Check if model ID matches common vision/multimodal keywords
   const visionKeywords = [
     'vision',
     'gpt-4o',
@@ -25,13 +33,17 @@ export function isModelVisionCapable(
     return true
   }
 
-  // 2. Check in available models list if present
-  if (availableModels) {
-    const matched = availableModels.find((m) => m.name === modelId)
-    if (matched && matched.type === 'vision') {
-      return true
-    }
-  }
-
   return false
+}
+
+/**
+ * Resolves model type ('vision' | 'text') based on stored JSON capabilities array.
+ */
+export function resolveModelTypeFromCapabilities(capabilitiesJson: string): 'vision' | 'text' {
+  try {
+    const caps = JSON.parse(capabilitiesJson || '[]')
+    return Array.isArray(caps) && caps.includes('vision') ? 'vision' : 'text'
+  } catch {
+    return 'text'
+  }
 }

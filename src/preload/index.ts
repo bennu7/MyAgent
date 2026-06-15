@@ -201,8 +201,14 @@ const api = {
     list: (params: { conversationId: string }) => ipcRenderer.invoke('tool-call:list', params)
   },
   customModel: {
-    add: (modelId: string, displayName: string, provider?: string) =>
-      ipcRenderer.invoke('custom-model:add', { modelId, displayName, provider }),
+    add: (params: {
+      modelId: string
+      displayName: string
+      provider?: string
+      capabilities?: string[]
+    }) => ipcRenderer.invoke('custom-model:add', params),
+    update: (params: { modelId: string; displayName: string; capabilities?: string[] }) =>
+      ipcRenderer.invoke('custom-model:update', params),
     remove: (modelId: string) => ipcRenderer.invoke('custom-model:remove', { modelId }),
     list: () => ipcRenderer.invoke('custom-model:list')
   }

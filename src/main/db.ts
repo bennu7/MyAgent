@@ -298,6 +298,39 @@ export function initDb(): void {
       sql: `
         ALTER TABLE conversations ADD COLUMN attachments TEXT; -- JSON
       `
+    },
+    {
+      name: '019_create_image_description_cache_table',
+      sql: `
+        CREATE TABLE IF NOT EXISTS image_description_cache (
+          image_hash TEXT NOT NULL,
+          model_id TEXT NOT NULL,
+          description TEXT NOT NULL,
+          created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+          PRIMARY KEY (image_hash, model_id)
+        );
+      `
+    },
+    {
+      name: '020_add_capabilities_to_custom_models',
+      sql: `
+        ALTER TABLE custom_models ADD COLUMN capabilities TEXT NOT NULL DEFAULT '[]';
+      `
+    },
+    {
+      name: '021_create_orchestration_logs_table',
+      sql: `
+        CREATE TABLE IF NOT EXISTS orchestration_logs (
+          id TEXT PRIMARY KEY,
+          session_id TEXT NOT NULL,
+          event_type TEXT NOT NULL,
+          model_id TEXT,
+          task_summary TEXT,
+          result_summary TEXT,
+          token_used INTEGER,
+          created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+        );
+      `
     }
   ]
 
