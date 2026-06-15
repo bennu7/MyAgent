@@ -1,3 +1,9 @@
+# Operational Policies for Multi-Agent Orchestration
+
+> Status: **Operational policies IMPLEMENTED (dual-perspective, budget, escalation).**
+
+---
+
 ## Tambahan Improvement: Dual-Perspective Execution Review
 
 Sebelum worker/executor menjalankan tool call atau mengubah project, tambahkan tahap ringan bernama **Dual-Perspective Execution Review**.

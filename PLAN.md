@@ -616,38 +616,43 @@ ALTER TABLE conversations ADD COLUMN attachments TEXT;
 
 7. **Model capability check**: Jika user attach image tapi model aktif tidak support vision (misal text-only model), behavior apa yang diharapkan? Options: (a) warn + tetap kirim, (b) block send + minta ganti model, (c) auto-switch ke vision model.
 
-------
+---
 
-## 🚀 Rencana Optimasi Vision Fallback & Multimodal (Belum Dikerjakan)
+## 🚀 Rencana Optimasi Vision Fallback & Multimodal (SELESAI)
 
 Kami mengidentifikasi beberapa area kritis untuk meningkatkan performa, efisiensi token, dan mencegah pembengkakan data (bloat) di database saat menggunakan vision fallback.
 
 ### Area Optimasi & Solusi
 
 #### 1. Penyimpanan File Gambar Fisik (Mencegah Database Bloat)
-* **Status**: Belum Dikerjakan
-* **Masalah**: Kolom `attachments` di tabel `conversations` menyimpan data URL Base64 gambar secara utuh (bisa mencapai 2.7MB per gambar). Ini membuat database SQLite membengkak dengan cepat dan memperlambat pemuatan riwayat pesan.
-* **Solusi**: Simpan file gambar fisik ke disk lokal di folder data aplikasi (misal `~/.myagent/attachments/`) dan simpan path referensi filenya saja di database SQLite. Konversikan kembali ke Base64 saat runtime membutuhkan pengiriman payload ke API.
+
+- **Status**: [DONE]
+- **Masalah**: Kolom `attachments` di tabel `conversations` menyimpan data URL Base64 gambar secara utuh (bisa mencapai 2.7MB per gambar). Ini membuat database SQLite membengkak dengan cepat dan memperlambat pemuatan riwayat pesan.
+- **Solusi**: Simpan file gambar fisik ke disk lokal di folder data aplikasi (misal `~/.myagent/attachments/`) dan simpan path referensi filenya saja di database SQLite. Konversikan kembali ke Base64 saat runtime membutuhkan pengiriman payload ke API.
 
 #### 2. Caching Deskripsi Gambar (Image Description Cache)
-* **Status**: Belum Dikerjakan
-* **Masalah**: Gambar yang sama (misalnya screenshot UI yang sama selama debugging) sering dikirim berkali-kali di sesi yang berbeda, memaksa model vision fallback mendeskripsikannya ulang dari nol yang memakan waktu 12+ detik.
-* **Solusi**: Hitung hash gambar (MD5/SHA-256). Simpan hasil deskripsi visual di tabel baru `image_description_cache`. Jika hash yang sama terdeteksi, ambil deskripsi dari cache instan tanpa memanggil API fallback.
+
+- **Status**: [DONE]
+- **Masalah**: Gambar yang sama (misalnya screenshot UI yang sama selama debugging) sering dikirim berkali-kali di sesi yang berbeda, memaksa model vision fallback mendeskripsikannya ulang dari nol yang memakan waktu 12+ detik.
+- **Solusi**: Hitung hash gambar (MD5/SHA-256). Simpan hasil deskripsi visual di tabel baru `image_description_cache`. Jika hash yang sama terdeteksi, ambil deskripsi dari cache instan tanpa memanggil API fallback.
 
 #### 3. Resizing & Kompresi Otomatis di Renderer
-* **Status**: Belum Dikerjakan
-* **Masalah**: Screenshot mentah beresolusi tinggi langsung dikirim ke API, menghabiskan banyak bandwidth dan token serta meningkatkan risiko kegagalan upload.
-* **Solusi**: Lakukan resizing gambar otomatis di Renderer (HTML Canvas API) dengan membatasi dimensi terpanjang ke max `1024px` atau `1280px` sebelum dikirim ke main process.
+
+- **Status**: [DONE]
+- **Masalah**: Screenshot mentah beresolusi tinggi langsung dikirim ke API, menghabiskan banyak bandwidth dan token serta meningkatkan risiko kegagalan upload.
+- **Solusi**: Lakukan resizing gambar otomatis di Renderer (HTML Canvas API) dengan membatasi dimensi terpanjang ke max `1024px` atau `1280px` sebelum dikirim ke main process.
 
 #### 4. Adaptive & Aggressive Timeout
-* **Status**: Belum Dikerjakan
-* **Masalah**: Timeout statis 30 detik membuat pengguna harus menunggu terlalu lama jika model fallback pertama hang sebelum beralih ke model fallback kedua.
-* **Solusi**: Gunakan timeout awal yang lebih agresif (misal 15 detik) untuk model pertama. Jika gagal merespons, potong request (`abort`) dan segera beralih ke model fallback berikutnya.
+
+- **Status**: [DONE]
+- **Masalah**: Timeout statis 30 detik membuat pengguna harus menunggu terlalu lama jika model fallback pertama hang sebelum beralih ke model fallback kedua.
+- **Solusi**: Gunakan timeout awal yang lebih agresif (misal 15 detik) untuk model pertama. Jika gagal merespons, potong request (`abort`) dan segera beralih ke model fallback berikutnya.
 
 #### 5. Token Pruning pada Workspace Memory
-* **Status**: Belum Dikerjakan
-* **Masalah**: Deskripsi visual yang terlalu panjang dapat memakan terlalu banyak kuota token input model utama.
-* **Solusi**: Tambahkan pemangkasan karakter/token deskripsi jika melebihi batas tertentu sebelum digabungkan ke prompt akhir.
+
+- **Status**: [DONE]
+- **Masalah**: Deskripsi visual yang terlalu panjang dapat memakan terlalu banyak kuota token input model utama.
+- **Solusi**: Tambahkan pemangkasan karakter/token deskripsi jika melebihi batas tertentu sebelum digabungkan ke prompt akhir.
 
 ---
 
