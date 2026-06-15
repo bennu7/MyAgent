@@ -1,10 +1,11 @@
-import React, { useMemo, useState } from 'react'
-import { Message } from '../../types/chat'
+import React, { useMemo, useState, useRef } from 'react'
+import { Message, ImageAttachment } from '../../types/chat'
 import MarkdownResponse from '../MarkdownResponse'
 import { highlightReactNode } from '../../lib/highlight'
 import { formatDeviceTime, formatResponseDuration } from './message-item-utils'
 import { useChatSearchStore } from '../../stores/chat-search-store'
-import { ChevronDown, ChevronUp } from 'lucide-react'
+import { ChevronDown, ChevronUp, Paperclip, X, AlertCircle } from 'lucide-react'
+import { compressAndResizeImage } from '../../hooks/chat/useImageAttachments'
 
 interface ContentBlockProps {
   msg: Message
@@ -12,6 +13,8 @@ interface ContentBlockProps {
   isEditing: boolean
   editText: string
   setEditText: (text: string) => void
+  editAttachments?: ImageAttachment[]
+  setEditAttachments?: React.Dispatch<React.SetStateAction<ImageAttachment[]>>
   handleCancelEdit: () => void
   handleSaveEdit: () => void
   onPreviewImage?: (src: string, alt?: string) => void
@@ -23,6 +26,8 @@ export function MessageContentBlock({
   isEditing,
   editText,
   setEditText,
+  editAttachments,
+  setEditAttachments,
   handleCancelEdit,
   handleSaveEdit,
   onPreviewImage
@@ -63,9 +68,86 @@ export function MessageContentBlock({
     return []
   }, [msg.attachments, msg.contentParts])
 
+  const [editError, setEditError] = useState<string | null>(null)
+  const fileInputRef = useRef<HTMLInputElement | null>(null)
+
+  const handleAttachmentClick = () => {
+    fileInputRef.current?.click()
+  }
+
+  const handleRemoveEditAttachment = (id: string) => {
+    if (setEditAttachments) {
+      setEditAttachments((prev) => prev.filter((att) => att.id !== id))
+    }
+  }
+
+  const handleAddFiles = async (files: File[]) => {
+    setEditError(null)
+    const imageFiles = files.filter((f) => f.type.startsWith('image/'))
+    if (imageFiles.length === 0) return
+
+    const maxAttachments = 10
+    const currentCount = editAttachments ? editAttachments.length : 0
+    if (currentCount + imageFiles.length > maxAttachments) {
+      setEditError(`Maximum ${maxAttachments} images per message`)
+      return
+    }
+
+    const newAttachments: ImageAttachment[] = []
+    for (const file of imageFiles) {
+      const maxFileSize = 20 * 1024 * 1024 // 20MB
+      if (file.size > maxFileSize) {
+        setEditError(`File size of "${file.name}" exceeds the 20MB limit`)
+        continue
+      }
+
+      try {
+        const { dataUrl, mimeType, size } = await compressAndResizeImage(file)
+        newAttachments.push({
+          id: crypto.randomUUID(),
+          name: file.name,
+          mimeType,
+          size,
+          dataUrl
+        })
+      } catch (err) {
+        console.error('Failed to compress image:', err)
+        setEditError(`Failed to process "${file.name}"`)
+      }
+    }
+
+    if (newAttachments.length > 0 && setEditAttachments) {
+      setEditAttachments((prev) => [...prev, ...newAttachments])
+    }
+  }
+
+  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = e.target.files
+    if (files && files.length > 0) {
+      await handleAddFiles(Array.from(files))
+    }
+  }
+
+  const handlePasteImage = async (e: React.ClipboardEvent<HTMLTextAreaElement>) => {
+    const items = e.clipboardData.items
+    const files: File[] = []
+    for (let i = 0; i < items.length; i++) {
+      const item = items[i]
+      if (item.type.startsWith('image/')) {
+        const file = item.getAsFile()
+        if (file) files.push(file)
+      }
+    }
+    if (files.length > 0) {
+      e.preventDefault()
+      await handleAddFiles(files)
+    }
+  }
+
   if (msg.role === 'user' && isEditing) {
+    const hasAttachments = editAttachments && editAttachments.length > 0
     return (
-      <div className="flex flex-col gap-2 w-full">
+      <div className="flex flex-col gap-2 w-full max-w-3xl ml-auto bg-panel p-3.5 rounded-2xl border border-border shadow-sm">
         <textarea
           value={editText}
           onChange={(e) => setEditText(e.target.value)}
@@ -78,27 +160,81 @@ export function MessageContentBlock({
               handleCancelEdit()
             }
           }}
+          onPaste={handlePasteImage}
           disabled={isLoading}
-          className="w-full min-h-[80px] px-4 py-3 rounded-2xl text-sm leading-relaxed bg-panel text-foreground border border-border resize-y focus:outline-none focus:ring-1 focus:ring-accent/50"
+          className="w-full min-h-[80px] px-3 py-2 text-sm leading-relaxed bg-background text-foreground border border-border rounded-lg resize-y focus:outline-none focus:ring-1 focus:ring-accent/50"
           autoFocus
+          placeholder="Edit your message..."
         />
-        <div className="flex items-center justify-end gap-2">
-          <button
-            type="button"
-            onClick={handleCancelEdit}
-            disabled={isLoading}
-            className="px-3 py-1.5 text-xs rounded-lg border border-border text-muted-foreground hover:text-foreground hover:bg-muted transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-          >
-            Cancel
-          </button>
-          <button
-            type="button"
-            onClick={handleSaveEdit}
-            disabled={isLoading || !editText.trim()}
-            className="px-3 py-1.5 text-xs rounded-lg bg-accent text-accent-foreground hover:bg-accent/90 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-          >
-            Save & Re-send
-          </button>
+
+        {editError && (
+          <div className="text-xs text-destructive bg-destructive/10 border border-destructive/20 rounded-md px-3 py-1.5 flex items-center gap-1.5">
+            <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+            <span className="flex-1 min-w-0 truncate">{editError}</span>
+          </div>
+        )}
+
+        {hasAttachments && (
+          <div className="flex flex-wrap gap-2 py-1.5 mb-0.5">
+            {editAttachments.map((att) => (
+              <div
+                key={att.id}
+                className="relative group w-16 h-16 rounded-lg overflow-hidden border border-border bg-background shadow-sm"
+              >
+                <img src={att.dataUrl} alt={att.name} className="w-full h-full object-cover" />
+                <button
+                  type="button"
+                  onClick={() => handleRemoveEditAttachment(att.id)}
+                  disabled={isLoading}
+                  className="absolute top-1 right-1 flex items-center justify-center w-4.5 h-4.5 rounded-full bg-black/60 text-white hover:bg-black/80 hover:scale-105 transition-all cursor-pointer"
+                  title="Remove image"
+                >
+                  <X size={11} />
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+
+        <div className="flex items-center justify-between gap-2 border-t border-border/50 pt-2 mt-0.5">
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={handleAttachmentClick}
+              disabled={isLoading}
+              className="flex items-center justify-center w-7 h-7 rounded-md border border-border/50 bg-background hover:bg-muted text-muted-foreground hover:text-foreground transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+              title="Lampirkan Gambar"
+            >
+              <Paperclip size={14} />
+            </button>
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept="image/*"
+              multiple
+              className="hidden"
+              onChange={handleFileChange}
+            />
+          </div>
+
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={handleCancelEdit}
+              disabled={isLoading}
+              className="px-3 py-1.5 text-xs rounded-lg border border-border text-muted-foreground hover:text-foreground hover:bg-muted transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              onClick={handleSaveEdit}
+              disabled={isLoading || (!editText.trim() && !hasAttachments)}
+              className="px-3 py-1.5 text-xs rounded-lg bg-accent text-accent-foreground hover:bg-accent/90 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+            >
+              Save & Re-send
+            </button>
+          </div>
         </div>
       </div>
     )

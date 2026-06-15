@@ -132,6 +132,13 @@ export default function ModelDropdown({ onOpen, compact }: Props): React.JSX.Ele
     return () => document.removeEventListener('mousedown', handler)
   }, [open])
 
+  // Close dropdown when settings modal is opened
+  useEffect(() => {
+    const handleClose = () => setOpen(false)
+    window.addEventListener('settings-modal-opened', handleClose)
+    return () => window.removeEventListener('settings-modal-opened', handleClose)
+  }, [])
+
   const handleOpen = () => {
     setOpen((v) => !v)
     onOpen?.()

@@ -1,5 +1,5 @@
-import React, { memo, useState, useCallback } from 'react'
-import { Message, ToolCall } from '../../types/chat'
+import React, { memo, useState, useCallback, useMemo } from 'react'
+import { Message, ToolCall, ImageAttachment } from '../../types/chat'
 import ToolCallsAccordion from '../ToolCallsAccordion'
 import { MessageSummaryBlock } from './MessageSummaryBlock'
 import { MessageReasoningBlock } from './MessageReasoningBlock'
@@ -10,7 +10,7 @@ interface Props {
   msg: Message
   toolCalls?: ToolCall[]
   isLoading?: boolean
-  onEditMessage?: (messageId: string, newContent: string) => void
+  onEditMessage?: (messageId: string, newContent: string, attachments?: ImageAttachment[]) => void
   onPreviewImage?: (src: string, alt?: string) => void
 }
 
@@ -23,24 +23,48 @@ const MessageItem = memo(function MessageItem({
 }: Props): React.JSX.Element {
   const [isEditing, setIsEditing] = useState(false)
   const [editText, setEditText] = useState(msg.content)
+  const [editAttachments, setEditAttachments] = useState<ImageAttachment[]>([])
+
+  const initialAttachments = useMemo(() => {
+    if (msg.attachments && msg.attachments.length > 0) {
+      return msg.attachments
+    }
+    if (msg.contentParts && msg.contentParts.length > 0) {
+      return msg.contentParts
+        .filter((p) => p.type === 'image')
+        .map((p: any, idx) => ({
+          id: p.id || crypto.randomUUID(),
+          name: p.fileName || `Image ${idx + 1}`,
+          mimeType: p.mimeType || 'image/webp',
+          size: p.size || 0,
+          dataUrl: p.data.startsWith('data:')
+            ? p.data
+            : `data:${p.mimeType || 'image/webp'};base64,${p.data}`
+        }))
+    }
+    return []
+  }, [msg.attachments, msg.contentParts])
 
   const handleStartEdit = useCallback(() => {
     if (isLoading || !onEditMessage) return
     setEditText(msg.content)
+    setEditAttachments(initialAttachments)
     setIsEditing(true)
-  }, [isLoading, onEditMessage, msg.content])
+  }, [isLoading, onEditMessage, msg.content, initialAttachments])
 
   const handleCancelEdit = useCallback(() => {
     setEditText(msg.content)
+    setEditAttachments([])
     setIsEditing(false)
   }, [msg.content])
 
   const handleSaveEdit = useCallback(() => {
     const trimmed = editText.trim()
-    if (!trimmed || !onEditMessage) return
-    onEditMessage(msg.id, trimmed)
+    const hasAttachments = editAttachments.length > 0
+    if ((!trimmed && !hasAttachments) || !onEditMessage) return
+    onEditMessage(msg.id, trimmed, editAttachments)
     setIsEditing(false)
-  }, [editText, onEditMessage, msg.id])
+  }, [editText, editAttachments, onEditMessage, msg.id])
 
   if (msg.isSummary) {
     return <MessageSummaryBlock msg={msg} />
@@ -123,6 +147,8 @@ const MessageItem = memo(function MessageItem({
                 isEditing={isEditing}
                 editText={editText}
                 setEditText={setEditText}
+                editAttachments={editAttachments}
+                setEditAttachments={setEditAttachments}
                 handleCancelEdit={handleCancelEdit}
                 handleSaveEdit={handleSaveEdit}
                 onPreviewImage={onPreviewImage}
@@ -144,6 +170,8 @@ const MessageItem = memo(function MessageItem({
                 isEditing={isEditing}
                 editText={editText}
                 setEditText={setEditText}
+                editAttachments={editAttachments}
+                setEditAttachments={setEditAttachments}
                 handleCancelEdit={handleCancelEdit}
                 handleSaveEdit={handleSaveEdit}
                 onPreviewImage={onPreviewImage}

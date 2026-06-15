@@ -1,11 +1,63 @@
 import { useState, useCallback } from 'react'
 import type { ImageAttachment } from '../../types/chat'
 
-export function fileToDataUrl(file: File): Promise<string> {
+export function compressAndResizeImage(
+  file: File
+): Promise<{ dataUrl: string; mimeType: string; size: number }> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader()
-    reader.onload = () => resolve(reader.result as string)
-    reader.onerror = reject
+    reader.onload = () => {
+      const img = new Image()
+      img.onload = () => {
+        let width = img.width
+        let height = img.height
+        const maxDim = 1280
+
+        // Calculate new dimensions keeping aspect ratio
+        if (width > maxDim || height > maxDim) {
+          if (width > height) {
+            height = Math.round((height * maxDim) / width)
+            width = maxDim
+          } else {
+            width = Math.round((width * maxDim) / height)
+            height = maxDim
+          }
+        }
+
+        const canvas = document.createElement('canvas')
+        canvas.width = width
+        canvas.height = height
+
+        const ctx = canvas.getContext('2d')
+        if (!ctx) {
+          reject(new Error('Failed to get canvas 2D context'))
+          return
+        }
+
+        // Draw image to canvas
+        ctx.drawImage(img, 0, 0, width, height)
+
+        // Convert to WebP format with 0.85 quality
+        const dataUrl = canvas.toDataURL('image/webp', 0.85)
+
+        // Calculate approximate size in bytes from base64 string
+        const base64Part = dataUrl.split(',')[1] || ''
+        const size = Math.round(base64Part.length * 0.75)
+
+        resolve({
+          dataUrl,
+          mimeType: 'image/webp',
+          size
+        })
+      }
+      img.onerror = (err) => {
+        reject(err)
+      }
+      img.src = reader.result as string
+    }
+    reader.onerror = (err) => {
+      reject(err)
+    }
     reader.readAsDataURL(file)
   })
 }
@@ -45,14 +97,18 @@ export function useImageAttachments() {
         }
 
         try {
-          const dataUrl = await fileToDataUrl(file)
+          const { dataUrl, mimeType, size } = await compressAndResizeImage(file)
           const id = Math.random().toString(36).substring(2, 9)
+          const nameWebp = file.name.endsWith('.webp')
+            ? file.name
+            : (file.name.substring(0, file.name.lastIndexOf('.')) || file.name) + '.webp'
+
           newAttachments.push({
             id,
             file,
-            name: file.name,
-            mimeType: file.type,
-            size: file.size,
+            name: nameWebp,
+            mimeType,
+            size,
             dataUrl
           })
         } catch (err) {

@@ -54,6 +54,11 @@ export default function SettingsModal({ onClose }: Props): React.JSX.Element {
   const [activeMenu, setActiveMenu] = useState<MenuId>('appearance')
   const overlayRef = useRef<HTMLDivElement>(null)
 
+  // Close any open dropdowns when SettingsModal is mounted
+  useEffect(() => {
+    window.dispatchEvent(new Event('settings-modal-opened'))
+  }, [])
+
   // Close on Escape
   useEffect(() => {
     const handler = (e: KeyboardEvent): void => {

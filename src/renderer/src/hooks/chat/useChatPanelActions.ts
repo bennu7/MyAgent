@@ -1,5 +1,5 @@
 import { useState, useCallback } from 'react'
-import type { Message } from '../../types/chat'
+import type { Message, ImageAttachment } from '../../types/chat'
 import type { ChatPanelRefs } from '../../types/chat-refs'
 import { useChatSessionStore } from '../../stores/chat-session-store'
 import { useAgentStore } from '../../stores/agent-store'
@@ -172,11 +172,16 @@ export function useChatPanelActions({
     }
   }
 
-  const handleEditMessage = async (messageId: string, newContent: string) => {
+  const handleEditMessage = async (
+    messageId: string,
+    newContent: string,
+    attachments?: ImageAttachment[]
+  ) => {
     if (isManualCompacting || !activeSessionId) return
 
     const trimmed = newContent.trim()
-    if (!trimmed) return
+    const hasAttachments = attachments && attachments.length > 0
+    if (!trimmed && !hasAttachments) return
 
     try {
       const res = await window.api.conversation.editAndTruncate({
@@ -220,7 +225,7 @@ export function useChatPanelActions({
       if (refs.forceScrollOnNextMessageRef.current !== undefined) {
         ;(refs.forceScrollOnNextMessageRef as any).current = true
       }
-      await handleSend(trimmed, () => {})
+      await handleSend(trimmed, () => {}, attachments)
     } catch (err: unknown) {
       const errMsg = err instanceof Error ? err.message : 'Unknown error'
       console.error('Failed to edit message:', err)

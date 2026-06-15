@@ -1,6 +1,6 @@
 import React, { useState } from 'react'
 import MessageItem from './MessageItem'
-import { Message, ToolCall } from '../../types/chat'
+import { Message, ToolCall, ImageAttachment } from '../../types/chat'
 import { AlertTriangle, Loader2 } from 'lucide-react'
 import { ImagePreviewDialog } from './ImagePreviewDialog'
 
@@ -16,7 +16,7 @@ interface Props {
   scrollContainerRef: React.RefObject<HTMLDivElement | null>
   onScroll: () => void
   onOpenSettings: () => void
-  onEditMessage: (messageId: string, newContent: string) => void
+  onEditMessage: (messageId: string, newContent: string, attachments?: ImageAttachment[]) => void
   isFetchingMore?: boolean
 }
 

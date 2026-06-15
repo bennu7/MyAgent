@@ -1,6 +1,6 @@
 import React, { useState, useCallback } from 'react'
 import { Check, Copy, Pencil } from 'lucide-react'
-import { Message } from '../../types/chat'
+import { Message, ImageAttachment } from '../../types/chat'
 import { MESSAGE_ACTION_BTN_CLASS } from './message-item-utils'
 
 interface CopyProps {
@@ -18,18 +18,18 @@ export function CopyMessageButton({ content, className = '' }: CopyProps): React
       await navigator.clipboard.writeText(content)
       setCopied(true)
       setTimeout(() => setCopied(false), 2000)
-    } catch (error) {
-      console.error('Failed to copy message:', error)
+    } catch (err) {
+      console.error('Failed to copy text:', err)
     }
-  }, [canCopy, content])
+  }, [content, canCopy])
 
   return (
     <button
       type="button"
       onClick={handleCopy}
       disabled={!canCopy}
-      title={copied ? 'Copied' : 'Copy message'}
-      aria-label={copied ? 'Copied' : 'Copy message'}
+      title="Copy message"
+      aria-label="Copy message"
       className={`${MESSAGE_ACTION_BTN_CLASS} ${className}`}
     >
       {copied ? <Check className="w-3.5 h-3.5 text-success" /> : <Copy className="w-3.5 h-3.5" />}
@@ -40,7 +40,7 @@ export function CopyMessageButton({ content, className = '' }: CopyProps): React
 interface ActionsProps {
   msg: Message
   isLoading: boolean
-  onEditMessage?: (messageId: string, newContent: string) => void
+  onEditMessage?: (messageId: string, newContent: string, attachments?: ImageAttachment[]) => void
   onStartEdit: () => void
 }
 

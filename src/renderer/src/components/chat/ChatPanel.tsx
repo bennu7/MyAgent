@@ -165,6 +165,11 @@ export default function ChatPanel({
     }
   })
 
+  // Clear attachments and attachment errors when switching sessions
+  React.useEffect(() => {
+    clearAttachments()
+  }, [activeSessionId, clearAttachments])
+
   // Consolidated Scroll Management Effect
   useLayoutEffect(() => {
     if (!activeSessionId) return

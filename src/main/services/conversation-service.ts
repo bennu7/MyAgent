@@ -1,9 +1,12 @@
 import db from '../db'
-import { randomUUID } from 'crypto'
+import { randomUUID, createHash } from 'crypto'
 import { logConversationSave, logConversationHistory } from '../logger'
 import { chatSessionService } from './chat-session-service'
 import type { ReasoningDisplayPart } from '../providers/reasoning-utils'
 import { serializeReasoningParts } from '../providers/reasoning-utils'
+import * as fs from 'fs'
+import { join } from 'path'
+import * as os from 'os'
 
 export interface ConversationRow {
   id: string
@@ -81,6 +84,37 @@ export class ConversationService {
     reasoningParts,
     attachments
   }: SaveMessageInput): string {
+    let processedAttachments = attachments
+    if (attachments && Array.isArray(attachments)) {
+      processedAttachments = attachments.map((att: any) => {
+        if (att && typeof att.dataUrl === 'string' && att.dataUrl.startsWith('data:')) {
+          try {
+            const parts = att.dataUrl.split(',')
+            const base64Data = parts[1] || parts[0]
+            const buffer = Buffer.from(base64Data, 'base64')
+            const sha256Hash = createHash('sha256').update(buffer).digest('hex')
+
+            const dirPath = join(os.homedir(), '.myagent', 'attachments')
+            if (!fs.existsSync(dirPath)) {
+              fs.mkdirSync(dirPath, { recursive: true })
+            }
+            const filePath = join(dirPath, `${sha256Hash}.webp`)
+            if (!fs.existsSync(filePath)) {
+              fs.writeFileSync(filePath, buffer)
+            }
+
+            return {
+              ...att,
+              dataUrl: `myagent-attachment://${sha256Hash}`
+            }
+          } catch (error) {
+            console.error('Failed to save attachment to disk in saveMessage:', error)
+          }
+        }
+        return att
+      })
+    }
+
     const id = messageId ?? randomUUID()
     db.prepare(
       'INSERT INTO conversations (id, session_id, project_id, agent_id, role, content, input_tokens, output_tokens, is_summary, is_archived, duration_ms, reasoning, reasoning_parts, attachments, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)'
@@ -98,7 +132,7 @@ export class ConversationService {
       durationMs ?? null,
       reasoning ?? null,
       serializeReasoningParts(reasoningParts ?? []) ?? null,
-      attachments ? JSON.stringify(attachments) : null
+      processedAttachments ? JSON.stringify(processedAttachments) : null
     )
     logConversationSave(projectId, agentId, id, role, content.length)
     chatSessionService.touchSession(sessionId)
@@ -210,6 +244,8 @@ export class ConversationService {
         archiveToolCall.run('archived', msg.id)
       }
     })()
+
+    this.runAttachmentGarbageCollection()
   }
 
   listConversations(
@@ -256,6 +292,8 @@ export class ConversationService {
         archiveToolCalls.run('archived', id)
       }
     })(ids)
+
+    this.runAttachmentGarbageCollection()
   }
 
   compactMessages(ids: string[]): void {
@@ -296,6 +334,74 @@ export class ConversationService {
     chatSessionService.touchSession(sessionId)
 
     return { archivedIds: idsToArchive }
+  }
+
+  /**
+   * Run garbage collection for attachments.
+   * Compares the files in ~/.myagent/attachments/ with active database records,
+   * and deletes orphaned files.
+   */
+  runAttachmentGarbageCollection(): void {
+    try {
+      const dirPath = join(os.homedir(), '.myagent', 'attachments')
+      if (!fs.existsSync(dirPath)) {
+        return
+      }
+
+      // Query all active messages with attachments
+      const activeRows = db
+        .prepare(
+          'SELECT attachments FROM conversations WHERE COALESCE(is_archived, 0) = 0 AND attachments IS NOT NULL'
+        )
+        .all() as Array<{ attachments: string }>
+
+      const activeHashes = new Set<string>()
+
+      for (const row of activeRows) {
+        if (!row.attachments) continue
+        try {
+          const attachments = JSON.parse(row.attachments)
+          if (Array.isArray(attachments)) {
+            for (const att of attachments) {
+              if (
+                att &&
+                typeof att.dataUrl === 'string' &&
+                att.dataUrl.startsWith('myagent-attachment://')
+              ) {
+                const hash = att.dataUrl.replace('myagent-attachment://', '')
+                if (/^[a-f0-9]{64}$/i.test(hash)) {
+                  activeHashes.add(hash)
+                }
+              }
+            }
+          }
+        } catch (e) {
+          console.error('Error parsing attachments JSON during GC:', e)
+        }
+      }
+
+      // Scan attachments directory and delete orphaned files
+      const files = fs.readdirSync(dirPath)
+      let deletedCount = 0
+      for (const file of files) {
+        if (file.endsWith('.webp')) {
+          const hash = file.substring(0, file.length - 5) // strip '.webp'
+          if (!activeHashes.has(hash)) {
+            try {
+              fs.unlinkSync(join(dirPath, file))
+              deletedCount++
+            } catch (err) {
+              console.error(`Failed to delete orphaned attachment file ${file}:`, err)
+            }
+          }
+        }
+      }
+      if (deletedCount > 0) {
+        console.log(`[Attachment GC] Deleted ${deletedCount} orphaned attachment(s).`)
+      }
+    } catch (error) {
+      console.error('[Attachment GC] Error during garbage collection:', error)
+    }
   }
 }
 
