@@ -1,5 +1,8 @@
-import { app, shell, BrowserWindow, ipcMain } from 'electron'
+import './logger'
+import { app, shell, BrowserWindow, ipcMain, protocol } from 'electron'
 import { join } from 'path'
+import * as os from 'os'
+import { existsSync, readFileSync } from 'fs'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 import icon from '../../resources/icon.png?asset'
 import Database from 'better-sqlite3'
@@ -7,6 +10,15 @@ import * as pty from 'node-pty'
 import { initDb } from './db'
 import { registerIpcHandlers } from './ipc'
 import { providerGateway } from './providers/provider-gateway'
+import { conversationService } from './services/conversation-service'
+
+// Register custom myagent-attachment protocol as standard, secure, and supporting fetch
+protocol.registerSchemesAsPrivileged([
+  {
+    scheme: 'myagent-attachment',
+    privileges: { secure: true, supportFetchAPI: true, standard: true }
+  }
+])
 
 console.log('Testing better-sqlite3:', typeof Database)
 console.log('Testing node-pty:', typeof pty.spawn)
@@ -68,7 +80,38 @@ function createWindow(): void {
 // initialization and is ready to create browser windows.
 // Some APIs can only be used after this event occurs.
 app.whenReady().then(async () => {
+  // Register myagent-attachment protocol handler
+  protocol.handle('myagent-attachment', (request) => {
+    try {
+      // Robust extraction of 64-char hash from myagent-attachment://<hash>
+      const urlStr = request.url
+      const cleanPath = urlStr.replace(/^myagent-attachment:(\/\/)?/, '').replace(/^\/+/, '')
+      const hash = cleanPath.split('/')[0].split('?')[0]
+      // Validate hash to prevent directory traversal
+      if (!/^[a-f0-9]{64}$/i.test(hash)) {
+        return new Response('Invalid Attachment Hash', { status: 400 })
+      }
+      const filePath = join(os.homedir(), '.myagent', 'attachments', `${hash}.webp`)
+      if (!existsSync(filePath)) {
+        return new Response('Attachment Not Found', { status: 404 })
+      }
+      return new Response(readFileSync(filePath), {
+        headers: {
+          'Content-Type': 'image/webp'
+        }
+      })
+    } catch (e) {
+      console.error('Error handling attachment request:', e)
+      return new Response('Internal Server Error', { status: 500 })
+    }
+  })
+
   initDb()
+  try {
+    conversationService.runAttachmentGarbageCollection()
+  } catch (err) {
+    console.error('Failed to run attachment GC on startup:', err)
+  }
   await providerGateway.init()
   registerIpcHandlers()
   // Set app user model id for windows

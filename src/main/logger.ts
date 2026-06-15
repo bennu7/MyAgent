@@ -2,6 +2,74 @@ import { appendFileSync, mkdirSync, existsSync } from 'fs'
 import { join } from 'path'
 import * as os from 'os'
 
+// Global console wrapper to format console logs as [YYYY-MM-DD HH:mm:ss.SSS/CATEGORY] <message>
+function getLocalTimestamp(): string {
+  const now = new Date()
+  const year = now.getFullYear()
+  const month = String(now.getMonth() + 1).padStart(2, '0')
+  const day = String(now.getDate()).padStart(2, '0')
+  const hours = String(now.getHours()).padStart(2, '0')
+  const minutes = String(now.getMinutes()).padStart(2, '0')
+  const seconds = String(now.getSeconds()).padStart(2, '0')
+  const ms = String(now.getMilliseconds()).padStart(3, '0')
+  return `${year}-${month}-${day} ${hours}:${minutes}:${seconds}.${ms}`
+}
+
+function camelToSnake(str: string): string {
+  return str
+    .replace(/([A-Z]+)([A-Z][a-z])/g, '$1_$2')
+    .replace(/([a-z\d])([A-Z])/g, '$1_$2')
+    .replace(/[:-\s]+/g, '_')
+    .toUpperCase()
+}
+
+function formatConsoleMessage(defaultCategory: string, args: any[]): any[] {
+  if (args.length === 0) return args
+  const firstArg = args[0]
+  if (typeof firstArg === 'string') {
+    // Avoid double formatting
+    if (/^\[\d{4}-\d{2}-\d{2}/.test(firstArg)) {
+      return args
+    }
+    // Check if it starts with [CATEGORY] (supporting alphanumeric, underscore, dash, and colon)
+    const match = firstArg.match(/^\[([a-zA-Z0-9_:-]+)\]\s*(.*)/s)
+    if (match) {
+      const category = camelToSnake(match[1])
+      const rest = match[2]
+      const timestamp = getLocalTimestamp()
+      const prefix = `[${timestamp}/${category}]`
+      if (rest) {
+        return [prefix + ' ' + rest, ...args.slice(1)]
+      } else {
+        return [prefix, ...args.slice(1)]
+      }
+    }
+  }
+
+  // Default prefix for un-prefixed messages
+  const timestamp = getLocalTimestamp()
+  const prefix = `[${timestamp}/${camelToSnake(defaultCategory)}]`
+  if (typeof firstArg === 'string') {
+    return [prefix + ' ' + firstArg, ...args.slice(1)]
+  } else {
+    return [prefix, ...args]
+  }
+}
+
+const originalLog = console.log
+const originalError = console.error
+const originalWarn = console.warn
+
+console.log = (...args: any[]) => {
+  originalLog(...formatConsoleMessage('INFO', args))
+}
+console.error = (...args: any[]) => {
+  originalError(...formatConsoleMessage('ERROR', args))
+}
+console.warn = (...args: any[]) => {
+  originalWarn(...formatConsoleMessage('WARN', args))
+}
+
 const LOG_DIR = join(os.homedir(), '.myagent', 'logs')
 const LOG_FILE = join(LOG_DIR, `agent-${new Date().toISOString().split('T')[0]}.log`)
 
@@ -98,7 +166,7 @@ export function logToolCall(
     }
   }
   appendFileSync(LOG_FILE, formatLogEntry(entry))
-  console.log(`[TOOL_CALL] Step ${step}: ${toolName}`)
+  console.log(`[TOOL_CALL] Step ${step}: ${toolName} - Args: ${JSON.stringify(toolArgs)}`)
 }
 
 export function logToolResult(
@@ -124,7 +192,8 @@ export function logToolResult(
     }
   }
   appendFileSync(LOG_FILE, formatLogEntry(entry))
-  console.log(`[TOOL_RESULT] Step ${step}: ${toolName} - ${duration}ms`)
+  const preview = resultStr.length > 1000 ? resultStr.substring(0, 1000) + '...' : resultStr
+  console.log(`[TOOL_RESULT] Step ${step}: ${toolName} - ${duration}ms - Result: ${preview}`)
 }
 
 export function logAIResponse(
