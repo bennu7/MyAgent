@@ -11,6 +11,7 @@
 
 File-file berikut adalah **LOCAL ONLY** dan **TIDAK BOLEH** di-commit ke git:
 
+- `ISSUES.md` — Local task tracking
 - `.kiro/settings/mcp.json` — MCP server configuration dengan API credentials
 
 File-file ini sudah ada di `.gitignore` dan akan diabaikan oleh git. Jika tidak sengaja di-commit, akan dihapus di commit cleanup berikutnya.
@@ -18,6 +19,7 @@ File-file ini sudah ada di `.gitignore` dan akan diabaikan oleh git. Jika tidak 
 ### File yang HARUS Di-Push
 
 - `AGENTS.md` — **HARUS** di-push ke repository sebagai dokumentasi team development
+- `PRD.md` — **HARUS** di-push ke repository sebagai product requirements document
 
 ---
 
@@ -78,10 +80,9 @@ IPC handler functions in main process.
 #### 5. Chore (Maintenance, cleanup)
 
 ```
-chore: remove PRD, ISSUES, and MCP config from version control
+chore: remove ISSUES and MCP config from version control
 
-Remove sensitive and documentation files from git tracking:
-- PRD.md: Product requirements document (local reference only)
+Remove sensitive and local-only files from git tracking:
 - ISSUES.md: Development tracking (local reference only)
 - .kiro/settings/mcp.json: MCP server configuration with credentials
 

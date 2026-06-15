@@ -40,6 +40,7 @@ Saat ini implementasi sudah kuat untuk foundation, Gemini-first runtime, rich pr
 - **Rich Preview Renderer**: Chat renderer sudah mendukung Mermaid fenced blocks dan structured chart fenced blocks (`chart` / `chartjs`) dengan validasi `ChartSpecV1`, lazy loading, dynamic theme sync, warning/error shell, fullscreen inspection, dan export PNG/CSV sesuai jenis visual.
 - **Terminal MVP & Integration**: Sesi terminal interaktif berbasis PTY (`node-pty`) terintegrasi langsung di tab utama dan panel samping kanan obrolan chat. Mendukung penggantian nama terminal via double-click / double-tap dan hover pencil icon, auto-spawn sesi baru jika kosong, dan pemilihan sesi dinamis jika aktif lebih dari satu.
 - **Agent Terminal Tools & Safety Approval**: Agent dibekali dengan terminal tools (`terminal_exec`, `terminal_list_sessions`, `terminal_read_output`, `terminal_send_input`). Eksekusi command shell interaktif diawasi oleh sistem persetujuan keamanan 3-tingkat (safety approval modal) yang mencegah eksekusi sepihak untuk perintah berisiko tinggi.
+- **Vision Fallback Chain**: Rantai fallback berurutan otomatis (hingga 3 model vision pilihan pengguna) untuk melayani pembacaan input gambar jika model utama yang dipilih bertipe *text-only*. Dilengkapi dengan timeout adaptif (default 30 detik), *isolated abort signal per-attempt*, penyederhanaan prompt deskripsi visual, dan penyaringan (*stripping*) Base64 lampiran visual dari history runtime.
 
 Fitur yang belum selesai dan menjadi prioritas berikutnya:
 
@@ -632,6 +633,22 @@ Provider settings should include:
 ### 10.5 Implementation Rule
 
 Do not add OpenAI/Anthropic directly into `agent:execute`. Add ProviderGateway first, then plug providers into it.
+
+### 10.6 Vision Fallback Chain for Text-Only Models
+
+Ketika model utama yang dipilih oleh pengguna adalah model *text-only* (tidak mendukung input gambar, seperti DeepSeek-R1 atau Llama-3-70B), namun pengguna melampirkan gambar pada percakapan:
+
+1. **Sequential Fallback Pipeline**:
+   - Sistem akan memotong (intercept) jalannya request sebelum dikirim ke model utama.
+   - Gambar akan dikirimkan secara berurutan (*sequential*) ke model vision fallback yang dikonfigurasi (maksimal 3 model, misal: Model 1 -> Model 2 -> Model 3).
+   - Prompt khusus dikirim ke model vision fallback untuk mendeskripsikan gambar secara padat dan langsung: `"Describe the key visible elements, text, code, or structure in the image(s) concisely. Keep the description direct and brief so a text-only AI model can understand it, without introductory or concluding remarks."`
+2. **Timeout & Resource Isolation**:
+   - Batas timeout dapat dikonfigurasi oleh user (default `30000ms` / 30 detik).
+   - Setiap attempt memiliki `AbortController` terisolasi. Jika attempt melebihi batas timeout, request API di-abort secara aktif untuk mencegah resource leaks, dan sistem langsung mencoba model fallback berikutnya.
+   - Pembatalan oleh pengguna pada eksekusi utama (*parent abort signal*) otomatis membatalkan seluruh rantai fallback yang sedang berjalan.
+3. **Payload Sanitization**:
+   - Hasil teks deskripsi gambar akan disisipkan ke bagian atas prompt utama di bawah header `[Image Analysis Context]`.
+   - Data visual Base64 asli akan dibuang (*stripped*) dari payload pesan aktif dan riwayat pesan masa lalu (*message contentParts*) agar model utama *text-only* tidak menolak request dengan error `400 Bad Request`.
 
 ---
 
