@@ -30,8 +30,34 @@ export function useSessionTokens({ sessionId, selectedModel, messageCount }: Ses
   const [input, setInput] = useState('')
   const [sessionTokenBase, setSessionTokenBase] = useState<SessionTokenBase | null>(null)
   const [refreshKey, setRefreshKey] = useState(0)
+  const [recommendedTier, setRecommendedTier] = useState<'fast' | 'standard' | 'powerful' | null>(
+    null
+  )
+  const [taskType, setTaskType] = useState<string | null>(null)
 
   const inputTokenEstimate = useMemo(() => estimateDraftTokens(input), [input])
+
+  useEffect(() => {
+    if (!input.trim()) {
+      setRecommendedTier(null)
+      setTaskType(null)
+      return
+    }
+
+    const timer = setTimeout(async () => {
+      try {
+        const result = await window.api.agent.classifyTask({ prompt: input })
+        if (result.success) {
+          setRecommendedTier(result.recommendedTier)
+          setTaskType(result.taskType)
+        }
+      } catch (error) {
+        console.error('Failed to classify task:', error)
+      }
+    }, 300)
+
+    return () => clearTimeout(timer)
+  }, [input])
 
   const loadSessionTokenBase = useCallback(async () => {
     if (!sessionId || !selectedModel) {
@@ -69,6 +95,8 @@ export function useSessionTokens({ sessionId, selectedModel, messageCount }: Ses
     setInput,
     sessionTokenBase,
     inputTokenEstimate,
-    refreshTokenBase
+    refreshTokenBase,
+    recommendedTier,
+    taskType
   }
 }

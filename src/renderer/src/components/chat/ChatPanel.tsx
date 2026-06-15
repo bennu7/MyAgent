@@ -27,6 +27,8 @@ import { useStickyUserMessage } from '../../hooks/chat/useStickyUserMessage'
 import { useChatSearchStore } from '../../stores/chat-search-store'
 import StickyUserMessage from './StickyUserMessage'
 import { ChatSearchBox } from './ChatSearchBox'
+import { useImageAttachments } from '../../hooks/chat/useImageAttachments'
+import { ImagePreviewDialog } from './ImagePreviewDialog'
 
 interface Props {
   onOpenSettings: () => void
@@ -42,6 +44,19 @@ export default function ChatPanel({
   const [isScrolled, setIsScrolled] = useState(false)
 
   const { activePermission, handleResolvePermission } = usePermissionDialog()
+
+  const {
+    attachments,
+    isDragging,
+    error: attachmentError,
+    addFiles,
+    removeAttachment,
+    clearAll: clearAttachments,
+    dragHandlers,
+    pasteHandler
+  } = useImageAttachments()
+
+  const [previewAttachment, setPreviewAttachment] = useState<any | null>(null)
 
   const { providers, availableModels } = useSettings()
   const activeProject = useProjectStore((s) => s.activeProject)
@@ -101,12 +116,19 @@ export default function ChatPanel({
     projectId: activeProject?.id
   })
 
-  const { input, setInput, sessionTokenBase, inputTokenEstimate, refreshTokenBase } =
-    useSessionTokens({
-      sessionId: activeSessionId,
-      selectedModel,
-      messageCount: messages.length
-    })
+  const {
+    input,
+    setInput,
+    sessionTokenBase,
+    inputTokenEstimate,
+    refreshTokenBase,
+    recommendedTier,
+    taskType
+  } = useSessionTokens({
+    sessionId: activeSessionId,
+    selectedModel,
+    messageCount: messages.length
+  })
 
   const { isLoading, isCompressingContext, handleSend, handleCancel } = useAgentExecution({
     setLiveToolCalls,
@@ -220,11 +242,15 @@ export default function ChatPanel({
     useStickyUserMessage(messages, scrollContainerRef, activeSessionId)
   const sessionName = activeSessionObj ? activeSessionObj.title : 'MyAgent Workspace'
 
+  // Resolve model display name if available
+  const activeModelObj = availableModels.find((m) => m.name === selectedModel)
+  const modelDisplayName = activeModelObj?.displayName || selectedModel
+
   return (
     <div className="flex flex-col h-full bg-background overflow-hidden">
       <ChatTopBar
         sessionName={sessionName}
-        modelName={selectedModel}
+        modelName={modelDisplayName}
         projectPath={activeProject?.path}
         onClearHistory={handleClearHistory}
         showTerminal={showRightTerminal}
@@ -238,7 +264,36 @@ export default function ChatPanel({
           {/* Chat Messages & Input Panel */}
           <ResizablePanel id="chat-area-panel" animated defaultSize="75%" minSize="40%">
             <div className="grow flex flex-col h-full min-w-0">
-              <div className="relative flex flex-1 flex-col min-h-0">
+              <div className="relative flex flex-1 flex-col min-h-0" {...dragHandlers}>
+                {/* Visual drag and drop overlay */}
+                {isDragging && (
+                  <div className="absolute inset-0 bg-accent/15 border-2 border-dashed border-accent/40 z-50 flex flex-col items-center justify-center pointer-events-none backdrop-blur-[2px] animate-in fade-in duration-150 rounded-lg m-2">
+                    <div className="bg-background/95 border border-border p-6 rounded-xl shadow-xl flex flex-col items-center gap-3">
+                      <div className="w-12 h-12 rounded-full bg-accent/10 text-accent flex items-center justify-center">
+                        <svg
+                          className="w-6 h-6 animate-bounce"
+                          fill="none"
+                          viewBox="0 0 24 24"
+                          stroke="currentColor"
+                          strokeWidth={2.5}
+                        >
+                          <path
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                            d="M12 16.5V9.75m0 0l3 3m-3-3l-3 3M6.75 19.5a4.5 4.5 0 01-1.41-8.775 5.25 5.25 0 0110.233-2.33 3 3 0 013.758 3.848A3.752 3.752 0 0118 19.5H6.75z"
+                          />
+                        </svg>
+                      </div>
+                      <div className="text-center">
+                        <p className="text-sm font-semibold text-foreground">Drop images here</p>
+                        <p className="text-xs text-muted-foreground mt-0.5">
+                          Supports PNG, JPG, WEBP, GIF (Max 20MB)
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+                )}
+
                 <ChatMessageList
                   messages={messages}
                   toolCallsMap={toolCallsMap}
@@ -281,9 +336,20 @@ export default function ChatPanel({
                 activeSessionId={activeSessionId}
                 isScrolled={isScrolled}
                 onInputChange={setInput}
-                onSend={handleSendMessage}
+                onSend={(overrideVal, atts) => {
+                  handleSendMessage(overrideVal, atts)
+                  clearAttachments()
+                }}
                 onCancel={() => handleCancel()}
                 setOpenDropdown={setOpenDropdown}
+                recommendedTier={recommendedTier}
+                taskType={taskType}
+                attachments={attachments}
+                onRemoveAttachment={removeAttachment}
+                onPreviewAttachment={setPreviewAttachment}
+                onPasteImage={pasteHandler}
+                onAddFiles={addFiles}
+                attachmentError={attachmentError}
               />
             </div>
           </ResizablePanel>
@@ -346,6 +412,15 @@ export default function ChatPanel({
           onSelect={handleSelectSession}
           onCreateNew={handleCreateNewSessionFromModal}
           onClose={() => setShowSelectModal(false)}
+        />
+      )}
+
+      {previewAttachment && (
+        <ImagePreviewDialog
+          isOpen={!!previewAttachment}
+          onClose={() => setPreviewAttachment(null)}
+          src={previewAttachment.dataUrl}
+          alt={previewAttachment.name}
         />
       )}
     </div>

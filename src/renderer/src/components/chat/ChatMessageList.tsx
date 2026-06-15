@@ -1,6 +1,8 @@
+import React, { useState } from 'react'
 import MessageItem from './MessageItem'
 import { Message, ToolCall } from '../../types/chat'
 import { AlertTriangle, Loader2 } from 'lucide-react'
+import { ImagePreviewDialog } from './ImagePreviewDialog'
 
 interface Props {
   messages: Message[]
@@ -33,6 +35,7 @@ export default function ChatMessageList({
   onEditMessage,
   isFetchingMore = false
 }: Props): React.JSX.Element {
+  const [previewImage, setPreviewImage] = useState<{ src: string; alt?: string } | null>(null)
   return (
     <div
       key={activeProjectId ?? 'no-project'}
@@ -93,6 +96,7 @@ export default function ChatMessageList({
           toolCalls={toolCallsMap[msg.id]}
           isLoading={isLoading}
           onEditMessage={onEditMessage}
+          onPreviewImage={(src, alt) => setPreviewImage({ src, alt })}
         />
       ))}
 
@@ -115,6 +119,15 @@ export default function ChatMessageList({
         </div>
       )}
       <div ref={messagesEndRef} />
+
+      {previewImage && (
+        <ImagePreviewDialog
+          isOpen={!!previewImage}
+          onClose={() => setPreviewImage(null)}
+          src={previewImage.src}
+          alt={previewImage.alt}
+        />
+      )}
     </div>
   )
 }

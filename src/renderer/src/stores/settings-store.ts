@@ -89,6 +89,30 @@ interface TerminalFontSlice {
   setTerminalFontSize: (fontSize: number) => Promise<void>
 }
 
+interface AutoRouteSlice {
+  autoRouteEnabled: boolean
+  autoRouteFastModel: string
+  autoRouteStandardModel: string
+  autoRoutePowerfulModel: string
+  setAutoRouteEnabled: (enabled: boolean) => Promise<void>
+  setAutoRouteFastModel: (model: string) => Promise<void>
+  setAutoRouteStandardModel: (model: string) => Promise<void>
+  setAutoRoutePowerfulModel: (model: string) => Promise<void>
+}
+
+interface VisionFallbackSlice {
+  visionFallbackEnabled: boolean
+  visionModel1: string
+  visionModel2: string
+  visionModel3: string
+  visionTimeoutMs: number
+  setVisionFallbackEnabled: (enabled: boolean) => Promise<void>
+  setVisionModel1: (model: string) => Promise<void>
+  setVisionModel2: (model: string) => Promise<void>
+  setVisionModel3: (model: string) => Promise<void>
+  setVisionTimeoutMs: (timeout: number) => Promise<void>
+}
+
 interface SettingsLoadingSlice {
   /** Indicates whether settings and keys have finished loading from storage */
   isLoaded: boolean
@@ -104,6 +128,8 @@ type SettingsState = ThemeSlice &
   ModelSlice &
   CongestionSlice &
   TerminalFontSlice &
+  AutoRouteSlice &
+  VisionFallbackSlice &
   SettingsLoadingSlice
 
 // ── Store implementation ────────────────────────────────────────────────────
@@ -199,6 +225,55 @@ export const useSettingsStore = create<SettingsState>()(
         set({ terminalFontSize: fontSize })
       },
 
+      // ── Auto-routing ───────────────────────────────────────────────────
+      autoRouteEnabled: false,
+      autoRouteFastModel: '',
+      autoRouteStandardModel: '',
+      autoRoutePowerfulModel: '',
+      setAutoRouteEnabled: async (enabled) => {
+        await window.api.settings.setSetting('auto-route-enabled', String(enabled))
+        set({ autoRouteEnabled: enabled })
+      },
+      setAutoRouteFastModel: async (model) => {
+        await window.api.settings.setSetting('auto-route-fast-model', model)
+        set({ autoRouteFastModel: model })
+      },
+      setAutoRouteStandardModel: async (model) => {
+        await window.api.settings.setSetting('auto-route-standard-model', model)
+        set({ autoRouteStandardModel: model })
+      },
+      setAutoRoutePowerfulModel: async (model) => {
+        await window.api.settings.setSetting('auto-route-powerful-model', model)
+        set({ autoRoutePowerfulModel: model })
+      },
+
+      // ── Vision Fallback ────────────────────────────────────────────────
+      visionFallbackEnabled: false,
+      visionModel1: '',
+      visionModel2: '',
+      visionModel3: '',
+      visionTimeoutMs: 30000,
+      setVisionFallbackEnabled: async (enabled) => {
+        await window.api.settings.setSetting('vision-fallback-enabled', String(enabled))
+        set({ visionFallbackEnabled: enabled })
+      },
+      setVisionModel1: async (model) => {
+        await window.api.settings.setSetting('vision-fallback-model-1', model)
+        set({ visionModel1: model })
+      },
+      setVisionModel2: async (model) => {
+        await window.api.settings.setSetting('vision-fallback-model-2', model)
+        set({ visionModel2: model })
+      },
+      setVisionModel3: async (model) => {
+        await window.api.settings.setSetting('vision-fallback-model-3', model)
+        set({ visionModel3: model })
+      },
+      setVisionTimeoutMs: async (timeout) => {
+        await window.api.settings.setSetting('vision-fallback-timeout-ms', String(timeout))
+        set({ visionTimeoutMs: timeout })
+      },
+
       // ── Settings loading ───────────────────────────────────────────────
       isLoaded: false,
       loadSettings: async () => {
@@ -239,10 +314,58 @@ export const useSettingsStore = create<SettingsState>()(
               console.error('Failed to load terminal settings from SQLite:', e)
             }
 
+            // Load auto-routing settings
+            let autoRouteEnabled = false
+            let autoRouteFastModel = ''
+            let autoRouteStandardModel = ''
+            let autoRoutePowerfulModel = ''
+            try {
+              const dbEnabled = await window.api.settings.getSetting('auto-route-enabled')
+              const dbFast = await window.api.settings.getSetting('auto-route-fast-model')
+              const dbStandard = await window.api.settings.getSetting('auto-route-standard-model')
+              const dbPowerful = await window.api.settings.getSetting('auto-route-powerful-model')
+              if (dbEnabled) autoRouteEnabled = dbEnabled === 'true'
+              if (dbFast) autoRouteFastModel = dbFast
+              if (dbStandard) autoRouteStandardModel = dbStandard
+              if (dbPowerful) autoRoutePowerfulModel = dbPowerful
+            } catch (e) {
+              console.error('Failed to load auto-routing settings from SQLite:', e)
+            }
+
+            // Load vision fallback settings
+            let visionFallbackEnabled = false
+            let visionModel1 = ''
+            let visionModel2 = ''
+            let visionModel3 = ''
+            let visionTimeoutMs = 30000
+            try {
+              const dbEnabled = await window.api.settings.getSetting('vision-fallback-enabled')
+              const dbModel1 = await window.api.settings.getSetting('vision-fallback-model-1')
+              const dbModel2 = await window.api.settings.getSetting('vision-fallback-model-2')
+              const dbModel3 = await window.api.settings.getSetting('vision-fallback-model-3')
+              const dbTimeout = await window.api.settings.getSetting('vision-fallback-timeout-ms')
+              if (dbEnabled) visionFallbackEnabled = dbEnabled === 'true'
+              if (dbModel1) visionModel1 = dbModel1
+              if (dbModel2) visionModel2 = dbModel2
+              if (dbModel3) visionModel3 = dbModel3
+              if (dbTimeout) visionTimeoutMs = parseInt(dbTimeout, 10)
+            } catch (e) {
+              console.error('Failed to load vision fallback settings from SQLite:', e)
+            }
+
             set({
               providers,
               terminalFontFamily: fontFamily,
               terminalFontSize: fontSize,
+              autoRouteEnabled,
+              autoRouteFastModel,
+              autoRouteStandardModel,
+              autoRoutePowerfulModel,
+              visionFallbackEnabled,
+              visionModel1,
+              visionModel2,
+              visionModel3,
+              visionTimeoutMs,
               isLoaded: true
             })
 

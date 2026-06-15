@@ -1,5 +1,5 @@
 import { useRef } from 'react'
-import type { Message, ToolCall } from '../../types/chat'
+import type { Message, ToolCall, ImageAttachment, ContentPart } from '../../types/chat'
 import { useChatSessionStore } from '../../stores/chat-session-store'
 import { useSettingsStore } from '../../stores/settings-store'
 import { useAgentStore } from '../../stores/agent-store'
@@ -64,9 +64,16 @@ export function useAgentExecution({
     activeAssistantMsgIdsRef
   })
 
-  const handleSend = async (inputVal: string, clearInput: () => void): Promise<void> => {
+  const handleSend = async (
+    inputVal: string,
+    clearInput: () => void,
+    attachments?: ImageAttachment[]
+  ): Promise<void> => {
+    const trimmedInput = inputVal.trim()
+    const hasAttachments = attachments && attachments.length > 0
+
     if (
-      !inputVal.trim() ||
+      (!trimmedInput && !hasAttachments) ||
       isLoading ||
       !activeSessionId ||
       currentExecutionMessageIdsRef.current[activeSessionId]
@@ -85,18 +92,35 @@ export function useAgentExecution({
       .getState()
       .sessions.find((s) => s.id === activeSessionId)
     if (currentSession && currentSession.title === 'New Chat') {
-      const firstMessage = inputVal.trim()
+      const firstMessage = trimmedInput || 'Sent image'
       const rawTitle =
         firstMessage.length > 50 ? firstMessage.substring(0, 50) + '...' : firstMessage
       const cleanTitle = rawTitle.replace(/\r?\n|\r/g, ' ')
       useChatSessionStore.getState().renameSession(activeSessionId, cleanTitle)
     }
 
+    const contentParts: ContentPart[] = []
+    if (trimmedInput) {
+      contentParts.push({ type: 'text', text: trimmedInput })
+    }
+    if (attachments && attachments.length > 0) {
+      for (const att of attachments) {
+        contentParts.push({
+          type: 'image',
+          mimeType: att.mimeType,
+          data: att.dataUrl,
+          fileName: att.name
+        })
+      }
+    }
+
     const userMsg: Message = {
       id: crypto.randomUUID(),
       role: 'user',
-      content: inputVal.trim(),
-      timestamp: new Date()
+      content: trimmedInput,
+      timestamp: new Date(),
+      contentParts,
+      attachments
     }
     updateSessionMessages(activeSessionId, (prev) => [...prev, userMsg])
     clearInput()
@@ -131,11 +155,22 @@ export function useAgentExecution({
       // Initialize tool calls ref for this session
       toolCallsRef.current[activeSessionId] = {}
 
+      // Format images for IPC execute parameter
+      const ipcImages = attachments?.map((att) => {
+        const base64Data = att.dataUrl.split(',')[1] || att.dataUrl
+        return {
+          mimeType: att.mimeType,
+          data: base64Data,
+          fileName: att.name
+        }
+      })
+
       // Execute agent
       await window.api.agent.execute(agentId, userMsg.content, selectedModel, {
         projectId: activeProject?.id,
         messageId: userMsg.id,
-        sessionId: activeSessionId
+        sessionId: activeSessionId,
+        images: ipcImages
       })
     } catch (err) {
       setSessionRunning(activeSessionId, false)

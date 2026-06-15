@@ -17,6 +17,27 @@ export interface ReasoningPart {
   truncated?: boolean
 }
 
+export interface ImageAttachment {
+  id: string
+  file?: File
+  name: string
+  mimeType: string
+  size: number
+  dataUrl: string
+}
+
+export type ContentPart =
+  | {
+      type: 'text'
+      text: string
+    }
+  | {
+      type: 'image'
+      mimeType: string
+      data: string // base64 encoded
+      fileName?: string
+    }
+
 export interface Message {
   id: string
   role: 'user' | 'assistant' | 'tool'
@@ -40,4 +61,6 @@ export interface Message {
     compactedAt: Date
   }
   responseDurationMs?: number
+  contentParts?: ContentPart[]
+  attachments?: ImageAttachment[]
 }

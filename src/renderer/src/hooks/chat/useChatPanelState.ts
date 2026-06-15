@@ -28,6 +28,9 @@ export function useChatPanelState({ loadHistory }: UseChatPanelStateProps) {
     s.activeSessionId ? (s.messagesBySession[s.activeSessionId] ?? EMPTY_MESSAGES) : EMPTY_MESSAGES
   )
 
+  const selectedModel = useSettingsStore((s) => s.selectedModel)
+  const setSelectedModel = useSettingsStore((s) => s.setSelectedModel)
+
   const [openDropdown, setOpenDropdown] = useState<'agent' | 'model' | null>(null)
 
   // Read per-session token usage from the store instead of local state
@@ -78,7 +81,6 @@ export function useChatPanelState({ loadHistory }: UseChatPanelStateProps) {
   // global default from persisted settings.
   useEffect(() => {
     if (!activeSessionId || !isSessionsLoaded) return
-    const { selectedModel, setSelectedModel } = useSettingsStore.getState()
     if (activeSessionModel) {
       if (selectedModel !== activeSessionModel) {
         setSelectedModel(activeSessionModel)
@@ -87,7 +89,7 @@ export function useChatPanelState({ loadHistory }: UseChatPanelStateProps) {
       // Session has no saved model yet — initialize it with the current global model
       useChatSessionStore.getState().updateSessionModel(activeSessionId, selectedModel)
     }
-  }, [activeSessionId, activeSessionModel, isSessionsLoaded])
+  }, [activeSessionId, activeSessionModel, isSessionsLoaded, selectedModel, setSelectedModel])
 
   // Load chat history when activeSessionId changes or search is activated
   useEffect(() => {

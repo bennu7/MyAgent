@@ -5,13 +5,32 @@ import AIProvidersSettings from './settings/AIProvidersSettings'
 import MCPToolsSettings from './settings/MCPToolsSettings'
 import TerminalSettings from './settings/TerminalSettings'
 import PermissionsSettings from './settings/PermissionsSettings'
-import { Palette, Bot, Plug, Terminal, X, ShieldCheck, type LucideIcon } from 'lucide-react'
+import RoutingSettings from './settings/RoutingSettings'
+import VisionFallbackSettings from './settings/VisionFallbackSettings'
+import {
+  Palette,
+  Bot,
+  Plug,
+  Terminal,
+  X,
+  ShieldCheck,
+  Shuffle,
+  Eye,
+  type LucideIcon
+} from 'lucide-react'
 
 interface Props {
   onClose: () => void
 }
 
-type MenuId = 'appearance' | 'ai-providers' | 'mcp-tools' | 'terminal' | 'permissions'
+type MenuId =
+  | 'appearance'
+  | 'ai-providers'
+  | 'mcp-tools'
+  | 'terminal'
+  | 'permissions'
+  | 'routing'
+  | 'vision-fallback'
 
 interface MenuItem {
   id: MenuId
@@ -23,6 +42,8 @@ interface MenuItem {
 const MENU_ITEMS: MenuItem[] = [
   { id: 'appearance', label: 'Appearance', title: 'Appearance', icon: Palette },
   { id: 'ai-providers', label: 'AI Providers', title: 'AI Providers', icon: Bot },
+  { id: 'routing', label: 'Auto-Routing', title: 'Model Auto-Routing', icon: Shuffle },
+  { id: 'vision-fallback', label: 'Vision Fallback', title: 'Vision Fallback Settings', icon: Eye },
   { id: 'mcp-tools', label: 'MCP Tools', title: 'MCP & Search Tools', icon: Plug },
   { id: 'terminal', label: 'Terminal', title: 'Terminal', icon: Terminal },
   { id: 'permissions', label: 'Permissions', title: 'Agent Permissions', icon: ShieldCheck }
@@ -112,6 +133,8 @@ export default function SettingsModal({ onClose }: Props): React.JSX.Element {
               </div>
             )}
             {activeMenu === 'ai-providers' && <AIProvidersSettings />}
+            {activeMenu === 'routing' && <RoutingSettings />}
+            {activeMenu === 'vision-fallback' && <VisionFallbackSettings />}
             {activeMenu === 'mcp-tools' && <MCPToolsSettings />}
             {activeMenu === 'terminal' && <TerminalSettings />}
             {activeMenu === 'permissions' && <PermissionsSettings />}

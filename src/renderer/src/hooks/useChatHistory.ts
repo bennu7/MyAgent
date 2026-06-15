@@ -53,12 +53,22 @@ export function useChatHistory() {
           beforeCreatedAt: options?.beforeCreatedAt
         })
         const agentNameMap = new Map(AGENT_MANIFEST.map((a) => [a.id, a.name]))
-        return rows.map((row) => {
+        return rows.map((row: any) => {
           const agentName = agentNameMap.get(row.agent_id) || row.agent_id
           const isSummary = row.is_summary === 1
           const parsed = isSummary ? parseCompactSummaryContent(row.content) : null
           const displayContent = parsed?.summaryBody ?? row.content
           const reasoningParts = parseReasoningParts(row.reasoning_parts, row.reasoning)
+
+          let attachments = undefined
+          if (row.attachments) {
+            try {
+              attachments = JSON.parse(row.attachments)
+            } catch (err) {
+              console.warn('Gagal mem-parsing attachments dari SQLite:', err)
+            }
+          }
+
           return {
             id: row.id,
             role: row.role as 'user' | 'assistant',
@@ -77,7 +87,8 @@ export function useChatHistory() {
             isSummary,
             isCompacted: row.is_compacted === 1,
             compactBoundary: parsed?.compactBoundary,
-            responseDurationMs: row.duration_ms || undefined
+            responseDurationMs: row.duration_ms || undefined,
+            attachments
           }
         })
       } catch {

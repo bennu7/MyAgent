@@ -14,6 +14,7 @@ interface ContentBlockProps {
   setEditText: (text: string) => void
   handleCancelEdit: () => void
   handleSaveEdit: () => void
+  onPreviewImage?: (src: string, alt?: string) => void
 }
 
 export function MessageContentBlock({
@@ -23,7 +24,8 @@ export function MessageContentBlock({
   editText,
   setEditText,
   handleCancelEdit,
-  handleSaveEdit
+  handleSaveEdit,
+  onPreviewImage
 }: ContentBlockProps): React.JSX.Element {
   const searchKeyword = useChatSearchStore((s) => (s.isSearchActive ? s.searchKeyword : ''))
   const [isExpanded, setIsExpanded] = useState(false)
@@ -43,6 +45,23 @@ export function MessageContentBlock({
     }
     return msg.content
   }, [hasMoreThan10Lines, isExpanded, lines, msg.content])
+
+  const images = useMemo(() => {
+    if (msg.attachments && msg.attachments.length > 0) {
+      return msg.attachments.map((att) => ({ src: att.dataUrl, name: att.name }))
+    }
+    if (msg.contentParts && msg.contentParts.length > 0) {
+      return msg.contentParts
+        .filter((p) => p.type === 'image')
+        .map((p: any, idx) => ({
+          src: p.data.startsWith('data:')
+            ? p.data
+            : `data:${p.mimeType || 'image/png'};base64,${p.data}`,
+          name: p.fileName || `Image ${idx + 1}`
+        }))
+    }
+    return []
+  }, [msg.attachments, msg.contentParts])
 
   if (msg.role === 'user' && isEditing) {
     return (
@@ -126,6 +145,44 @@ export function MessageContentBlock({
                 </>
               )}
             </button>
+          )}
+
+          {/* Render image attachments if any */}
+          {images.length > 0 && (
+            <div className="flex flex-wrap gap-2 mt-3 mb-1">
+              {images.map((img, idx) => (
+                <div
+                  key={idx}
+                  className="relative group w-24 h-24 rounded-lg overflow-hidden border border-border bg-background shadow-sm hover:border-muted-foreground/30 transition-colors cursor-pointer"
+                  onClick={() => {
+                    if (onPreviewImage) {
+                      onPreviewImage(img.src, img.name)
+                    }
+                  }}
+                >
+                  <img
+                    src={img.src}
+                    alt={img.name}
+                    className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-200"
+                  />
+                  <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 flex items-center justify-center transition-opacity">
+                    <svg
+                      className="w-5 h-5 text-white"
+                      fill="none"
+                      viewBox="0 0 24 24"
+                      stroke="currentColor"
+                      strokeWidth={2}
+                    >
+                      <path
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0zM10 7v6m3-3H7"
+                      />
+                    </svg>
+                  </div>
+                </div>
+              ))}
+            </div>
           )}
         </div>
       )}

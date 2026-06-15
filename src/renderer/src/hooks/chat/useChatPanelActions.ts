@@ -34,7 +34,7 @@ interface UseChatPanelActionsOptions {
   /** Token refresh from useSessionTokens */
   refreshTokenBase: () => void
   /** Agent dispatch from useAgentExecution */
-  handleSend: (text: string, callback: () => void) => Promise<void>
+  handleSend: (text: string, callback: () => void, attachments?: any[]) => Promise<void>
   /** Scroll UI state and setters from useChatPanelState */
   scrollUI: ScrollUIState
 }
@@ -235,7 +235,7 @@ export function useChatPanelActions({
     }
   }
 
-  const handleSendMessage = (overrideVal?: string) => {
+  const handleSendMessage = (overrideVal?: string, attachmentsToSend?: any[]) => {
     const rawVal = overrideVal !== undefined ? overrideVal : input
     const trimmed = rawVal.trim()
     if (trimmed.startsWith('/')) {
@@ -256,7 +256,7 @@ export function useChatPanelActions({
       return
     }
 
-    handleSend(rawVal, () => setInput(''))
+    handleSend(rawVal, () => setInput(''), attachmentsToSend)
     if (refs.forceScrollOnNextMessageRef.current !== undefined) {
       ;(refs.forceScrollOnNextMessageRef as any).current = true
     }

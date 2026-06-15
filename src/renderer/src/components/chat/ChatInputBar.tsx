@@ -2,6 +2,9 @@ import AgentDropdown from '../dropdowns/AgentDropdown'
 import ModelDropdown from '../dropdowns/ModelDropdown'
 import TokenUsageIndicator from './TokenUsageIndicator'
 import { useAgents } from '../../hooks/useStores'
+import type { ImageAttachment } from '../../types/chat'
+import { ImageAttachmentStrip } from './ImageAttachmentStrip'
+import { Paperclip } from 'lucide-react'
 
 interface SessionTokenBase {
   baseTokens: number
@@ -25,9 +28,17 @@ interface Props {
   activeSessionId?: string | null
   isScrolled?: boolean
   onInputChange: (val: string) => void
-  onSend: (overrideValue?: string) => void
+  onSend: (overrideValue?: string, attachmentsToSend?: ImageAttachment[]) => void
   onCancel: () => void
   setOpenDropdown: (type: 'agent' | 'model' | null) => void
+  recommendedTier?: 'fast' | 'standard' | 'powerful' | null
+  taskType?: string | null
+  attachments: ImageAttachment[]
+  onRemoveAttachment: (id: string) => void
+  onPreviewAttachment: (attachment: ImageAttachment) => void
+  onPasteImage: (e: React.ClipboardEvent<HTMLTextAreaElement>) => void
+  onAddFiles: (files: File[]) => void
+  attachmentError?: string | null
 }
 
 import { useState, useEffect, useRef, useCallback } from 'react'
@@ -46,11 +57,31 @@ export default function ChatInputBar({
   onInputChange,
   onSend,
   onCancel,
-  setOpenDropdown
+  setOpenDropdown,
+  recommendedTier,
+  taskType,
+  attachments,
+  onRemoveAttachment,
+  onPreviewAttachment,
+  onPasteImage,
+  onAddFiles,
+  attachmentError
 }: Props): React.JSX.Element {
   const textareaRef = useRef<HTMLTextAreaElement>(null)
+  const fileInputRef = useRef<HTMLInputElement>(null)
   const { agents, activeAgent, setActiveAgent } = useAgents()
   const [announcement, setAnnouncement] = useState('')
+
+  const handleAttachmentClick = () => {
+    fileInputRef.current?.click()
+  }
+
+  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    if (e.target.files && e.target.files.length > 0) {
+      onAddFiles(Array.from(e.target.files))
+      e.target.value = ''
+    }
+  }
 
   // Auto-grow textarea
   const adjustHeight = useCallback(() => {
@@ -154,7 +185,7 @@ export default function ChatInputBar({
 
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault()
-      onSend()
+      onSend(undefined, attachments)
     }
   }
 
@@ -199,12 +230,40 @@ export default function ChatInputBar({
         </div>
       )}
 
+      {/* Error message for attachments */}
+      {attachmentError && (
+        <div className="text-xs text-destructive bg-destructive/10 border border-destructive/20 rounded-md px-3 py-1.5 mb-2 flex items-center gap-1.5 animate-in fade-in slide-in-from-top-1 duration-150">
+          <svg
+            className="w-3.5 h-3.5 shrink-0"
+            fill="none"
+            viewBox="0 0 24 24"
+            stroke="currentColor"
+            strokeWidth={2.5}
+          >
+            <path
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"
+            />
+          </svg>
+          <span className="flex-1 min-w-0 truncate">{attachmentError}</span>
+        </div>
+      )}
+
+      {/* Image attachment preview strip */}
+      <ImageAttachmentStrip
+        attachments={attachments}
+        onRemove={onRemoveAttachment}
+        onPreview={onPreviewAttachment}
+      />
+
       {/* Textarea — auto-grow */}
       <textarea
         ref={textareaRef}
         value={input}
         onChange={(e) => onInputChange(e.target.value)}
         onKeyDown={handleKeyDown}
+        onPaste={onPasteImage}
         placeholder="Give command to the agent..."
         disabled={isLoading}
         rows={1}
@@ -232,6 +291,24 @@ export default function ChatInputBar({
 
       {/* Meta row: AgentDropdown + ModelDropdown + token counter */}
       <div className="flex items-center gap-1.5 mt-2 relative min-w-0">
+        <button
+          type="button"
+          onClick={handleAttachmentClick}
+          disabled={isLoading}
+          className="flex items-center justify-center w-7 h-7 rounded-md border border-border/50 bg-background hover:bg-muted text-muted-foreground hover:text-foreground transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+          title="Lampirkan Gambar"
+        >
+          <Paperclip size={14} />
+        </button>
+        <input
+          ref={fileInputRef}
+          type="file"
+          accept="image/*"
+          multiple
+          className="hidden"
+          onChange={handleFileChange}
+        />
+
         <AgentDropdown compact onOpen={() => setOpenDropdown('agent')} />
         <ModelDropdown compact onOpen={() => setOpenDropdown('model')} />
         <TokenUsageIndicator
@@ -241,18 +318,29 @@ export default function ChatInputBar({
           sessionBase={sessionTokenBase}
           inputTokens={inputTokenEstimate}
         />
+        {recommendedTier && (
+          <div className="flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-medium bg-accent/10 border border-accent/20 text-accent-foreground select-none animate-in fade-in zoom-in-95 duration-200">
+            <span>Suggest:</span>
+            <span className="capitalize font-semibold">{recommendedTier}</span>
+            {taskType && (
+              <span className="text-[9px] opacity-70 font-mono">
+                ({taskType.replace('_', ' ')})
+              </span>
+            )}
+          </div>
+        )}
         <span className="text-[11px] text-muted-foreground ml-auto whitespace-nowrap">
           {inputTokenEstimate > 0 ? `~${inputTokenEstimate} tokens` : ''}
         </span>
 
         {/* Send button */}
         <button
-          onClick={isLoading ? onCancel : () => onSend()}
-          disabled={isLoading ? false : !input.trim()}
+          onClick={isLoading ? onCancel : () => onSend(undefined, attachments)}
+          disabled={isLoading ? false : !input.trim() && attachments.length === 0}
           className={`flex items-center justify-center w-7 h-7 rounded-md border border-border/50 shrink-0 transition-colors ${
             isLoading
               ? 'bg-destructive text-white cursor-pointer'
-              : input.trim()
+              : input.trim() || attachments.length > 0
                 ? 'bg-accent text-accent-foreground cursor-pointer'
                 : 'bg-muted text-muted-foreground cursor-not-allowed'
           }`}

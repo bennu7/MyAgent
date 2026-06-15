@@ -11,13 +11,15 @@ interface Props {
   toolCalls?: ToolCall[]
   isLoading?: boolean
   onEditMessage?: (messageId: string, newContent: string) => void
+  onPreviewImage?: (src: string, alt?: string) => void
 }
 
 const MessageItem = memo(function MessageItem({
   msg,
   toolCalls,
   isLoading = false,
-  onEditMessage
+  onEditMessage,
+  onPreviewImage
 }: Props): React.JSX.Element {
   const [isEditing, setIsEditing] = useState(false)
   const [editText, setEditText] = useState(msg.content)
@@ -123,6 +125,7 @@ const MessageItem = memo(function MessageItem({
                 setEditText={setEditText}
                 handleCancelEdit={handleCancelEdit}
                 handleSaveEdit={handleSaveEdit}
+                onPreviewImage={onPreviewImage}
               />
               {!isEditing && (
                 <MessageActions
@@ -143,6 +146,7 @@ const MessageItem = memo(function MessageItem({
                 setEditText={setEditText}
                 handleCancelEdit={handleCancelEdit}
                 handleSaveEdit={handleSaveEdit}
+                onPreviewImage={onPreviewImage}
               />
               {!isEditing && (
                 <MessageActions
