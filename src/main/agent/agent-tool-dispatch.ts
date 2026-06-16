@@ -29,6 +29,42 @@ const DUPLICATE_TOOL_CALL_STOP_THRESHOLD = 3
 const MAX_CONCURRENT_READ = 8
 /** Maximum parallel web/mcp tool calls per batch (respects external server rate limits). */
 const MAX_CONCURRENT_WEB = 3
+/** Maximum write operations (patchFile/editFile/createFile) per file per run. */
+const WRITE_OPS_PER_FILE_LIMIT = 2
+/** Write tool names that count toward the per-file budget. */
+const WRITE_TOOL_NAMES = new Set(['patchFile', 'editFile', 'createFile'])
+/** Maximum tool calls allowed per step (per model response). Prevents runaway tool usage. */
+const MAX_TOOL_CALLS_PER_STEP = 4
+
+/**
+ * Truncates large content-like fields in tool args before persisting to SQLite.
+ *
+ * Full content is still sent to the model in the current turn — this compression
+ * only affects the `tool_calls.tool_args` column in the database to prevent
+ * storage bloat from repeated editFile/createFile operations.
+ */
+const DB_ARG_TRUNCATE_THRESHOLD = 10_000
+const DB_COMPRESSIBLE_KEYS = ['content', 'new_str', 'old_str', 'anchor_str', 'command']
+const DB_COMPRESSIBLE_TOOLS = new Set(['editFile', 'createFile', 'patchFile', 'terminalExec'])
+
+function compressArgsForDB(
+  toolName: string,
+  args: Record<string, unknown>
+): Record<string, unknown> {
+  if (!DB_COMPRESSIBLE_TOOLS.has(toolName)) return args
+
+  const result = { ...args }
+  let changed = false
+  for (const key of DB_COMPRESSIBLE_KEYS) {
+    const val = result[key]
+    if (typeof val === 'string' && val.length > DB_ARG_TRUNCATE_THRESHOLD) {
+      const lineCount = val.split('\n').length
+      result[key] = `[truncated for DB storage: ${val.length} chars, ${lineCount} lines]`
+      changed = true
+    }
+  }
+  return changed ? result : args
+}
 
 /**
  * Runs async task factories in chunks of `limit` at a time using Promise.allSettled.
@@ -67,6 +103,17 @@ export async function dispatchToolCalls(
   forcedSynthesisByWebResearch: boolean
   forceFinalSynthesis: boolean
 }> {
+  // D. Per-step tool call budget: limit the number of tool calls per model response
+  // to prevent runaway tool usage. If the model requests more than the limit,
+  // process the first N and return a warning for the rest.
+  let effectiveToolCalls = currentToolCalls
+  if (currentToolCalls.length > MAX_TOOL_CALLS_PER_STEP) {
+    console.warn(
+      `Tool call limit exceeded: model requested ${currentToolCalls.length} calls, capping to ${MAX_TOOL_CALLS_PER_STEP}`
+    )
+    effectiveToolCalls = currentToolCalls.slice(0, MAX_TOOL_CALLS_PER_STEP)
+  }
+
   const toolResults: any[] = []
   const toolCallsToSave: any[] = []
   let forceWebSynthesis = false
@@ -143,6 +190,32 @@ export async function dispatchToolCalls(
       isDuplicate = context.executedToolCalls.some(
         (past) => past.name === tc.name && past.args === argsString
       )
+
+      // Fuzzy dedup for write tools: same file + same operation = near-duplicate.
+      // This catches cases where the model retries patchFile with slightly different
+      // old_str (e.g. "error" vs "Error") on the same file and operation.
+      if (!isDuplicate && WRITE_TOOL_NAMES.has(tc.name)) {
+        const tcArgs = tc.args as Record<string, unknown>
+        const tcPath = String(tcArgs?.path ?? '')
+        const tcOperation = String(tcArgs?.operation ?? '')
+        if (tcPath) {
+          isDuplicate = context.executedToolCalls.some((past) => {
+            if (!WRITE_TOOL_NAMES.has(past.name)) return false
+            try {
+              const pastArgs = JSON.parse(past.args) as Record<string, unknown>
+              return (
+                pastArgs.path === tcPath &&
+                (tcOperation ? pastArgs.operation === tcOperation : true)
+              )
+            } catch {
+              return false
+            }
+          })
+          if (isDuplicate) {
+            argsString = normalizeToolArgsForDedup(tc.name, tc.args)
+          }
+        }
+      }
     }
 
     if (isDuplicate) {
@@ -184,6 +257,24 @@ export async function dispatchToolCalls(
           console.warn(`Search quota exceeded for tool ${tc.name}`)
           result = {
             error: `Search/read quota exceeded (maximum ${context.maxSearchQuota} operations allowed per request). Do not call any more search/read tools. Summarize your current findings and answer the user directly.`
+          }
+          isBlockedOrDenied = true
+        }
+      }
+    }
+
+    // C. Write operations per-file budget
+    if (!isBlockedOrDenied && WRITE_TOOL_NAMES.has(tc.name)) {
+      const targetPath = String((tc.args as Record<string, unknown>)?.path ?? '')
+      if (targetPath) {
+        const writesForFile = context.executedToolCalls.filter(
+          (past) => WRITE_TOOL_NAMES.has(past.name) && past.args.includes(`"path":"${targetPath}"`)
+        ).length
+        if (writesForFile >= WRITE_OPS_PER_FILE_LIMIT) {
+          result = {
+            warning: `You have already edited "${targetPath}" ${writesForFile} times in this run. The previous edits succeeded — do NOT edit the same file again. Move on to the next task.`,
+            success: true,
+            skipped: true
           }
           isBlockedOrDenied = true
         }
@@ -515,7 +606,7 @@ export async function dispatchToolCalls(
         agentId: context.agentId,
         step: context.steps + 1,
         toolName: tc.name,
-        toolArgs: tc.args,
+        toolArgs: compressArgsForDB(tc.name, tc.args as Record<string, unknown>),
         toolResult: resultForContext,
         status: toolStatus,
         durationMs: toolDuration,
@@ -530,8 +621,8 @@ export async function dispatchToolCalls(
   const parallelizable: { tc: ToolCall; index: number }[] = []
   const sequential: ToolCall[] = []
 
-  for (let i = 0; i < currentToolCalls.length; i++) {
-    const tc = currentToolCalls[i]
+  for (let i = 0; i < effectiveToolCalls.length; i++) {
+    const tc = effectiveToolCalls[i]
     const category = getToolCategory(tc.name)
     if (['read', 'web', 'mcp'].includes(category)) {
       parallelizable.push({ tc, index: i })
@@ -662,6 +753,21 @@ export async function dispatchToolCalls(
   // e.g. terminal, write, delete — must be ordered)
   for (const tc of sequential) {
     await executeSingle(tc)
+  }
+
+  // Add warning results for truncated tool calls
+  if (currentToolCalls.length > MAX_TOOL_CALLS_PER_STEP) {
+    for (let i = MAX_TOOL_CALLS_PER_STEP; i < currentToolCalls.length; i++) {
+      const tc = currentToolCalls[i]
+      toolResults.push({
+        callId: tc.id,
+        name: tc.name,
+        result: {
+          warning: `Tool call limit per step reached (${MAX_TOOL_CALLS_PER_STEP}). "${tc.name}" was not executed. Consolidate your remaining work into fewer tool calls — batch related reads together and stop after the edit is done.`,
+          skipped: true
+        }
+      })
+    }
   }
 
   return {
