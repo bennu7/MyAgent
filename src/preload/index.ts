@@ -107,7 +107,28 @@ const api = {
       ipcRenderer.invoke('permission:resolve', { id, approved, alwaysAllow }),
     getAgents: () => ipcRenderer.invoke('agent:get-agents'),
     updateSafetyMode: (agentId: string, safetyMode: 'safe' | 'approval' | 'autonomous') =>
-      ipcRenderer.invoke('agent:update-safety-mode', { agentId, safetyMode })
+      ipcRenderer.invoke('agent:update-safety-mode', { agentId, safetyMode }),
+    onSubtasksDecomposed: (cb) => {
+      const listener = (_: unknown, data: any) => cb(data)
+      ipcRenderer.on('agent:subtasks-decomposed', listener)
+      return () => {
+        ipcRenderer.removeListener('agent:subtasks-decomposed', listener)
+      }
+    },
+    onSubtaskStatus: (cb) => {
+      const listener = (_: unknown, data: any) => cb(data)
+      ipcRenderer.on('agent:subtask-status', listener)
+      return () => {
+        ipcRenderer.removeListener('agent:subtask-status', listener)
+      }
+    },
+    onSubtaskStream: (cb) => {
+      const listener = (_: unknown, data: any) => cb(data)
+      ipcRenderer.on('agent:subtask-stream', listener)
+      return () => {
+        ipcRenderer.removeListener('agent:subtask-stream', listener)
+      }
+    }
   },
   db: {
     query: (sql, params) => ipcRenderer.invoke('db:query', { sql, params })

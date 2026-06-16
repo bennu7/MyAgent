@@ -1,6 +1,7 @@
 import React, { memo, useState, useCallback, useMemo } from 'react'
 import { Message, ToolCall, ImageAttachment } from '../../types/chat'
 import ToolCallsAccordion from '../ToolCallsAccordion'
+import SubtaskProgress from './SubtaskProgress'
 import { MessageSummaryBlock } from './MessageSummaryBlock'
 import { MessageReasoningBlock } from './MessageReasoningBlock'
 import { MessageContentBlock } from './MessageContentBlock'
@@ -137,6 +138,10 @@ const MessageItem = memo(function MessageItem({
 
           {msg.role === 'assistant' && toolCalls && toolCalls.length > 0 && (
             <ToolCallsAccordion toolCalls={toolCalls} isStreaming={isLoading} />
+          )}
+
+          {msg.role === 'assistant' && msg.subtasks && msg.subtasks.length > 0 && (
+            <SubtaskProgress subtasks={msg.subtasks} />
           )}
 
           {msg.role === 'assistant' ? (

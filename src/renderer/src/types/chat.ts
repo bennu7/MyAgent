@@ -38,6 +38,16 @@ export type ContentPart =
       fileName?: string
     }
 
+export interface SubtaskInfo {
+  id: string
+  title: string
+  description: string
+  workerType: 'coder' | 'research'
+  status: 'pending' | 'executing' | 'completed' | 'failed'
+  result?: string
+  streamChunks?: string
+}
+
 export interface Message {
   id: string
   role: 'user' | 'assistant' | 'tool'
@@ -63,4 +73,5 @@ export interface Message {
   responseDurationMs?: number
   contentParts?: ContentPart[]
   attachments?: ImageAttachment[]
+  subtasks?: SubtaskInfo[]
 }

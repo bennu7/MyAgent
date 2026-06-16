@@ -269,6 +269,97 @@ export function useAgentStreaming({
       }
     )
 
+    const unsubscribeSubtasksDecomposed = window.api.agent.onSubtasksDecomposed(
+      (data: {
+        messageId: string
+        sessionId?: string
+        subtasks: Array<{
+          id: string
+          title: string
+          description: string
+          workerType: 'coder' | 'research'
+          status: 'pending' | 'executing' | 'completed' | 'failed'
+        }>
+      }) => {
+        const sid = data.sessionId || activeSessionId
+        if (!sid || !isCurrentExecution(sid, data.messageId)) return
+        const assistantMsgId = activeAssistantMsgIdsRef.current[sid]
+        if (assistantMsgId) {
+          updateSessionMessages(sid, (prev) =>
+            prev.map((msg) => {
+              if (msg.id !== assistantMsgId) return msg
+              return {
+                ...msg,
+                subtasks: data.subtasks.map((st) => ({
+                  ...st,
+                  streamChunks: ''
+                }))
+              }
+            })
+          )
+        }
+      }
+    )
+
+    const unsubscribeSubtaskStatus = window.api.agent.onSubtaskStatus(
+      (data: {
+        messageId: string
+        sessionId?: string
+        subtaskId: string
+        status: 'executing' | 'completed' | 'failed'
+        result?: string
+      }) => {
+        const sid = data.sessionId || activeSessionId
+        if (!sid || !isCurrentExecution(sid, data.messageId)) return
+        const assistantMsgId = activeAssistantMsgIdsRef.current[sid]
+        if (assistantMsgId) {
+          updateSessionMessages(sid, (prev) =>
+            prev.map((msg) => {
+              if (msg.id !== assistantMsgId) return msg
+              const updatedSubtasks = msg.subtasks?.map((st) => {
+                if (st.id !== data.subtaskId) return st
+                return {
+                  ...st,
+                  status: data.status,
+                  result: data.result ?? st.result
+                }
+              })
+              return {
+                ...msg,
+                subtasks: updatedSubtasks
+              }
+            })
+          )
+        }
+      }
+    )
+
+    const unsubscribeSubtaskStream = window.api.agent.onSubtaskStream(
+      (data: { messageId: string; sessionId?: string; subtaskId: string; chunk: string }) => {
+        const sid = data.sessionId || activeSessionId
+        if (!sid || !isCurrentExecution(sid, data.messageId)) return
+        const assistantMsgId = activeAssistantMsgIdsRef.current[sid]
+        if (assistantMsgId) {
+          updateSessionMessages(sid, (prev) =>
+            prev.map((msg) => {
+              if (msg.id !== assistantMsgId) return msg
+              const updatedSubtasks = msg.subtasks?.map((st) => {
+                if (st.id !== data.subtaskId) return st
+                return {
+                  ...st,
+                  streamChunks: (st.streamChunks || '') + data.chunk
+                }
+              })
+              return {
+                ...msg,
+                subtasks: updatedSubtasks
+              }
+            })
+          )
+        }
+      }
+    )
+
     return () => {
       unsubscribeStream()
       unsubscribeToolCall()
@@ -276,6 +367,9 @@ export function useAgentStreaming({
       unsubscribeCompressing()
       unsubscribeCompressed()
       unsubscribeStreamEnd()
+      unsubscribeSubtasksDecomposed()
+      unsubscribeSubtaskStatus()
+      unsubscribeSubtaskStream()
     }
   }, [
     activeSessionId,

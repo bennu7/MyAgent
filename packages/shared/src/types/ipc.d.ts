@@ -200,6 +200,36 @@ export interface IpcApi {
       agentId: string,
       safetyMode: 'safe' | 'approval' | 'autonomous'
     ) => Promise<{ success: boolean; error?: string }>
+    onSubtasksDecomposed: (
+      callback: (data: {
+        messageId: string
+        sessionId?: string
+        subtasks: Array<{
+          id: string
+          title: string
+          description: string
+          workerType: 'coder' | 'research'
+          status: 'pending' | 'executing' | 'completed' | 'failed'
+        }>
+      }) => void
+    ) => () => void
+    onSubtaskStatus: (
+      callback: (data: {
+        messageId: string
+        sessionId?: string
+        subtaskId: string
+        status: 'executing' | 'completed' | 'failed'
+        result?: string
+      }) => void
+    ) => () => void
+    onSubtaskStream: (
+      callback: (data: {
+        messageId: string
+        sessionId?: string
+        subtaskId: string
+        chunk: string
+      }) => void
+    ) => () => void
   }
   db: {
     query: <T = unknown>(sql: string, params?: unknown[]) => Promise<T[]>
