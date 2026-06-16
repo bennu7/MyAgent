@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { validateChartSpec } from '../chart-schema'
+import { validateChartSpec, sanitizeJsonString } from '../chart-schema'
 import { normalizeChartSpec } from '../chart-normalizer'
 import { compileChartConfig } from '../chart-compiler'
 
@@ -74,6 +74,54 @@ describe('Chart.js Visualizer Core Pipeline', () => {
         datasets: [{ label: 'Data', data: [10] }]
       })
       expect(() => validateChartSpec(invalidJson)).toThrow('must match labels length')
+    })
+
+    describe('JSON Sanitization (Resilience)', () => {
+      it('should strip comments and trailing commas correctly', () => {
+        const messyJson = `{
+          // This is a comment
+          "version": 1,
+          /* Multi-line
+             comment */
+          "type": "bar",
+          "labels": ["A", "B"], // line comment
+          "datasets": [
+            {
+              "label": "Data",
+              "data": [10, 20],
+            },
+          ],
+        }`
+        const spec = validateChartSpec(messyJson)
+        expect(spec.version).toBe(1)
+        expect(spec.type).toBe('bar')
+        expect(spec.labels).toEqual(['A', 'B'])
+        expect(spec.datasets[0].data).toEqual([10, 20])
+      })
+
+      it('should not corrupt URLs or comments inside strings', () => {
+        const jsonWithUrls = `{
+          "version": 1,
+          "type": "line",
+          "labels": ["URL 1", "URL 2"],
+          "datasets": [{
+            "label": "http://example.com/api",
+            "data": [10, 20]
+          }],
+          "description": "This text has // and /* comments */ inside strings."
+        }`
+        const spec = validateChartSpec(jsonWithUrls)
+        expect(spec.datasets[0].label).toBe('http://example.com/api')
+        expect(spec.description).toBe('This text has // and /* comments */ inside strings.')
+      })
+    })
+  })
+
+  describe('sanitizeJsonString', () => {
+    it('should remove comments and trailing commas', () => {
+      const raw = '{"a": 1, // comment\n"b": 2,\n}'
+      const sanitized = sanitizeJsonString(raw)
+      expect(JSON.parse(sanitized)).toEqual({ a: 1, b: 2 })
     })
   })
 

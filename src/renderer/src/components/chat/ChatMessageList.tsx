@@ -1,8 +1,9 @@
 import React, { useState } from 'react'
 import MessageItem from './MessageItem'
 import { Message, ToolCall, ImageAttachment } from '../../types/chat'
-import { AlertTriangle, Loader2 } from 'lucide-react'
+import { AlertTriangle, Loader2, X } from 'lucide-react'
 import { ImagePreviewDialog } from './ImagePreviewDialog'
+import { useChatSessionStore } from '../../stores/chat-session-store'
 
 interface Props {
   messages: Message[]
@@ -36,6 +37,11 @@ export default function ChatMessageList({
   isFetchingMore = false
 }: Props): React.JSX.Element {
   const [previewImage, setPreviewImage] = useState<{ src: string; alt?: string } | null>(null)
+
+  const activeSessionId = useChatSessionStore((s) => s.activeSessionId)
+  const queuedMessagesBySession = useChatSessionStore((s) => s.queuedMessagesBySession)
+  const setQueuedMessage = useChatSessionStore((s) => s.setQueuedMessage)
+  const queuedMessage = activeSessionId ? queuedMessagesBySession[activeSessionId] : undefined
   return (
     <div
       key={activeProjectId ?? 'no-project'}
@@ -99,6 +105,43 @@ export default function ChatMessageList({
           onPreviewImage={(src, alt) => setPreviewImage({ src, alt })}
         />
       ))}
+
+      {queuedMessage && (
+        <div className="flex justify-end max-w-[72rem] mx-auto w-full">
+          <div className="max-w-[80%] px-4 py-3 rounded-2xl rounded-br-md bg-accent/5 text-accent-foreground border border-accent/20 flex flex-col gap-1.5 shadow-sm animate-in fade-in slide-in-from-bottom-2 duration-200">
+            <div className="flex items-center justify-between gap-4 select-none">
+              <div className="flex items-center gap-1.5 text-[10px] font-semibold text-accent uppercase tracking-wider">
+                <span className="w-1.5 h-1.5 rounded-full bg-accent animate-pulse" />
+                <span>Queued</span>
+              </div>
+              <button
+                onClick={() => activeSessionId && setQueuedMessage(activeSessionId, undefined)}
+                className="flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[10px] text-muted-foreground hover:text-destructive hover:bg-destructive/10 border border-transparent hover:border-destructive/20 transition-all cursor-pointer"
+                title="Cancel Queued Message"
+              >
+                <X className="size-3" />
+                <span>Cancel</span>
+              </button>
+            </div>
+            <p className="whitespace-pre-wrap text-sm text-foreground/80 leading-relaxed font-normal">
+              {queuedMessage.content}
+            </p>
+            {queuedMessage.attachments && queuedMessage.attachments.length > 0 && (
+              <div className="flex flex-wrap gap-1.5 mt-1 select-none">
+                {queuedMessage.attachments.map((att) => (
+                  <div
+                    key={att.id}
+                    onClick={() => setPreviewImage({ src: att.dataUrl, alt: att.name })}
+                    className="relative size-12 rounded-lg border border-border overflow-hidden bg-background cursor-zoom-in hover:opacity-90 transition-opacity"
+                  >
+                    <img src={att.dataUrl} alt={att.name} className="size-full object-cover" />
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
 
       {isLoading && (
         <div className="flex justify-start max-w-[72rem] mx-auto w-full">

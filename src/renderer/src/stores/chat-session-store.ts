@@ -1,6 +1,11 @@
 import { create } from 'zustand'
-import type { Message, ToolCall } from '../types/chat'
+import type { Message, ToolCall, ImageAttachment } from '../types/chat'
 import { useSettingsStore } from './settings-store'
+
+export interface QueuedMessage {
+  content: string
+  attachments: ImageAttachment[]
+}
 
 export interface ChatSession {
   id: string
@@ -35,6 +40,9 @@ interface ChatSessionState {
 
   /** Per-session tool call data keyed by assistant message ID */
   toolCallsBySession: Record<string, Record<string, ToolCall[]>>
+
+  /** Map of session IDs to their currently queued prompt message */
+  queuedMessagesBySession: Record<string, QueuedMessage | undefined>
 
   /**
    * Loads all chat sessions for a project and sets it as the active project.
@@ -98,6 +106,12 @@ interface ChatSessionState {
     newKey: string,
     toolCalls: ToolCall[]
   ) => void
+
+  /** Sets or clears a queued prompt message for a specific session */
+  setQueuedMessage: (sessionId: string, queued: QueuedMessage | undefined) => void
+
+  /** Consumes (gets and immediately clears) the queued prompt message for a specific session */
+  consumeQueuedMessage: (sessionId: string) => QueuedMessage | undefined
 }
 
 export const useChatSessionStore = create<ChatSessionState>((set, get) => ({
@@ -110,6 +124,7 @@ export const useChatSessionStore = create<ChatSessionState>((set, get) => ({
   lastTokenUsageBySession: {},
   compressingSessionIds: {},
   toolCallsBySession: {},
+  queuedMessagesBySession: {},
 
   loadSessions: async (projectId: string) => {
     set({ isLoaded: false })
@@ -333,5 +348,26 @@ export const useChatSessionStore = create<ChatSessionState>((set, get) => ({
         }
       }
     })
+  },
+
+  setQueuedMessage: (sessionId, queued) => {
+    set((state) => ({
+      queuedMessagesBySession: {
+        ...state.queuedMessagesBySession,
+        [sessionId]: queued
+      }
+    }))
+  },
+
+  consumeQueuedMessage: (sessionId) => {
+    const queued = get().queuedMessagesBySession[sessionId]
+    if (queued) {
+      set((state) => {
+        const updated = { ...state.queuedMessagesBySession }
+        delete updated[sessionId]
+        return { queuedMessagesBySession: updated }
+      })
+    }
+    return queued
   }
 }))

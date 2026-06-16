@@ -1,4 +1,4 @@
-import { useRef } from 'react'
+import { useRef, useEffect } from 'react'
 import type { Message, ToolCall, ImageAttachment, ContentPart } from '../../types/chat'
 import { useChatSessionStore } from '../../stores/chat-session-store'
 import { useSettingsStore } from '../../stores/settings-store'
@@ -38,6 +38,9 @@ export function useAgentExecution({
   const compressingSessionIds = useChatSessionStore((s) => s.compressingSessionIds)
   const setSessionRunning = useChatSessionStore((s) => s.setSessionRunning)
   const updateSessionMessages = useChatSessionStore((s) => s.updateSessionMessages)
+  const queuedMessagesBySession = useChatSessionStore((s) => s.queuedMessagesBySession)
+  const setQueuedMessage = useChatSessionStore((s) => s.setQueuedMessage)
+  const consumeQueuedMessage = useChatSessionStore((s) => s.consumeQueuedMessage)
 
   const isLoading = activeSessionId ? !!runningSessionIds[activeSessionId] : false
   const isCompressingContext = activeSessionId ? !!compressingSessionIds[activeSessionId] : false
@@ -59,10 +62,17 @@ export function useAgentExecution({
   })
 
   // 2. Hook composition for abort handling
-  const { handleCancel } = useAgentAbort({
+  const { handleCancel: originalCancel } = useAgentAbort({
     currentExecutionMessageIdsRef,
     activeAssistantMsgIdsRef
   })
+
+  const handleCancel = () => {
+    if (activeSessionId) {
+      setQueuedMessage(activeSessionId, undefined)
+    }
+    originalCancel()
+  }
 
   const handleSend = async (
     inputVal: string,
@@ -71,6 +81,19 @@ export function useAgentExecution({
   ): Promise<void> => {
     const trimmedInput = inputVal.trim()
     const hasAttachments = attachments && attachments.length > 0
+
+    // Intercept: If session is currently running, queue the message (Queue size = 1)
+    if (isLoading && activeSessionId) {
+      const currentQueue = queuedMessagesBySession[activeSessionId]
+      if (!currentQueue && (trimmedInput || hasAttachments)) {
+        setQueuedMessage(activeSessionId, {
+          content: trimmedInput,
+          attachments: attachments || []
+        })
+        clearInput()
+      }
+      return
+    }
 
     if (
       (!trimmedInput && !hasAttachments) ||
@@ -229,6 +252,29 @@ export function useAgentExecution({
       clearExecutionRefs()
     }
   }
+
+  // Auto-trigger next queued message when AI finishes naturally
+  useEffect(() => {
+    if (!isLoading && activeSessionId) {
+      const queued = consumeQueuedMessage(activeSessionId)
+      if (queued) {
+        handleSend(queued.content, () => {}, queued.attachments)
+      }
+    }
+  }, [isLoading, activeSessionId, consumeQueuedMessage])
+
+  // Trigger-on-switch when returning to a session with completed AI response but pending queue
+  useEffect(() => {
+    if (activeSessionId) {
+      const isSessionRunning = !!runningSessionIds[activeSessionId]
+      if (!isSessionRunning) {
+        const queued = consumeQueuedMessage(activeSessionId)
+        if (queued) {
+          handleSend(queued.content, () => {}, queued.attachments)
+        }
+      }
+    }
+  }, [activeSessionId, runningSessionIds, consumeQueuedMessage])
 
   return {
     isLoading,

@@ -5,6 +5,7 @@ import { useAgents } from '../../hooks/useStores'
 import type { ImageAttachment } from '../../types/chat'
 import { ImageAttachmentStrip } from './ImageAttachmentStrip'
 import { Paperclip } from 'lucide-react'
+import { useChatSessionStore } from '../../stores/chat-session-store'
 
 interface SessionTokenBase {
   baseTokens: number
@@ -71,6 +72,11 @@ export default function ChatInputBar({
   const fileInputRef = useRef<HTMLInputElement>(null)
   const { agents, activeAgent, setActiveAgent } = useAgents()
   const [announcement, setAnnouncement] = useState('')
+
+  const queuedMessagesBySession = useChatSessionStore((s) => s.queuedMessagesBySession)
+  const queuedMessage = activeSessionId ? queuedMessagesBySession[activeSessionId] : undefined
+  const isQueueFull = queuedMessage !== undefined
+  const isCancelMode = isLoading && !input.trim() && attachments.length === 0
 
   const handleAttachmentClick = () => {
     fileInputRef.current?.click()
@@ -185,7 +191,9 @@ export default function ChatInputBar({
 
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault()
-      onSend(undefined, attachments)
+      if (!isQueueFull) {
+        onSend(undefined, attachments)
+      }
     }
   }
 
@@ -264,8 +272,14 @@ export default function ChatInputBar({
         onChange={(e) => onInputChange(e.target.value)}
         onKeyDown={handleKeyDown}
         onPaste={onPasteImage}
-        placeholder="Give command to the agent..."
-        disabled={isLoading}
+        placeholder={
+          isQueueFull
+            ? 'Queue is full. Please wait for the current task to finish...'
+            : isLoading
+              ? 'Add next command to queue...'
+              : 'Give command to the agent...'
+        }
+        disabled={isQueueFull}
         rows={1}
         aria-keyshortcuts="Shift+Tab"
         className="w-full bg-background border border-border/50 rounded-lg p-2.5 text-foreground text-[13px] resize-none outline-none font-inherit leading-relaxed box-border focus:border-muted-foreground transition-colors min-h-[80px] max-h-[200px] overflow-y-auto"
@@ -294,7 +308,7 @@ export default function ChatInputBar({
         <button
           type="button"
           onClick={handleAttachmentClick}
-          disabled={isLoading}
+          disabled={isLoading || isQueueFull}
           className="flex items-center justify-center w-7 h-7 rounded-md border border-border/50 bg-background hover:bg-muted text-muted-foreground hover:text-foreground transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
           title="Lampirkan Gambar"
         >
@@ -335,18 +349,30 @@ export default function ChatInputBar({
 
         {/* Send button */}
         <button
-          onClick={isLoading ? onCancel : () => onSend(undefined, attachments)}
-          disabled={isLoading ? false : !input.trim() && attachments.length === 0}
+          onClick={isCancelMode ? onCancel : () => onSend(undefined, attachments)}
+          disabled={
+            isQueueFull ? true : isCancelMode ? false : !input.trim() && attachments.length === 0
+          }
           className={`flex items-center justify-center w-7 h-7 rounded-md border border-border/50 shrink-0 transition-colors ${
-            isLoading
-              ? 'bg-destructive text-white cursor-pointer'
-              : input.trim() || attachments.length > 0
-                ? 'bg-accent text-accent-foreground cursor-pointer'
-                : 'bg-muted text-muted-foreground cursor-not-allowed'
+            isQueueFull
+              ? 'bg-muted text-muted-foreground cursor-not-allowed'
+              : isCancelMode
+                ? 'bg-destructive text-white cursor-pointer hover:bg-destructive/90'
+                : input.trim() || attachments.length > 0
+                  ? 'bg-accent text-accent-foreground cursor-pointer hover:bg-accent/90'
+                  : 'bg-muted text-muted-foreground cursor-not-allowed'
           }`}
-          title={isLoading ? 'Cancel execution' : 'Send message'}
+          title={
+            isQueueFull
+              ? 'Queue is full'
+              : isCancelMode
+                ? 'Cancel execution'
+                : isLoading
+                  ? 'Queue message'
+                  : 'Send message'
+          }
         >
-          {isLoading ? (
+          {isCancelMode ? (
             <svg
               width="13"
               height="13"

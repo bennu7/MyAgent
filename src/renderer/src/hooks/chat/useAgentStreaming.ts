@@ -195,12 +195,18 @@ export function useAgentStreaming({
         const sid = data.sessionId || activeSessionId
         if (!sid || !isCurrentExecution(sid, data.messageId)) return
 
-        setSessionRunning(sid, false)
-        setCompressingSession(sid, false)
-
         const responseStartedAt = responseStartedTimesRef.current[sid] || Date.now()
         const responseDurationMs = data.durationMs ?? Date.now() - responseStartedAt
         const assistantMsgId = activeAssistantMsgIdsRef.current[sid]
+
+        // Sync clean up references immediately to prevent race conditions during trigger effects
+        delete currentExecutionMessageIdsRef.current[sid]
+        delete activeAssistantMsgIdsRef.current[sid]
+        delete responseStartedTimesRef.current[sid]
+        delete toolCallsRef.current[sid]
+
+        setSessionRunning(sid, false)
+        setCompressingSession(sid, false)
 
         if (assistantMsgId) {
           clearModelCongestion(selectedModel)
@@ -259,11 +265,6 @@ export function useAgentStreaming({
           }
         }
 
-        // Clean up references for this session
-        delete currentExecutionMessageIdsRef.current[sid]
-        delete activeAssistantMsgIdsRef.current[sid]
-        delete responseStartedTimesRef.current[sid]
-        delete toolCallsRef.current[sid]
         refreshTokenBase?.()
       }
     )

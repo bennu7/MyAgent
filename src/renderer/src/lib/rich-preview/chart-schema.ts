@@ -92,6 +92,25 @@ export const chartSpecV1Schema = z
   })
 
 /**
+ * Sanitizes a raw JSON string by removing single-line comments (//...),
+ * multi-line comments (/\*...\*\/), and trailing commas before closing brackets/braces.
+ * String literals (including URLs and escaped quotes) are preserved intact.
+ *
+ * @param jsonStr The raw JSON string to sanitize
+ * @returns The sanitized JSON string
+ */
+export function sanitizeJsonString(jsonStr: string): string {
+  // Strip comments, ignoring those inside double-quoted string literals.
+  let cleaned = jsonStr.replace(
+    /("(?:\\.|[^"\\])*")|\/\/.*|\/\*[\s\S]*?\*\//g,
+    (match, g1) => (g1 ? match : '')
+  )
+  // Strip trailing commas before closing brackets or braces.
+  cleaned = cleaned.replace(/,(\s*[\]}])/g, '$1')
+  return cleaned
+}
+
+/**
  * Parses and validates raw input JSON string against the ChartSpecV1 schema.
  * Throws structured errors if validation fails.
  */
@@ -100,8 +119,11 @@ export function validateChartSpec(rawJson: string): any {
     throw new Error('Chart specification is too large (max 256 KB)')
   }
 
-  // Prototype pollution check on raw string
-  const lowerJson = rawJson.toLowerCase()
+  // Sanitize the raw JSON to handle comments and trailing commas emitted by LLMs.
+  const sanitizedJson = sanitizeJsonString(rawJson)
+
+  // Prototype pollution check on sanitized string
+  const lowerJson = sanitizedJson.toLowerCase()
   if (
     lowerJson.includes('"__proto__"') ||
     lowerJson.includes('"constructor"') ||
@@ -112,7 +134,7 @@ export function validateChartSpec(rawJson: string): any {
 
   let parsed: unknown
   try {
-    parsed = JSON.parse(rawJson)
+    parsed = JSON.parse(sanitizedJson)
   } catch (err) {
     throw new Error(`Invalid JSON syntax: ${err instanceof Error ? err.message : String(err)}`)
   }
