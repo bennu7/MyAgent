@@ -2,6 +2,7 @@ import { vi, describe, expect, it } from 'vitest'
 
 // Mock database to simulate different agent row values
 let mockAgentRow: any = null
+let mockAppSettings: Record<string, string> = {}
 
 vi.mock('../../db', () => ({
   default: {
@@ -13,11 +14,41 @@ vi.mock('../../db', () => ({
         }
       }
       return {
-        get: vi.fn().mockReturnValue(undefined),
+        get: vi.fn().mockImplementation((param) => {
+          if (query.includes('multi-agent-enabled')) {
+            const val = mockAppSettings['multi-agent-enabled']
+            return val !== undefined ? { value: val } : undefined
+          }
+          if (query.includes('auto-route-enabled')) {
+            const val = mockAppSettings['auto-route-enabled']
+            return val !== undefined ? { value: val } : undefined
+          }
+          if (query.includes('vision-fallback-enabled')) {
+            const val = mockAppSettings['vision-fallback-enabled']
+            return val !== undefined ? { value: val } : undefined
+          }
+          if (typeof param === 'string' && mockAppSettings[param] !== undefined) {
+            return { value: mockAppSettings[param] }
+          }
+          return undefined
+        }),
         all: vi.fn().mockReturnValue([]),
         run: vi.fn().mockReturnValue({ changes: 1 })
       }
     })
+  }
+}))
+
+const mockRunPipeline = vi.fn().mockResolvedValue({
+  success: true,
+  response: 'Mock Orchestrator Response',
+  usage: { inputTokens: 5, outputTokens: 5 }
+})
+
+vi.mock('../orchestrator-coordinator', () => ({
+  isTaskComplex: (p: string) => p.includes('complex') || p.includes('buatkan'),
+  orchestratorCoordinator: {
+    runPipeline: mockRunPipeline
   }
 }))
 
@@ -170,5 +201,61 @@ describe('AgentRuntime Config Activation (Phase 1B)', () => {
     expect(requiresPermission('write', 'approval')).toBe(true)
     expect(requiresPermission('terminal', 'approval')).toBe(true)
     expect(requiresPermission('delete', 'approval')).toBe(true)
+  })
+
+  describe('Multi-Agent Toggle Config', () => {
+    it('runs through orchestrator coordinator when prompt is complex and multi-agent-enabled is true', async () => {
+      mockAppSettings['multi-agent-enabled'] = 'true'
+      mockAgentRow = {
+        id: 'executor-agent',
+        name: 'Executor',
+        model: 'mock-model',
+        role: 'executor',
+        system_prompt: 'You are an executor',
+        tools: null,
+        safety_mode: 'approval'
+      }
+
+      const mockEmitter = { emit: vi.fn() }
+      mockRunPipeline.mockClear()
+
+      const result = await agentRuntime.execute(mockEmitter, {
+        agentId: 'executor-agent',
+        prompt: 'This is a complex prompt that triggers decomposition',
+        model: 'mock-model',
+        messageId: 'msg-id-complex-true',
+        sessionId: 'session-id'
+      })
+
+      expect(mockRunPipeline).toHaveBeenCalledTimes(1)
+      expect(result.response).toBe('Mock Orchestrator Response')
+    })
+
+    it('bypasses orchestrator coordinator (runs single-agent mode) when prompt is complex and multi-agent-enabled is false', async () => {
+      mockAppSettings['multi-agent-enabled'] = 'false'
+      mockAgentRow = {
+        id: 'executor-agent',
+        name: 'Executor',
+        model: 'mock-model',
+        role: 'executor',
+        system_prompt: 'You are an executor',
+        tools: null,
+        safety_mode: 'approval'
+      }
+
+      const mockEmitter = { emit: vi.fn() }
+      mockRunPipeline.mockClear()
+
+      const result = await agentRuntime.execute(mockEmitter, {
+        agentId: 'executor-agent',
+        prompt: 'This is a complex prompt that triggers decomposition',
+        model: 'mock-model',
+        messageId: 'msg-id-complex-false',
+        sessionId: 'session-id'
+      })
+
+      expect(mockRunPipeline).not.toHaveBeenCalled()
+      expect(result.response).toBe('Mock Response') // Returns the single agent response instead
+    })
   })
 })

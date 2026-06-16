@@ -224,6 +224,38 @@ function handleListFiles(
   return { entries, directory: safePath, count: entries.length }
 }
 
+const IGNORED_FILE_EXTENSIONS = new Set([
+  '.tsbuildinfo',
+  '.map',
+  '.png',
+  '.jpg',
+  '.jpeg',
+  '.gif',
+  '.ico',
+  '.webp',
+  '.pdf',
+  '.zip',
+  '.gz',
+  '.tar',
+  '.mp3',
+  '.mp4',
+  '.wav',
+  '.exe',
+  '.dll',
+  '.so',
+  '.dylib',
+  '.wasm'
+])
+
+const IGNORED_FILE_NAMES = new Set([
+  'package-lock.json',
+  'yarn.lock',
+  'pnpm-lock.yaml',
+  'bun.lock',
+  '.DS_Store',
+  '.eslintcache'
+])
+
 function handleSearchCode(
   args: Record<string, unknown>,
   context: Record<string, unknown>
@@ -261,6 +293,7 @@ function handleSearchCode(
             'node_modules',
             '.git',
             '.workspace',
+            'scratch',
             'dist',
             'out',
             'build',
@@ -279,6 +312,11 @@ function handleSearchCode(
         }
         searchRecursive(fullPath)
       } else if (entry.isFile()) {
+        const dotIdx = entry.name.lastIndexOf('.')
+        const ext = dotIdx !== -1 ? entry.name.substring(dotIdx).toLowerCase() : ''
+        if (IGNORED_FILE_EXTENSIONS.has(ext) || IGNORED_FILE_NAMES.has(entry.name)) {
+          continue
+        }
         try {
           const stat = statSync(fullPath)
           if (stat.size > 2 * 1024 * 1024) continue // Skip files > 2MB
@@ -617,6 +655,7 @@ function handleGetFileOutline(
 
 const TREE_IGNORE = new Set([
   'node_modules',
+  'node_modules.bun',
   '.git',
   'dist',
   'out',
@@ -629,7 +668,9 @@ const TREE_IGNORE = new Set([
   'venv',
   '.idea',
   '.vscode',
-  'target'
+  'target',
+  'scratch',
+  '.workspace'
 ])
 
 function handleGetProjectTree(
@@ -671,6 +712,16 @@ function handleGetProjectTree(
           dirCount++
           walk(join(current, entry.name), depth + 1, childPrefix)
         } else if (includeFiles) {
+          const dotIdx = entry.name.lastIndexOf('.')
+          const ext = dotIdx !== -1 ? entry.name.substring(dotIdx).toLowerCase() : ''
+          if (
+            ext === '.tsbuildinfo' ||
+            ext === '.map' ||
+            entry.name === '.DS_Store' ||
+            entry.name === '.eslintcache'
+          ) {
+            return
+          }
           lines.push(`${prefix}${connector}${entry.name}`)
           fileCount++
         }
