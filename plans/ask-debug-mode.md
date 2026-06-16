@@ -1,5 +1,3 @@
-# Response By Gemini-3.5-flash
-
 # Debug Mode & Ask Mode — Research Notes & Feature Reference
 
 > Catatan riset komprehensif sebagai referensi untuk implementasi fitur **Debug Mode** dan **Ask Mode** di MyAgent, terinspirasi dari Cursor IDE.
@@ -538,7 +536,7 @@ interface CustomMode {
 
 2. **Debug Mode priority:** Apakah Debug Mode akan di-implement sebelum atau sesudah **Artifact System** (ISSUE-020) dan **MCP Plugin** (Phase 5)? Recommend setelah Artifact karena Debug butuh infrastruktur lebih besar.
 
-3. **Mode persistence:** Apakah mode selection di-persist per conversation atau per session? Cursor meng-persist per chat session.
+3. **Mode persistence:** Apakah mode selection di-persist per conversation or per session? Cursor meng-persist per chat session.
 
 4. **Custom Modes:** Apakah MyAgent akan mendukung custom modes di masa depan? Jika ya, arsitektur mode system harus extensible dari awal.
 
@@ -566,7 +564,7 @@ Keputusan yang dikunci:
 
 - Tambah type `ChatMode = 'agent' | 'ask'`.
 - Tambah kolom `mode TEXT DEFAULT 'agent'` di `chat_sessions`, agar tiap session punya mode sendiri.
-- Tambah API IPC `chatSession:updateMode(sessionId, mode)` dan expose lewat preload/shared types.
+- Tambah API IPC `chatSession:updateMode(sessionId, mode)` and expose lewat preload/shared types.
 - Tambah state/action di `chat-session-store` untuk update mode aktif.
 - Tambah mode selector di `ChatInputBar` atau area composer:
   - `Agent`: mode normal, tools seperti sekarang.

@@ -85,3 +85,28 @@ graph TD
 
 - Setelah selesai, jika AI menghasilkan pola berkas/struktur dokumen tertentu (seperti kode Mermaid atau file Markdown besar), sistem akan mengekstraknya sebagai **Artifact**.
 - Hasil akhir dikirim kembali ke **Renderer Process** untuk ditampilkan secara estetis menggunakan syntax highlighting dan rendering grafis Mermaid, serta menyimpan riwayat percakapan terbaru ke database SQLite.
+
+---
+
+## Math-Related & Testing Files Overview
+
+### `src/utils/mathHelper.ts`
+
+**Math utility** — Exports a single function `fibonacci(n: number): number` that calculates the n-th Fibonacci number using an iterative (O(n)) approach with input validation. Accepts only non-negative integers; throws descriptive errors for negative numbers or non-integer inputs (e.g., `1.5`). Base cases: `fib(0) = 0`, `fib(1) = 1`.
+
+### `src/utils/__tests__/mathHelper.test.ts`
+
+**Test suite for `mathHelper.ts`** — 8 unit tests using **Vitest** covering: base cases (`fib(0)`, `fib(1)`), small values (`fib(2)`, `fib(5)`), larger values (`fib(10)`, `fib(20)`), and error handling for negative input and non-integer floats.
+
+### Additional Test Suites (23 more across the project)
+
+All use **Vitest** and are organized per module:
+
+| Directory                                                | Focus Areas                                                                                                                                                                             |
+| -------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `src/main/agent/__tests__/` (11 suites)                  | Agent runtime (autoroute, config, fallback, golden path, messages, worker), host health tracker, model capabilities, orchestrator-coordinator, search-read-quota, vision-fallback-chain |
+| `src/main/providers/__tests__/` (4 suites)               | Router GW sanitization, Gemini host, multimodal mapping, reasoning utils                                                                                                                |
+| `src/main/tools/__tests__/` (5 suites)                   | Context7 docs, filesystem tools, git tools, tool registry, web tools                                                                                                                    |
+| `src/renderer/src/lib/__tests__/` (2 suites)             | Markdown utils, tool metadata utils                                                                                                                                                     |
+| `src/renderer/src/lib/rich-preview/__tests__/` (1 suite) | Chart rendering                                                                                                                                                                         |
+| `src/mcp_test/` (2 files)                                | MCP protocol acceptance & tool call testing (non-vitest JS)                                                                                                                             |
