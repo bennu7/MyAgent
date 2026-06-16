@@ -5,7 +5,7 @@ import { modelService } from '../services/model-service'
 import { OUTPUT_TOKEN_RESERVE, tokenManager } from '../services/token-manager'
 import { buildCompactSummaryContent } from '../../../packages/shared/src/compact-summary'
 import type { Message } from '../providers/types'
-import { trimMessagesToBudget } from './message-budget'
+import { trimMessagesToBudget, pruneOlderToolResults } from './message-budget'
 import { summarizeRows } from './summarizer'
 import * as fs from 'fs'
 import { join } from 'path'
@@ -207,6 +207,7 @@ export async function prepareMessagesWithinBudget({
   }
 
   let messages = [...rehydrateHistory(history), userMessage]
+  messages = pruneOlderToolResults(messages)
 
   if (tokenManager.estimateRequestTokens({ system: systemPrompt, messages, tools }) <= budget) {
     return messages

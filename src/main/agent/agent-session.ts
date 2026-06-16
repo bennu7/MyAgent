@@ -6,6 +6,8 @@ export interface ActiveExecution {
   cancelled: boolean
   /** Native abort controller used to abort ongoing API/fetch calls. */
   abortController: AbortController
+  /** Optional parent run ID for worker executions. */
+  parentRunId?: string
 }
 
 /**
@@ -17,8 +19,8 @@ export class AgentSessionManager {
   /**
    * Registers a new active execution with an associated AbortController.
    */
-  register(messageId: string, abortController: AbortController): void {
-    this.activeExecutions.set(messageId, { cancelled: false, abortController })
+  register(messageId: string, abortController: AbortController, parentRunId?: string): void {
+    this.activeExecutions.set(messageId, { cancelled: false, abortController, parentRunId })
   }
 
   /**
@@ -29,20 +31,34 @@ export class AgentSessionManager {
    */
   cancel(messageId: string): boolean {
     const execution = this.activeExecutions.get(messageId)
+    let anyCancelled = false
     if (execution) {
       execution.cancelled = true
       execution.abortController.abort()
       console.log(`Marked execution ${messageId} for cancellation`)
-      return true
+      anyCancelled = true
     }
-    return false
+    // Also cancel any child runs
+    for (const [childId, childEx] of this.activeExecutions.entries()) {
+      if (childEx.parentRunId === messageId && !childEx.cancelled) {
+        childEx.cancelled = true
+        childEx.abortController.abort()
+        console.log(`Marked child execution ${childId} for cancellation due to parent ${messageId}`)
+        anyCancelled = true
+      }
+    }
+    return anyCancelled
   }
 
   /**
    * Checks whether the given execution has been cancelled by the user.
    */
   isCancelled(messageId: string): boolean {
-    return this.activeExecutions.get(messageId)?.cancelled === true
+    const execution = this.activeExecutions.get(messageId)
+    if (!execution) return false
+    if (execution.cancelled) return true
+    if (execution.parentRunId && this.isCancelled(execution.parentRunId)) return true
+    return false
   }
 
   /**

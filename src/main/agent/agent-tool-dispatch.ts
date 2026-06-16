@@ -178,7 +178,7 @@ export async function dispatchToolCalls(
           error: `Search/read quota exceeded (maximum ${context.maxSearchQuota} operations allowed per request). Do not call any more search/read tools. Summarize your current findings and answer the user directly.`
         }
         isBlockedOrDenied = true
-      } else {
+      } else if (!preBlocked) {
         context.searchToolCount++
         if (context.searchToolCount > context.maxSearchQuota) {
           console.warn(`Search quota exceeded for tool ${tc.name}`)
@@ -193,6 +193,34 @@ export async function dispatchToolCalls(
     const isTerminalTool = tc.name.startsWith('terminal_')
     const isWebTool = isWebToolName(tc.name)
     const toolCategory = getToolCategory(tc.name)
+
+    // Worker Tool Whitelisting & Filtering (Phase 2A)
+    if (!isBlockedOrDenied && context.isWorker) {
+      const isCoder = context.agentId === 'coder-worker'
+      const isResearcher = context.agentId === 'research-worker'
+      let allowed = false
+
+      if (isCoder) {
+        // Coder is allowed to read and write, but no terminal, delete, or web
+        allowed = ['read', 'write'].includes(toolCategory) && tc.name !== 'deleteFile'
+      } else if (isResearcher) {
+        // Researcher is allowed to read, web, and mcp, but no write, delete, or terminal
+        allowed = ['read', 'web', 'mcp'].includes(toolCategory)
+      } else {
+        // Fallback for general workers: allowed to read only
+        allowed = toolCategory === 'read'
+      }
+
+      if (!allowed) {
+        console.warn(
+          `Denied tool call ${tc.name}: Worker of type "${context.agentId}" is restricted from executing "${toolCategory}" tools.`
+        )
+        result = {
+          error: `Access Denied: Worker of type "${context.agentId}" is restricted from executing "${tc.name}". Only whitelisted tools are allowed.`
+        }
+        isBlockedOrDenied = true
+      }
+    }
 
     // 2. Check hard permission blocks (agent lacks the category capability)
     if (!isBlockedOrDenied && isTerminalTool && !permissions.terminal) {
