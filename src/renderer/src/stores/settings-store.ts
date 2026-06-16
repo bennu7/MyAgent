@@ -113,6 +113,16 @@ interface VisionFallbackSlice {
   setVisionTimeoutMs: (timeout: number) => Promise<void>
 }
 
+interface GeneralFallbackSlice {
+  generalFallbackModel: string
+  setGeneralFallbackModel: (model: string) => Promise<void>
+}
+
+interface MultiAgentSlice {
+  multiAgentEnabled: boolean
+  setMultiAgentEnabled: (enabled: boolean) => Promise<void>
+}
+
 interface SettingsLoadingSlice {
   /** Indicates whether settings and keys have finished loading from storage */
   isLoaded: boolean
@@ -130,6 +140,8 @@ type SettingsState = ThemeSlice &
   TerminalFontSlice &
   AutoRouteSlice &
   VisionFallbackSlice &
+  GeneralFallbackSlice &
+  MultiAgentSlice &
   SettingsLoadingSlice
 
 // ── Store implementation ────────────────────────────────────────────────────
@@ -274,6 +286,20 @@ export const useSettingsStore = create<SettingsState>()(
         set({ visionTimeoutMs: timeout })
       },
 
+      // ── General Fallback ───────────────────────────────────────────────
+      generalFallbackModel: '',
+      setGeneralFallbackModel: async (model) => {
+        await window.api.settings.setSetting('general-fallback-model', model)
+        set({ generalFallbackModel: model })
+      },
+
+      // ── Multi-Agent ───────────────────────────────────────────────────
+      multiAgentEnabled: false,
+      setMultiAgentEnabled: async (enabled) => {
+        await window.api.settings.setSetting('multi-agent-enabled', String(enabled))
+        set({ multiAgentEnabled: enabled })
+      },
+
       // ── Settings loading ───────────────────────────────────────────────
       isLoaded: false,
       loadSettings: async () => {
@@ -353,6 +379,26 @@ export const useSettingsStore = create<SettingsState>()(
               console.error('Failed to load vision fallback settings from SQLite:', e)
             }
 
+            // Load general fallback settings
+            let generalFallbackModel = ''
+            try {
+              const dbFallback = await window.api.settings.getSetting('general-fallback-model')
+              if (dbFallback) generalFallbackModel = dbFallback
+            } catch (e) {
+              console.error('Failed to load general fallback settings from SQLite:', e)
+            }
+
+            // Load multi-agent settings
+            let multiAgentEnabled = false
+            try {
+              const dbMultiAgent = await window.api.settings.getSetting('multi-agent-enabled')
+              if (dbMultiAgent !== null) {
+                multiAgentEnabled = dbMultiAgent === 'true'
+              }
+            } catch (e) {
+              console.error('Failed to load multi-agent settings from SQLite:', e)
+            }
+
             set({
               providers,
               terminalFontFamily: fontFamily,
@@ -366,6 +412,8 @@ export const useSettingsStore = create<SettingsState>()(
               visionModel2,
               visionModel3,
               visionTimeoutMs,
+              generalFallbackModel,
+              multiAgentEnabled,
               isLoaded: true
             })
 

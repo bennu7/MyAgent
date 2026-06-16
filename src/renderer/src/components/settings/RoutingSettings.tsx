@@ -13,6 +13,8 @@ export default function RoutingSettings(): React.JSX.Element {
     setAutoRouteFastModel,
     setAutoRouteStandardModel,
     setAutoRoutePowerfulModel,
+    multiAgentEnabled,
+    setMultiAgentEnabled,
     providers
   } = useSettingsStore()
 
@@ -20,6 +22,7 @@ export default function RoutingSettings(): React.JSX.Element {
   const [fastModel, setFastModel] = useState(autoRouteFastModel)
   const [standardModel, setStandardModel] = useState(autoRouteStandardModel)
   const [powerfulModel, setPowerfulModel] = useState(autoRoutePowerfulModel)
+  const [multiAgent, setMultiAgent] = useState(multiAgentEnabled)
   const [isSaving, setIsSaving] = useState(false)
   const [saved, setSaved] = useState(false)
   const [llmModels, setLlmModels] = useState<any[]>([])
@@ -30,7 +33,14 @@ export default function RoutingSettings(): React.JSX.Element {
     setFastModel(autoRouteFastModel)
     setStandardModel(autoRouteStandardModel)
     setPowerfulModel(autoRoutePowerfulModel)
-  }, [autoRouteEnabled, autoRouteFastModel, autoRouteStandardModel, autoRoutePowerfulModel])
+    setMultiAgent(multiAgentEnabled)
+  }, [
+    autoRouteEnabled,
+    autoRouteFastModel,
+    autoRouteStandardModel,
+    autoRoutePowerfulModel,
+    multiAgentEnabled
+  ])
 
   // Filter models exactly like ModelDropdown.tsx
   useEffect(() => {
@@ -82,6 +92,7 @@ export default function RoutingSettings(): React.JSX.Element {
       await setAutoRouteFastModel(fastModel)
       await setAutoRouteStandardModel(standardModel)
       await setAutoRoutePowerfulModel(powerfulModel)
+      await setMultiAgentEnabled(multiAgent)
       setSaved(true)
       setTimeout(() => setSaved(false), 2000)
     } catch (e) {
@@ -122,6 +133,31 @@ export default function RoutingSettings(): React.JSX.Element {
             <span
               className={`pointer-events-none inline-block size-4 transform rounded-full bg-background shadow-lg ring-0 transition duration-200 ease-in-out ${
                 enabled ? 'translate-x-4' : 'translate-x-0'
+              }`}
+            />
+          </button>
+        </div>
+
+        {/* Multi-Agent Toggle Switch */}
+        <div className="flex items-center justify-between p-3 rounded-lg border border-border bg-panel/20">
+          <div className="space-y-0.5 pr-4">
+            <label className="text-xs font-medium text-foreground">
+              Enable Multi-Agent (Orchestrator-Worker)
+            </label>
+            <p className="text-[10px] text-muted-foreground">
+              When enabled, complex tasks will be decomposed into multiple subtasks and executed
+              sequentially by worker agents.
+            </p>
+          </div>
+          <button
+            onClick={() => setMultiAgent(!multiAgent)}
+            className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 ${
+              multiAgent ? 'bg-accent' : 'bg-muted'
+            }`}
+          >
+            <span
+              className={`pointer-events-none inline-block size-4 transform rounded-full bg-background shadow-lg ring-0 transition duration-200 ease-in-out ${
+                multiAgent ? 'translate-x-4' : 'translate-x-0'
               }`}
             />
           </button>

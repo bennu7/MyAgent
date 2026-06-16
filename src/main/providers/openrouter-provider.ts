@@ -196,7 +196,8 @@ export class OpenRouterProvider implements ModelProvider {
     const requestBody: Record<string, any> = {
       model: req.model,
       messages,
-      tools
+      tools,
+      max_tokens: 4096
     }
     if (req.onChunk) {
       requestBody.stream = true

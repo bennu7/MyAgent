@@ -6,7 +6,7 @@ import MCPToolsSettings from './settings/MCPToolsSettings'
 import TerminalSettings from './settings/TerminalSettings'
 import PermissionsSettings from './settings/PermissionsSettings'
 import RoutingSettings from './settings/RoutingSettings'
-import VisionFallbackSettings from './settings/VisionFallbackSettings'
+import ModelFallbackSettings from './settings/ModelFallbackSettings'
 import {
   Palette,
   Bot,
@@ -15,7 +15,7 @@ import {
   X,
   ShieldCheck,
   Shuffle,
-  Eye,
+  LifeBuoy,
   type LucideIcon
 } from 'lucide-react'
 
@@ -30,7 +30,7 @@ type MenuId =
   | 'terminal'
   | 'permissions'
   | 'routing'
-  | 'vision-fallback'
+  | 'model-fallback'
 
 interface MenuItem {
   id: MenuId
@@ -43,7 +43,12 @@ const MENU_ITEMS: MenuItem[] = [
   { id: 'appearance', label: 'Appearance', title: 'Appearance', icon: Palette },
   { id: 'ai-providers', label: 'AI Providers', title: 'AI Providers', icon: Bot },
   { id: 'routing', label: 'Auto-Routing', title: 'Model Auto-Routing', icon: Shuffle },
-  { id: 'vision-fallback', label: 'Vision Fallback', title: 'Vision Fallback Settings', icon: Eye },
+  {
+    id: 'model-fallback',
+    label: 'Model Fallback',
+    title: 'Model Fallback Settings',
+    icon: LifeBuoy
+  },
   { id: 'mcp-tools', label: 'MCP Tools', title: 'MCP & Search Tools', icon: Plug },
   { id: 'terminal', label: 'Terminal', title: 'Terminal', icon: Terminal },
   { id: 'permissions', label: 'Permissions', title: 'Agent Permissions', icon: ShieldCheck }
@@ -139,7 +144,7 @@ export default function SettingsModal({ onClose }: Props): React.JSX.Element {
             )}
             {activeMenu === 'ai-providers' && <AIProvidersSettings />}
             {activeMenu === 'routing' && <RoutingSettings />}
-            {activeMenu === 'vision-fallback' && <VisionFallbackSettings />}
+            {activeMenu === 'model-fallback' && <ModelFallbackSettings />}
             {activeMenu === 'mcp-tools' && <MCPToolsSettings />}
             {activeMenu === 'terminal' && <TerminalSettings />}
             {activeMenu === 'permissions' && <PermissionsSettings />}

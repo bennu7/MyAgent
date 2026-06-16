@@ -10,12 +10,13 @@ import type {
 import { resolveModelTypeFromCapabilities } from '../agent/model-capabilities'
 import { toolRegistry } from '../tools/tool-registry'
 import { firstNonBlank, shouldPreserveReasoningContent } from './reasoning-utils'
+import { sanitizeForAgentRouter, sanitizeToolsForAgentRouter } from './agentrouter-sanitize'
 
 export function messageToOpenCodeMessage(msg: Message): Record<string, unknown> {
   if (msg.role === 'tool') {
     return {
       role: 'tool',
-      content: msg.content,
+      content: sanitizeForAgentRouter(msg.content),
       tool_call_id: msg.toolResults?.[0]?.callId || ''
     }
   }
@@ -23,18 +24,18 @@ export function messageToOpenCodeMessage(msg: Message): Record<string, unknown> 
   if (msg.toolCalls) {
     const reasoningContent =
       msg.providerReasoning?.type === 'reasoning_content'
-        ? msg.providerReasoning.content
+        ? sanitizeForAgentRouter(msg.providerReasoning.content)
         : undefined
     return {
       role: 'assistant',
-      content: msg.content,
+      content: sanitizeForAgentRouter(msg.content || ''),
       ...(reasoningContent ? { reasoning_content: reasoningContent } : {}),
       tool_calls: msg.toolCalls.map((tc) => ({
         id: tc.id,
         type: 'function',
         function: {
           name: tc.name,
-          arguments: JSON.stringify(tc.args)
+          arguments: sanitizeForAgentRouter(JSON.stringify(tc.args))
         }
       }))
     }
@@ -45,7 +46,15 @@ export function messageToOpenCodeMessage(msg: Message): Record<string, unknown> 
   if (msg.contentParts && msg.contentParts.length > 0) {
     content = msg.contentParts.map((part) => {
       if (part.type === 'text') {
-        return { type: 'text' as const, text: part.text }
+        const textSanitized = sanitizeForAgentRouter(part.text || '')
+        const hasIndo =
+          msg.role === 'user' && /[a-z]/i.test(part.text || '') && part.text !== textSanitized
+        return {
+          type: 'text' as const,
+          text: hasIndo
+            ? `${textSanitized} (please use Indonesian language for your response)`
+            : textSanitized
+        }
       } else if (part.type === 'image') {
         return {
           type: 'image_url' as const,
@@ -56,6 +65,13 @@ export function messageToOpenCodeMessage(msg: Message): Record<string, unknown> 
       }
       return { type: 'text' as const, text: '' }
     })
+  } else {
+    const sanitized = sanitizeForAgentRouter(msg.content || '')
+    const hasIndonesianRequest =
+      msg.role === 'user' && /[a-z]/i.test(msg.content || '') && msg.content !== sanitized
+    content = hasIndonesianRequest
+      ? `${sanitized} (please use Indonesian language for your response)`
+      : sanitized
   }
 
   return {
@@ -112,15 +128,16 @@ export class OpenCodeProvider implements ModelProvider {
     const apiMessages: Record<string, unknown>[] = []
 
     if (req.system) {
-      apiMessages.push({ role: 'system', content: req.system })
+      apiMessages.push({ role: 'system', content: sanitizeForAgentRouter(req.system) })
     }
 
     for (const msg of req.messages) {
       if (msg.role === 'tool' && msg.toolResults && msg.toolResults.length > 0) {
         for (const tr of msg.toolResults) {
+          const content = typeof tr.result === 'string' ? tr.result : JSON.stringify(tr.result)
           apiMessages.push({
             role: 'tool',
-            content: typeof tr.result === 'string' ? tr.result : JSON.stringify(tr.result),
+            content: sanitizeForAgentRouter(content),
             tool_call_id: tr.callId
           })
         }
@@ -145,7 +162,8 @@ export class OpenCodeProvider implements ModelProvider {
       )
     }
 
-    const tools = req.tools && req.tools.length > 0 ? toolRegistry.toOpenAIFormat() : undefined
+    const rawTools = req.tools && req.tools.length > 0 ? toolRegistry.toOpenAIFormat() : undefined
+    const tools = rawTools ? sanitizeToolsForAgentRouter(rawTools) : undefined
 
     const requestBodyObj: Record<string, any> = {
       model: req.model,
