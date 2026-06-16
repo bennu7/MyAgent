@@ -101,9 +101,8 @@ export const chartSpecV1Schema = z
  */
 export function sanitizeJsonString(jsonStr: string): string {
   // Strip comments, ignoring those inside double-quoted string literals.
-  let cleaned = jsonStr.replace(
-    /("(?:\\.|[^"\\])*")|\/\/.*|\/\*[\s\S]*?\*\//g,
-    (match, g1) => (g1 ? match : '')
+  let cleaned = jsonStr.replace(/("(?:\\.|[^"\\])*")|\/\/.*|\/\*[\s\S]*?\*\//g, (match, g1) =>
+    g1 ? match : ''
   )
   // Strip trailing commas before closing brackets or braces.
   cleaned = cleaned.replace(/,(\s*[\]}])/g, '$1')

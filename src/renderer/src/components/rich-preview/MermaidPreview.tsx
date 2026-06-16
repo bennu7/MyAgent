@@ -84,7 +84,38 @@ function preprocessMermaidSource(source: string, maxLength: number = 25): string
     }
   )
 
+  // Pattern 4: Sanitize flowchart edge labels wrapped in pipe symbols.
+  // Standard Mermaid parser rejects raw double quotes and special characters (like parentheses)
+  // inside unquoted `|...|` edge labels. We ensure all edge labels are wrapped in double quotes
+  // and inner double quotes are sanitized.
+  if (/^\s*(flowchart|graph)\b/m.test(processed)) {
+    processed = processed.replace(/\|([^|]+)\|/g, (_match, labelText) => {
+      return `|${preprocessLabel(labelText)}|`
+    })
+  }
+
   return processed
+}
+
+/**
+ * Preprocesses a single edge label (text between pipe symbols |...|) for flowcharts.
+ * If the label is already enclosed in double quotes, we keep the outer quotes and
+ * replace any unescaped inner double quotes with single quotes.
+ * If the label is not enclosed, we wrap the entire label in double quotes and replace
+ * any inner double quotes with single quotes to ensure safe parsing of special characters.
+ */
+function preprocessLabel(labelText: string): string {
+  const trimmed = labelText.trim()
+  const isEnclosed = trimmed.startsWith('"') && trimmed.endsWith('"') && trimmed.length >= 2
+
+  if (isEnclosed) {
+    const innerText = trimmed.slice(1, -1)
+    const sanitizedInner = innerText.replace(/(?<!\\)"/g, "'")
+    return `"${sanitizedInner}"`
+  } else {
+    const sanitizedText = labelText.replace(/"/g, "'")
+    return `"${sanitizedText}"`
+  }
 }
 
 /**
