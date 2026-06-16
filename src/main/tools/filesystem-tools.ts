@@ -103,7 +103,7 @@ const FILESYSTEM_TOOLS: ToolDefinition[] = [
   {
     name: 'patchFile',
     description:
-      'Apply a targeted patch to an existing file without reading or rewriting the whole file. Supports two operations:\n- "str_replace": replace the first occurrence of old_str with new_str. Use this for precise edits when you know the exact text to replace.\n- "insert_after": insert new content immediately after the first occurrence of anchor_str.\nPrefer patchFile over editFile for small, targeted changes to large files.',
+      'Apply a targeted patch to an existing file without reading or rewriting the whole file. Supports two operations:\n- "str_replace": replace an occurrence of old_str with new_str. Use this for precise edits when you know the exact text to replace.\n- "insert_after": insert new content immediately after an occurrence of anchor_str.\nWhen old_str/anchor_str matches multiple locations, set `occurrence` (1-indexed) to target a specific one. Prefer patchFile over editFile for small, targeted changes to large files.',
     parameters: {
       type: 'object',
       properties: {
@@ -118,8 +118,7 @@ const FILESYSTEM_TOOLS: ToolDefinition[] = [
         },
         old_str: {
           type: 'string',
-          description:
-            'Required for str_replace: the exact string to find and replace. Must be unique in the file to avoid ambiguous matches.'
+          description: 'Required for str_replace: the exact string to find and replace.'
         },
         new_str: {
           type: 'string',
@@ -133,9 +132,37 @@ const FILESYSTEM_TOOLS: ToolDefinition[] = [
         content: {
           type: 'string',
           description: 'Required for insert_after: the content to insert after anchor_str.'
+        },
+        occurrence: {
+          type: 'number',
+          description:
+            '1-indexed match to target when old_str/anchor_str is not unique (default: 1). Lets you patch a specific occurrence without making the search string more specific.'
         }
       },
       required: ['path', 'operation']
+    }
+  },
+  {
+    name: 'readFileLines',
+    description:
+      'Read a specific line range from a file. Use after grepFile to inspect a region, or when you only need part of a file — far more token-efficient than readFile (which loads the whole file). Returns each line prefixed with its 1-indexed line number.',
+    parameters: {
+      type: 'object',
+      properties: {
+        path: {
+          type: 'string',
+          description: 'Path to the file. Can be absolute or relative to the project root.'
+        },
+        startLine: {
+          type: 'number',
+          description: '1-indexed start line (default: 1). Values below 1 are clamped to 1.'
+        },
+        endLine: {
+          type: 'number',
+          description: '1-indexed end line (default: file end). Values beyond the file are clamped.'
+        }
+      },
+      required: ['path']
     }
   }
 ]
@@ -194,6 +221,77 @@ function handleReadFile(
   }
 
   return { content: readFileSync(safePath, 'utf-8'), path: safePath }
+}
+
+const READ_LINES_MAX = 200
+
+/**
+ * Reads a 1-indexed line range from a file and returns the slice prefixed with
+ * line numbers. Capped at READ_LINES_MAX lines so it stays a token-cheap
+ * alternative to readFile; larger ranges should use readFile directly.
+ *
+ * Returns an error object (never throws) when the path is a directory, the file
+ * exceeds the 100KB limit, or the requested range exceeds the line cap.
+ */
+function handleReadFileLines(
+  args: Record<string, unknown>,
+  context: Record<string, unknown>
+): Record<string, unknown> {
+  const filePath = String(args.path ?? '')
+  if (!filePath) return { error: 'Parameter "path" is required' }
+
+  const projectRoot = String(context.projectRoot ?? '')
+  if (!projectRoot) return { error: 'Project root is not available' }
+
+  try {
+    const safePath = resolveSafePath(filePath, projectRoot)
+    if (!existsSync(safePath)) return { error: `File not found: ${filePath}` }
+
+    const stat = statSync(safePath)
+    if (stat.isDirectory()) {
+      return { error: `'${filePath}' is a directory, not a file. Use listFiles instead.` }
+    }
+
+    if (stat.size > 100 * 1024) {
+      return {
+        error: `File too large (${Math.round(stat.size / 1024)} KB). Maximum limit is 100 KB.`
+      }
+    }
+
+    const lines = readFileSync(safePath, 'utf-8').split('\n')
+    const totalLines = lines.length
+
+    // Clamp bounds to the file. Missing params default to full range.
+    const startRaw = Number(args.startLine)
+    const endRaw = Number(args.endLine)
+    const startLine = Number.isFinite(startRaw) && startRaw >= 1 ? Math.floor(startRaw) : 1
+    const endLine = Number.isFinite(endRaw) && endRaw >= 1 ? Math.floor(endRaw) : totalLines
+
+    const clampedStart = Math.max(1, Math.min(startLine, totalLines))
+    const clampedEnd = Math.max(clampedStart, Math.min(endLine, totalLines))
+    const requestedLines = clampedEnd - clampedStart + 1
+
+    if (requestedLines > READ_LINES_MAX) {
+      return {
+        error: `Requested range ${clampedStart}-${clampedEnd} (${requestedLines} lines) exceeds the 200-line cap. Use readFile for the whole file, or split the range.`
+      }
+    }
+
+    const slice = lines.slice(clampedStart - 1, clampedEnd)
+    const numbered = slice.map((line, i) => `${clampedStart + i}│${line}`).join('\n')
+
+    return {
+      content: numbered,
+      path: safePath,
+      startLine: clampedStart,
+      endLine: clampedEnd,
+      totalLines,
+      requestedLines,
+      clamped: clampedStart !== startLine || clampedEnd !== endLine
+    }
+  } catch (err) {
+    return { error: err instanceof Error ? err.message : String(err) }
+  }
 }
 
 function handleListFiles(
@@ -389,6 +487,28 @@ function handlePatchFile(
 
     const original = readFileSync(safePath, 'utf-8')
 
+    // Resolve which occurrence to target. Defaults to 1 (first match), which
+    // preserves backward compatibility for callers that omit the parameter.
+    const requestedOccurrence = Number(args.occurrence)
+    const occurrence =
+      Number.isInteger(requestedOccurrence) && requestedOccurrence >= 1 ? requestedOccurrence : 1
+
+    /**
+     * Returns the character index of the `occurrence`-th (1-indexed) match of
+     * `needle` in `haystack`, or -1 if there are fewer matches. Walks the string
+     * from the start so each call is O(n) regardless of which occurrence.
+     */
+    const indexOfOccurrence = (haystack: string, needle: string, nth: number): number => {
+      if (needle.length === 0) return -1
+      let from = 0
+      for (let i = 0; i < nth; i++) {
+        const found = haystack.indexOf(needle, from)
+        if (found === -1) return -1
+        from = found + needle.length
+      }
+      return from - needle.length
+    }
+
     if (operation === 'str_replace') {
       const oldStr = String(args.old_str ?? '')
       if (!oldStr) return { error: 'Parameter "old_str" is required for str_replace' }
@@ -396,13 +516,24 @@ function handlePatchFile(
 
       const count = original.split(oldStr).length - 1
       if (count === 0) return { error: `"old_str" not found in file: ${filePath}` }
-      if (count > 1)
+      // Reject out-of-range occurrence so the caller knows exactly which values
+      // are valid, instead of silently clamping to a wrong match.
+      if (occurrence > count) {
         return {
-          error: `"old_str" matches ${count} occurrences — make it more specific to avoid ambiguous replacement`
+          error: `"old_str" matches ${count} occurrences but occurrence ${occurrence} was requested. Use occurrence 1-${count}.`
         }
+      }
 
-      writeFileSync(safePath, original.replace(oldStr, newStr), 'utf-8')
-      return { success: true, path: safePath, operation: 'str_replace', replacements: 1 }
+      const idx = indexOfOccurrence(original, oldStr, occurrence)
+      const patched = original.slice(0, idx) + newStr + original.slice(idx + oldStr.length)
+      writeFileSync(safePath, patched, 'utf-8')
+      return {
+        success: true,
+        path: safePath,
+        operation: 'str_replace',
+        replacements: 1,
+        matchCount: count
+      }
     }
 
     if (operation === 'insert_after') {
@@ -410,13 +541,19 @@ function handlePatchFile(
       if (!anchorStr) return { error: 'Parameter "anchor_str" is required for insert_after' }
       const content = String(args.content ?? '')
 
-      const idx = original.indexOf(anchorStr)
-      if (idx === -1) return { error: `"anchor_str" not found in file: ${filePath}` }
+      const count = original.split(anchorStr).length - 1
+      if (count === 0) return { error: `"anchor_str" not found in file: ${filePath}` }
+      if (occurrence > count) {
+        return {
+          error: `"anchor_str" matches ${count} occurrences but occurrence ${occurrence} was requested. Use occurrence 1-${count}.`
+        }
+      }
 
+      const idx = indexOfOccurrence(original, anchorStr, occurrence)
       const insertAt = idx + anchorStr.length
       const patched = original.slice(0, insertAt) + content + original.slice(insertAt)
       writeFileSync(safePath, patched, 'utf-8')
-      return { success: true, path: safePath, operation: 'insert_after' }
+      return { success: true, path: safePath, operation: 'insert_after', matchCount: count }
     }
 
     return { error: `Unknown operation: ${operation}. Use "str_replace" or "insert_after"` }
@@ -462,7 +599,7 @@ const EXTRA_TOOLS: ToolDefinition[] = [
   {
     name: 'grepFile',
     description:
-      'Search for a pattern inside a specific file and return matching lines with line numbers. Use this instead of readFile when you only need to find where something occurs, not read the whole file.',
+      'Search for a pattern inside a specific file and return matching lines with line numbers. Returns up to 50 matches with context lines — when truncated, totalMatchCount shows the real total. Use this instead of readFile when you only need to find where something occurs, not read the whole file.',
     parameters: {
       type: 'object',
       properties: {
@@ -573,7 +710,27 @@ function handleGrepFile(
       if (regex.test(line)) matchingLineNums.add(i)
     })
 
-    if (matchingLineNums.size === 0) return { matches: [], count: 0, pattern }
+    if (matchingLineNums.size === 0)
+      return {
+        matches: [],
+        count: 0,
+        totalMatchCount: 0,
+        truncated: false,
+        pattern,
+        path: safePath
+      }
+
+    const GREP_MAX_MATCHES = 50
+    const totalMatchCount = matchingLineNums.size
+    let truncated = false
+
+    // Cap matches to avoid huge responses for common patterns
+    if (matchingLineNums.size > GREP_MAX_MATCHES) {
+      const limited = [...matchingLineNums].sort((a, b) => a - b).slice(0, GREP_MAX_MATCHES)
+      matchingLineNums.clear()
+      limited.forEach((n) => matchingLineNums.add(n))
+      truncated = true
+    }
 
     // Expand with context lines
     const toInclude = new Set<number>()
@@ -593,7 +750,14 @@ function handleGrepFile(
       prev = idx
     }
 
-    return { matches, count: matchingLineNums.size, pattern, path: safePath }
+    return {
+      matches,
+      count: matchingLineNums.size,
+      totalMatchCount,
+      truncated,
+      pattern,
+      path: safePath
+    }
   } catch (err) {
     return { error: err instanceof Error ? err.message : String(err) }
   }
@@ -801,6 +965,9 @@ export function registerFilesystemTools(): void {
     switch (tool.name) {
       case 'readFile':
         toolRegistry.register(tool, handleReadFile)
+        break
+      case 'readFileLines':
+        toolRegistry.register(tool, handleReadFileLines)
         break
       case 'listFiles':
         toolRegistry.register(tool, handleListFiles)

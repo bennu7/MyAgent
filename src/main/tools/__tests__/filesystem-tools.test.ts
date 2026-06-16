@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
-import { writeFileSync, mkdirSync, symlinkSync, rmSync, existsSync } from 'fs'
+import { writeFileSync, mkdirSync, symlinkSync, rmSync, existsSync, readFileSync } from 'fs'
 import { join, resolve } from 'path'
 import { registerFilesystemTools } from '../filesystem-tools'
 import { toolRegistry } from '../tool-registry'
@@ -266,6 +266,263 @@ describe('Filesystem Tools', () => {
       )
       expect(result).toHaveProperty('error')
       expect(result.error).toContain('not found')
+    })
+  })
+
+  describe('patchFile Tool', () => {
+    const uniqueFile = 'patch_unique.txt'
+    const multiFile = 'patch_multi.txt'
+
+    beforeEach(() => {
+      writeFileSync(
+        join(testRoot, uniqueFile),
+        ['line one', 'function foo() {', '  return 1', '}', 'line five'].join('\n')
+      )
+      // Three occurrences of `TODO` for occurrence-targeting tests.
+      writeFileSync(
+        join(testRoot, multiFile),
+        ['TODO first', 'middle', 'TODO second', 'gap', 'TODO third'].join('\n')
+      )
+    })
+
+    it('replaces a unique str_replace match', async () => {
+      const result = await toolRegistry.execute(
+        'patchFile',
+        { path: uniqueFile, operation: 'str_replace', old_str: 'return 1', new_str: 'return 42' },
+        { projectRoot: testRoot }
+      )
+      expect(result).not.toHaveProperty('error')
+      expect(result.success).toBe(true)
+      expect(result.matchCount).toBe(1)
+      const after = readFileSync(join(testRoot, uniqueFile), 'utf-8')
+      expect(after).toContain('return 42')
+      expect(after).not.toContain('return 1')
+    })
+
+    it('errors when str_replace old_str is not found', async () => {
+      const result = await toolRegistry.execute(
+        'patchFile',
+        { path: uniqueFile, operation: 'str_replace', old_str: 'nope', new_str: 'yes' },
+        { projectRoot: testRoot }
+      )
+      expect(result).toHaveProperty('error')
+      expect(result.error).toContain('not found')
+    })
+
+    it('replaces the first occurrence by default when matches are multiple (backward compat)', async () => {
+      const result = await toolRegistry.execute(
+        'patchFile',
+        { path: multiFile, operation: 'str_replace', old_str: 'TODO', new_str: 'DONE' },
+        { projectRoot: testRoot }
+      )
+      expect(result).not.toHaveProperty('error')
+      expect(result.matchCount).toBe(3)
+      const after = readFileSync(join(testRoot, multiFile), 'utf-8')
+      // Only the first TODO is replaced; the other two remain.
+      expect(after).toBe(['DONE first', 'middle', 'TODO second', 'gap', 'TODO third'].join('\n'))
+    })
+
+    it('replaces a specific occurrence via the occurrence parameter', async () => {
+      const result = await toolRegistry.execute(
+        'patchFile',
+        {
+          path: multiFile,
+          operation: 'str_replace',
+          old_str: 'TODO',
+          new_str: 'DONE',
+          occurrence: 2
+        },
+        { projectRoot: testRoot }
+      )
+      expect(result).not.toHaveProperty('error')
+      const after = readFileSync(join(testRoot, multiFile), 'utf-8')
+      expect(after).toBe(['TODO first', 'middle', 'DONE second', 'gap', 'TODO third'].join('\n'))
+    })
+
+    it('errors when occurrence exceeds match count', async () => {
+      const result = await toolRegistry.execute(
+        'patchFile',
+        {
+          path: multiFile,
+          operation: 'str_replace',
+          old_str: 'TODO',
+          new_str: 'DONE',
+          occurrence: 5
+        },
+        { projectRoot: testRoot }
+      )
+      expect(result).toHaveProperty('error')
+      expect(result.error).toContain('3 occurrences')
+      expect(result.error).toContain('occurrence 5')
+    })
+
+    it('deletes old_str when new_str is empty', async () => {
+      const result = await toolRegistry.execute(
+        'patchFile',
+        { path: uniqueFile, operation: 'str_replace', old_str: 'line five', new_str: '' },
+        { projectRoot: testRoot }
+      )
+      expect(result).not.toHaveProperty('error')
+      const after = readFileSync(join(testRoot, uniqueFile), 'utf-8')
+      expect(after).not.toContain('line five')
+    })
+
+    it('inserts after a unique anchor', async () => {
+      // Seed: replace `return 1` with `return 42` first so the anchor exists.
+      const seeded = await toolRegistry.execute(
+        'patchFile',
+        { path: uniqueFile, operation: 'str_replace', old_str: 'return 1', new_str: 'return 42' },
+        { projectRoot: testRoot }
+      )
+      expect(seeded).not.toHaveProperty('error')
+
+      const result = await toolRegistry.execute(
+        'patchFile',
+        {
+          path: uniqueFile,
+          operation: 'insert_after',
+          anchor_str: 'return 42',
+          content: '\n  // added'
+        },
+        { projectRoot: testRoot }
+      )
+      expect(result).not.toHaveProperty('error')
+      const after = readFileSync(join(testRoot, uniqueFile), 'utf-8')
+      expect(after).toContain('return 42\n  // added')
+    })
+
+    it('inserts after a specific occurrence when anchor is ambiguous', async () => {
+      const result = await toolRegistry.execute(
+        'patchFile',
+        {
+          path: multiFile,
+          operation: 'insert_after',
+          anchor_str: 'TODO second',
+          content: ' <-HERE',
+          occurrence: 1
+        },
+        { projectRoot: testRoot }
+      )
+      expect(result).not.toHaveProperty('error')
+      const after = readFileSync(join(testRoot, multiFile), 'utf-8')
+      expect(after).toContain('TODO second <-HERE')
+      expect(after).not.toContain('TODO first <-HERE')
+    })
+
+    it('errors on unknown operation', async () => {
+      const result = await toolRegistry.execute(
+        'patchFile',
+        { path: uniqueFile, operation: 'delete', old_str: 'x', new_str: 'y' },
+        { projectRoot: testRoot }
+      )
+      expect(result).toHaveProperty('error')
+      expect(result.error).toContain('Unknown operation')
+    })
+
+    it('errors when patching a directory', async () => {
+      const result = await toolRegistry.execute(
+        'patchFile',
+        { path: 'subdir', operation: 'str_replace', old_str: 'a', new_str: 'b' },
+        { projectRoot: testRoot }
+      )
+      expect(result).toHaveProperty('error')
+      expect(result.error).toContain('directory')
+    })
+  })
+
+  describe('readFileLines Tool', () => {
+    const linesFile = 'readlines.txt'
+
+    beforeEach(() => {
+      const lines = Array.from({ length: 30 }, (_, i) => `line ${i + 1}`)
+      writeFileSync(join(testRoot, linesFile), lines.join('\n'))
+    })
+
+    it('reads a specific line range with 1-indexed prefixes and metadata', async () => {
+      const result = await toolRegistry.execute(
+        'readFileLines',
+        { path: linesFile, startLine: 3, endLine: 5 },
+        { projectRoot: testRoot }
+      )
+      const res = result as Record<string, any>
+      expect(res).not.toHaveProperty('error')
+      expect(res.totalLines).toBe(30)
+      expect(res.startLine).toBe(3)
+      expect(res.endLine).toBe(5)
+      expect(res.requestedLines).toBe(3)
+      expect(res.content).toContain('3│line 3')
+      expect(res.content).toContain('5│line 5')
+    })
+
+    it('clamps startLine below 1 to 1', async () => {
+      const result = await toolRegistry.execute(
+        'readFileLines',
+        { path: linesFile, startLine: -5, endLine: 2 },
+        { projectRoot: testRoot }
+      )
+      const res = result as Record<string, any>
+      expect(res).not.toHaveProperty('error')
+      expect(res.startLine).toBe(1)
+      expect(res.content).toContain('1│line 1')
+    })
+
+    it('clamps endLine beyond file length to totalLines', async () => {
+      const result = await toolRegistry.execute(
+        'readFileLines',
+        { path: linesFile, startLine: 28, endLine: 999 },
+        { projectRoot: testRoot }
+      )
+      const res = result as Record<string, any>
+      expect(res).not.toHaveProperty('error')
+      expect(res.endLine).toBe(30)
+      expect(res.content).toContain('30│line 30')
+    })
+
+    it('returns full file when startLine and endLine are omitted', async () => {
+      const result = await toolRegistry.execute(
+        'readFileLines',
+        { path: linesFile },
+        { projectRoot: testRoot }
+      )
+      const res = result as Record<string, any>
+      expect(res).not.toHaveProperty('error')
+      expect(res.startLine).toBe(1)
+      expect(res.endLine).toBe(30)
+      expect(res.requestedLines).toBe(30)
+    })
+
+    it('errors when the requested range exceeds 200 lines', async () => {
+      // Write a file just over 200 lines so startLine=1,endLine=201 is reachable.
+      const big = Array.from({ length: 250 }, (_, i) => `big ${i + 1}`)
+      writeFileSync(join(testRoot, 'readlines_big.txt'), big.join('\n'))
+
+      const result = await toolRegistry.execute(
+        'readFileLines',
+        { path: 'readlines_big.txt', startLine: 1, endLine: 201 },
+        { projectRoot: testRoot }
+      )
+      expect(result).toHaveProperty('error')
+      expect(result.error).toContain('exceeds the 200-line')
+    })
+
+    it('errors on a directory', async () => {
+      const result = await toolRegistry.execute(
+        'readFileLines',
+        { path: 'subdir', startLine: 1, endLine: 5 },
+        { projectRoot: testRoot }
+      )
+      expect(result).toHaveProperty('error')
+      expect(result.error).toContain('directory')
+    })
+
+    it('errors when the file is larger than 100KB', async () => {
+      const result = await toolRegistry.execute(
+        'readFileLines',
+        { path: 'file_large.txt', startLine: 1, endLine: 5 },
+        { projectRoot: testRoot }
+      )
+      expect(result).toHaveProperty('error')
+      expect(result.error).toContain('too large')
     })
   })
 })

@@ -1,4 +1,8 @@
-import { trimMessagesToBudget, pruneOlderToolResults } from '../message-budget'
+import {
+  trimMessagesToBudget,
+  pruneOlderToolResults,
+  pruneOlderToolCallArgs
+} from '../message-budget'
 import type { Message } from '../../providers/types'
 
 describe('trimMessagesToBudget', () => {
@@ -104,5 +108,133 @@ describe('pruneOlderToolResults', () => {
     expect(firstResult.preview).toHaveLength(
       1000 + '\n...[old tool result truncated to save tokens]'.length
     )
+  })
+})
+
+describe('pruneOlderToolCallArgs', () => {
+  const big = 'x'.repeat(6000) // above the 5000-char threshold
+
+  it('compresses large editFile args in older assistant messages', () => {
+    const messages: Message[] = [
+      {
+        role: 'assistant',
+        content: '',
+        toolCalls: [{ id: '1', name: 'editFile', args: { path: 'a.ts', content: big } }]
+      },
+      { role: 'tool', content: '{}', toolResults: [] },
+      {
+        role: 'assistant',
+        content: '',
+        toolCalls: [{ id: '2', name: 'editFile', args: { path: 'b.ts', content: big } }]
+      }
+    ]
+    const processed = pruneOlderToolCallArgs(messages)
+
+    // Older assistant (idx 0) is compressed; most recent (idx 2) stays full.
+    const oldArgs = processed[0].toolCalls?.[0].args as Record<string, unknown>
+    expect(typeof oldArgs.content).toBe('string')
+    expect((oldArgs.content as string).startsWith('[compressed')).toBe(true)
+    expect(oldArgs.path).toBe('a.ts')
+
+    const recentArgs = processed[2].toolCalls?.[0].args as Record<string, unknown>
+    expect(recentArgs.content).toBe(big)
+  })
+
+  it('leaves small args untouched', () => {
+    const messages: Message[] = [
+      {
+        role: 'assistant',
+        content: '',
+        toolCalls: [{ id: '1', name: 'createFile', args: { path: 's.ts', content: 'small' } }]
+      },
+      {
+        role: 'assistant',
+        content: '',
+        toolCalls: [{ id: '2', name: 'readFile', args: { path: 'r.ts' } }]
+      }
+    ]
+    const processed = pruneOlderToolCallArgs(messages)
+    expect(processed).toEqual(messages)
+  })
+
+  it('returns messages unchanged when there are no assistant tool calls', () => {
+    const messages: Message[] = [
+      { role: 'user', content: 'hi' },
+      { role: 'assistant', content: 'hello' }
+    ]
+    expect(pruneOlderToolCallArgs(messages)).toEqual(messages)
+  })
+
+  it('compresses patchFile new_str/old_str/anchor_str fields', () => {
+    const messages: Message[] = [
+      {
+        role: 'assistant',
+        content: '',
+        toolCalls: [
+          {
+            id: '1',
+            name: 'patchFile',
+            args: { path: 'a.ts', operation: 'str_replace', old_str: big, new_str: big }
+          }
+        ]
+      },
+      { role: 'tool', content: '{}', toolResults: [] },
+      {
+        role: 'assistant',
+        content: '',
+        toolCalls: [{ id: '2', name: 'readFile', args: { path: 'r.ts' } }]
+      }
+    ]
+    const processed = pruneOlderToolCallArgs(messages)
+    const args = processed[0].toolCalls?.[0].args as Record<string, unknown>
+    expect((args.old_str as string).startsWith('[compressed')).toBe(true)
+    expect((args.new_str as string).startsWith('[compressed')).toBe(true)
+    expect(args.operation).toBe('str_replace')
+  })
+
+  it('works together with pruneOlderToolResults to compress both args and results', () => {
+    const messages: Message[] = [
+      {
+        role: 'assistant',
+        content: '',
+        toolCalls: [{ id: '1', name: 'editFile', args: { path: 'a.ts', content: big } }]
+      },
+      {
+        role: 'tool',
+        content: JSON.stringify([
+          { callId: '1', name: 'editFile', result: { content: 'y'.repeat(2000) } }
+        ]),
+        toolResults: [{ callId: '1', name: 'editFile', result: { content: 'y'.repeat(2000) } }]
+      },
+      { role: 'user', content: 'continue' },
+      // Second assistant turn — this one is the "most recent" and stays intact.
+      {
+        role: 'assistant',
+        content: '',
+        toolCalls: [{ id: '2', name: 'editFile', args: { path: 'b.ts', content: big } }]
+      },
+      {
+        role: 'tool',
+        content: JSON.stringify([
+          { callId: '2', name: 'editFile', result: { content: 'z'.repeat(2000) } }
+        ]),
+        toolResults: [{ callId: '2', name: 'editFile', result: { content: 'z'.repeat(2000) } }]
+      }
+    ]
+    const argPruned = pruneOlderToolCallArgs(messages)
+    const resultPruned = pruneOlderToolResults(argPruned)
+    expect(resultPruned.length).toBe(5) // No eviction — only compression.
+
+    // First turn (index 0): args compressed, result truncated (it's older)
+    const oldArgs = resultPruned[0].toolCalls?.[0].args as Record<string, unknown>
+    expect((oldArgs.content as string).startsWith('[compressed')).toBe(true)
+    const oldResult = resultPruned[1].toolResults?.[0].result as Record<string, unknown>
+    expect(oldResult.truncated).toBe(true)
+
+    // Second turn (index 3): args and result stay intact (it's the most recent)
+    const newArgs = resultPruned[3].toolCalls?.[0].args as Record<string, unknown>
+    expect(newArgs.content).toBe(big)
+    const newResult = resultPruned[4].toolResults?.[0].result as Record<string, unknown>
+    expect(newResult.truncated).toBeUndefined()
   })
 })
