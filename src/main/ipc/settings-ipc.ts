@@ -1,4 +1,4 @@
-import { ipcMain } from 'electron'
+import { ipcMain, nativeTheme } from 'electron'
 import db from '../db'
 import { getApiKey, saveApiKey } from '../safe-storage'
 import { customModelService } from '../services/custom-model-service'
@@ -196,6 +196,15 @@ export function registerSettingsIpcHandlers(): void {
   ipcMain.handle('settings:set-setting', async (_, key, value) => {
     try {
       db.prepare('INSERT OR REPLACE INTO app_settings (key, value) VALUES (?, ?)').run(key, value)
+
+      if (key === 'theme') {
+        if (value === 'light' || value === 'dark' || value === 'system') {
+          nativeTheme.themeSource = value
+        } else if (value === 'dim') {
+          nativeTheme.themeSource = 'dark'
+        }
+      }
+
       return { success: true }
     } catch (error) {
       console.error(`Failed to set setting ${key}:`, error)

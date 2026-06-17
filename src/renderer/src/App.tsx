@@ -59,6 +59,13 @@ function App(): React.JSX.Element {
   }, [getSidebarOpenWidthPx, isSidebarCollapsed])
 
   useEffect(() => {
+    const isMac = navigator.userAgent.toLowerCase().includes('mac')
+    if (isMac) {
+      document.body.classList.add('mac-os')
+    }
+  }, [])
+
+  useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key === ',') {
         e.preventDefault()
@@ -91,7 +98,7 @@ function App(): React.JSX.Element {
   const hasApiKey = Object.values(providers).some((p) => p.kind === 'llm' && p.apiKey)
   return (
     <TooltipProvider>
-      <div className="h-screen bg-background text-foreground overflow-hidden">
+      <div className="h-screen bg-transparent text-foreground overflow-hidden">
         <ResizablePanelGroup orientation="horizontal">
           <ResizablePanel
             id="app-sidebar"
@@ -126,7 +133,7 @@ function App(): React.JSX.Element {
           <ResizableHandle />
 
           <ResizablePanel id="app-main" animated defaultSize={'82%'}>
-            <main className="flex-1 flex flex-col overflow-hidden h-full">
+            <main className="flex-1 flex flex-col overflow-hidden h-full bg-background">
               {/* Chat — always mounted, visibility toggled to preserve scroll position */}
               <div
                 className={

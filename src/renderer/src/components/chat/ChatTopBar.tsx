@@ -56,10 +56,16 @@ export default function ChatTopBar({
     }
   }, [showClearConfirm])
 
+  const isMac = typeof window !== 'undefined' && navigator.userAgent.toLowerCase().includes('mac')
+
   return (
-    <div className="flex items-center justify-between px-4 py-2.5 border-b border-border bg-panel/30 shrink-0">
+    <div className="flex items-center justify-between px-4 py-2.5 border-b border-border bg-panel/30 shrink-0 h-[53px]">
       {/* Left: session name + subtitle */}
-      <div className="flex items-center gap-2.5 min-w-0">
+      <div
+        className={`flex items-center gap-2.5 min-w-0 ${
+          isMac && isSidebarCollapsed ? 'pl-[75px]' : ''
+        }`}
+      >
         {isSidebarCollapsed && (
           <Tooltip>
             <TooltipTrigger asChild>

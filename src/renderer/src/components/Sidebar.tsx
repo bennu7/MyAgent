@@ -134,7 +134,11 @@ export default function Sidebar({
   return (
     <aside className="w-full h-full bg-panel/60 border-r border-border flex flex-col overflow-hidden">
       {/* Logo */}
-      <div className="h-[53px] px-4 border-b border-border flex items-center justify-between shrink-0">
+      <div
+        className={`px-4 border-b border-border flex items-center justify-between shrink-0 ${
+          isMac ? 'pt-[30px] h-[76px]' : 'h-[53px]'
+        }`}
+      >
         <div className="flex items-center gap-2.5 overflow-hidden">
           <div className="w-7 h-7 rounded-lg bg-gradient-to-br from-accent to-accent/70 flex items-center justify-center text-white font-bold text-xs shadow-sm shadow-accent/20 shrink-0 select-none">
             M

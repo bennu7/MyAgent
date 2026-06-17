@@ -1,5 +1,5 @@
 import './logger'
-import { app, shell, BrowserWindow, ipcMain, protocol } from 'electron'
+import { app, shell, BrowserWindow, ipcMain, protocol, nativeTheme } from 'electron'
 import { join } from 'path'
 import * as os from 'os'
 import { existsSync, readFileSync } from 'fs'
@@ -7,7 +7,7 @@ import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 import icon from '../../resources/icon.png?asset'
 import Database from 'better-sqlite3'
 import * as pty from 'node-pty'
-import { initDb } from './db'
+import db, { initDb } from './db'
 import { registerIpcHandlers } from './ipc'
 import { providerGateway } from './providers/provider-gateway'
 import { conversationService } from './services/conversation-service'
@@ -31,6 +31,15 @@ function createWindow(): void {
     show: false,
     autoHideMenuBar: true,
     ...(process.platform === 'linux' ? { icon } : {}),
+    ...(process.platform === 'darwin'
+      ? {
+          transparent: true,
+          backgroundColor: '#00000000',
+          vibrancy: 'sidebar' as const,
+          visualEffectState: 'active' as const,
+          titleBarStyle: 'hidden' as const
+        }
+      : {}),
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
       sandbox: false,
@@ -107,6 +116,24 @@ app.whenReady().then(async () => {
   })
 
   initDb()
+
+  // Set nativeTheme.themeSource based on the saved theme in db
+  try {
+    const row = db.prepare("SELECT value FROM app_settings WHERE key = 'theme'").get() as
+      | { value: string }
+      | undefined
+    if (
+      row &&
+      (row.value === 'light' ||
+        row.value === 'dark' ||
+        row.value === 'system' ||
+        row.value === 'dim')
+    ) {
+      nativeTheme.themeSource = row.value === 'dim' ? 'dark' : (row.value as any)
+    }
+  } catch (e) {
+    console.error('Failed to load theme setting on startup:', e)
+  }
   try {
     conversationService.runAttachmentGarbageCollection()
   } catch (err) {

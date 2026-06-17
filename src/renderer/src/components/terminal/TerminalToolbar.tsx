@@ -19,9 +19,11 @@ export default function TerminalToolbar({
   isSidebarCollapsed,
   onExpandSidebar
 }: Props): React.JSX.Element {
+  const isMac = typeof window !== 'undefined' && navigator.userAgent.toLowerCase().includes('mac')
+
   return (
-    <div className="flex items-center justify-between px-4 py-2 border-b border-border bg-panel shrink-0">
-      <div className="flex items-center gap-2">
+    <div className="flex items-center justify-between px-4 py-2 border-b border-border bg-panel shrink-0 h-[53px]">
+      <div className={`flex items-center gap-2 ${isMac && isSidebarCollapsed ? 'pl-[75px]' : ''}`}>
         {isSidebarCollapsed && (
           <button
             onClick={onExpandSidebar}
