@@ -191,21 +191,25 @@ export async function dispatchToolCalls(
         (past) => past.name === tc.name && past.args === argsString
       )
 
-      // Fuzzy dedup for write tools: same file + same operation = near-duplicate.
-      // This catches cases where the model retries patchFile with slightly different
-      // old_str (e.g. "error" vs "Error") on the same file and operation.
+      // Fuzzy dedup for write tools: same file + same operation + same target
+      // (old_str/anchor_str) = near-duplicate. This catches cases where the model
+      // retries patchFile with slightly different old_str wording on the same target,
+      // while allowing multiple distinct edits on the same file.
       if (!isDuplicate && WRITE_TOOL_NAMES.has(tc.name)) {
         const tcArgs = tc.args as Record<string, unknown>
         const tcPath = String(tcArgs?.path ?? '')
         const tcOperation = String(tcArgs?.operation ?? '')
-        if (tcPath) {
+        const tcTarget = String(tcArgs?.old_str ?? tcArgs?.anchor_str ?? '')
+        if (tcPath && tcTarget) {
           isDuplicate = context.executedToolCalls.some((past) => {
             if (!WRITE_TOOL_NAMES.has(past.name)) return false
             try {
               const pastArgs = JSON.parse(past.args) as Record<string, unknown>
+              const pastTarget = String(pastArgs?.old_str ?? pastArgs?.anchor_str ?? '')
               return (
                 pastArgs.path === tcPath &&
-                (tcOperation ? pastArgs.operation === tcOperation : true)
+                (tcOperation ? pastArgs.operation === tcOperation : true) &&
+                pastTarget === tcTarget
               )
             } catch {
               return false
