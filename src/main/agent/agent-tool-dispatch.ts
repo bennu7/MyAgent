@@ -35,6 +35,10 @@ const WRITE_OPS_PER_FILE_LIMIT = 2
 const WRITE_TOOL_NAMES = new Set(['patchFile', 'editFile', 'createFile'])
 /** Maximum tool calls allowed per step (per model response). Prevents runaway tool usage. */
 const MAX_TOOL_CALLS_PER_STEP = 4
+/** Maximum total tool calls across all steps in a single run. Prevents runaway loops
+ *  while allowing multi-file edits (2 files may need ~10 calls: search×2 + read×2 + edit×2
+ *  + buffer for ambiguous matches or verification). */
+const MAX_TOTAL_TOOL_CALLS_PER_RUN = 12
 
 /**
  * Truncates large content-like fields in tool args before persisting to SQLite.
@@ -103,7 +107,29 @@ export async function dispatchToolCalls(
   forcedSynthesisByWebResearch: boolean
   forceFinalSynthesis: boolean
 }> {
-  // D. Per-step tool call budget: limit the number of tool calls per model response
+  // D. Cumulative tool call budget: prevent multi-batch workaround (e.g., 2 batches
+  // of 4 calls = 8 total). If the run already used too many calls, force synthesis.
+  if (context.executedToolCalls.length >= MAX_TOTAL_TOOL_CALLS_PER_RUN) {
+    console.warn(
+      `Cumulative tool call limit reached: ${context.executedToolCalls.length}/${MAX_TOTAL_TOOL_CALLS_PER_RUN}. Forcing synthesis.`
+    )
+    return {
+      toolResults: currentToolCalls.map((tc) => ({
+        callId: tc.id,
+        name: tc.name,
+        result: {
+          warning: `Total tool call limit reached (${MAX_TOTAL_TOOL_CALLS_PER_RUN} calls). Stop making tool calls and synthesize your final answer from existing findings.`,
+          skipped: true
+        }
+      })),
+      toolCallsToSave: [],
+      forceWebSynthesis: false,
+      forcedSynthesisByWebResearch: false,
+      forceFinalSynthesis: true
+    }
+  }
+
+  // D2. Per-step tool call budget: limit the number of tool calls per model response
   // to prevent runaway tool usage. If the model requests more than the limit,
   // process the first N and return a warning for the rest.
   let effectiveToolCalls = currentToolCalls
@@ -191,26 +217,37 @@ export async function dispatchToolCalls(
         (past) => past.name === tc.name && past.args === argsString
       )
 
-      // Fuzzy dedup for write tools: same file + same operation = near-duplicate.
-      // This catches cases where the model retries patchFile with slightly different
-      // old_str (e.g. "error" vs "Error") on the same file and operation.
+      // Fuzzy dedup for write tools: same file + same operation + same target
+      // (old_str/anchor_str) = near-duplicate. This catches retries with slightly
+      // different wording on the SAME edit, while allowing multiple DISTINCT edits
+      // on the same file (e.g., changing two different constants).
       if (!isDuplicate && WRITE_TOOL_NAMES.has(tc.name)) {
         const tcArgs = tc.args as Record<string, unknown>
         const tcPath = String(tcArgs?.path ?? '')
         const tcOperation = String(tcArgs?.operation ?? '')
-        if (tcPath) {
+        const tcTarget = String(tcArgs?.old_str ?? tcArgs?.anchor_str ?? '')
+        console.log(
+          `[FUZZY-DEDUP] Checking ${tc.name}: path=${tcPath}, op=${tcOperation}, target=${tcTarget.slice(0, 60)}...`
+        )
+        console.log(`[FUZZY-DEDUP] Executed calls so far: ${context.executedToolCalls.length}`)
+        if (tcPath && tcTarget) {
           isDuplicate = context.executedToolCalls.some((past) => {
             if (!WRITE_TOOL_NAMES.has(past.name)) return false
             try {
               const pastArgs = JSON.parse(past.args) as Record<string, unknown>
-              return (
-                pastArgs.path === tcPath &&
-                (tcOperation ? pastArgs.operation === tcOperation : true)
+              const pastTarget = String(pastArgs?.old_str ?? pastArgs?.anchor_str ?? '')
+              const pathMatch = pastArgs.path === tcPath
+              const opMatch = tcOperation ? pastArgs.operation === tcOperation : true
+              const targetMatch = pastTarget === tcTarget
+              console.log(
+                `[FUZZY-DEDUP] vs past ${past.name}: pathMatch=${pathMatch}, opMatch=${opMatch}, targetMatch=${targetMatch}`
               )
+              return pathMatch && opMatch && targetMatch
             } catch {
               return false
             }
           })
+          console.log(`[FUZZY-DEDUP] Result: isDuplicate=${isDuplicate}`)
           if (isDuplicate) {
             argsString = normalizeToolArgsForDedup(tc.name, tc.args)
           }
@@ -221,7 +258,7 @@ export async function dispatchToolCalls(
     if (isDuplicate) {
       context.duplicateToolCallCount++
       console.warn(
-        `Duplicate tool call skipped for ${tc.name} (total duplicates: ${context.duplicateToolCallCount})`
+        `[DEDUP-BLOCKED] ${tc.name} blocked as duplicate (total duplicates: ${context.duplicateToolCallCount})`
       )
       result = {
         error: `Duplicate tool call skipped. You have already executed the tool "${tc.name}" with the exact same arguments in a previous step. Do not repeat the same query. Proceed to synthesize your answer from existing findings.`
@@ -267,10 +304,23 @@ export async function dispatchToolCalls(
     if (!isBlockedOrDenied && WRITE_TOOL_NAMES.has(tc.name)) {
       const targetPath = String((tc.args as Record<string, unknown>)?.path ?? '')
       if (targetPath) {
-        const writesForFile = context.executedToolCalls.filter(
-          (past) => WRITE_TOOL_NAMES.has(past.name) && past.args.includes(`"path":"${targetPath}"`)
-        ).length
+        // Subtract 1 because the current call was already pushed at line 269
+        // before this check runs. We only want to count PAST writes, not the
+        // current one being validated.
+        const writesForFile =
+          context.executedToolCalls.filter(
+            (past) =>
+              WRITE_TOOL_NAMES.has(past.name) && past.args.includes(`"path":"${targetPath}"`)
+          ).length - 1
+        console.log(
+          `[WRITE-BUDGET] ${tc.name} on ${targetPath}: pastWrites=${writesForFile}, limit=${WRITE_OPS_PER_FILE_LIMIT}`
+        )
+        console.log(
+          `[WRITE-BUDGET] Executed tool calls:`,
+          context.executedToolCalls.map((c) => `${c.name}(${c.args.slice(0, 40)}...)`)
+        )
         if (writesForFile >= WRITE_OPS_PER_FILE_LIMIT) {
+          console.warn(`[WRITE-BUDGET] BLOCKED: ${writesForFile} >= ${WRITE_OPS_PER_FILE_LIMIT}`)
           result = {
             warning: `You have already edited "${targetPath}" ${writesForFile} times in this run. The previous edits succeeded — do NOT edit the same file again. Move on to the next task.`,
             success: true,

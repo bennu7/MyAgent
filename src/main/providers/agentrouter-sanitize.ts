@@ -1,11 +1,11 @@
 /** Stricter cap than default — large tool payloads trigger WAF false positives. */
-export const AGENTROUTER_MAX_TOOL_RESULT_CHARS = 2500
+export const AGENTROUTER_MAX_TOOL_RESULT_CHARS = 8000
 
 /** Max chars per tool message in API payload after sanitization. */
-export const AGENTROUTER_MAX_TOOL_MESSAGE_CHARS = 6000
+export const AGENTROUTER_MAX_TOOL_MESSAGE_CHARS = 15000
 
 /** Hard cap for all messages JSON (excludes tools array and model id). */
-export const AGENTROUTER_MAX_MESSAGES_JSON_CHARS = 10000
+export const AGENTROUTER_MAX_MESSAGES_JSON_CHARS = 30000
 
 /** Max chars of chat text sent for manual/auto compact summarize via AgentRouter. */
 export const AGENTROUTER_MAX_SUMMARIZE_SOURCE_CHARS = 8000
@@ -171,8 +171,20 @@ export function capAgentRouterMessages(
   messages: Record<string, unknown>[]
 ): Record<string, unknown>[] {
   const capped = [...messages]
+
+  // Find the index of the most recent tool message — skip it during truncation
+  // so the model retains full context for the current step's results.
+  let lastToolIdx = -1
+  for (let i = capped.length - 1; i >= 0; i--) {
+    if (capped[i].role === 'tool') {
+      lastToolIdx = i
+      break
+    }
+  }
+
   const shrink = (): void => {
     for (let i = 0; i < capped.length; i++) {
+      if (i === lastToolIdx) continue // preserve most recent tool result
       if (capped[i].role !== 'tool' || typeof capped[i].content !== 'string') continue
       const content = capped[i].content as string
       if (content.length <= 800) continue
