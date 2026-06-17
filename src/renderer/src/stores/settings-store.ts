@@ -123,6 +123,11 @@ interface MultiAgentSlice {
   setMultiAgentEnabled: (enabled: boolean) => Promise<void>
 }
 
+interface NotificationsSlice {
+  notificationsEnabled: boolean
+  setNotificationsEnabled: (enabled: boolean) => Promise<void>
+}
+
 interface SettingsLoadingSlice {
   /** Indicates whether settings and keys have finished loading from storage */
   isLoaded: boolean
@@ -142,6 +147,7 @@ type SettingsState = ThemeSlice &
   VisionFallbackSlice &
   GeneralFallbackSlice &
   MultiAgentSlice &
+  NotificationsSlice &
   SettingsLoadingSlice
 
 // ── Store implementation ────────────────────────────────────────────────────
@@ -300,6 +306,13 @@ export const useSettingsStore = create<SettingsState>()(
         set({ multiAgentEnabled: enabled })
       },
 
+      // ── Notifications ─────────────────────────────────────────────────
+      notificationsEnabled: true,
+      setNotificationsEnabled: async (enabled) => {
+        await window.api.settings.setSetting('notifications-enabled', String(enabled))
+        set({ notificationsEnabled: enabled })
+      },
+
       // ── Settings loading ───────────────────────────────────────────────
       isLoaded: false,
       loadSettings: async () => {
@@ -399,6 +412,17 @@ export const useSettingsStore = create<SettingsState>()(
               console.error('Failed to load multi-agent settings from SQLite:', e)
             }
 
+            // Load notifications settings
+            let notificationsEnabled = true
+            try {
+              const dbNotifications = await window.api.settings.getSetting('notifications-enabled')
+              if (dbNotifications !== null) {
+                notificationsEnabled = dbNotifications === 'true'
+              }
+            } catch (e) {
+              console.error('Failed to load notifications settings from SQLite:', e)
+            }
+
             set({
               providers,
               terminalFontFamily: fontFamily,
@@ -414,6 +438,7 @@ export const useSettingsStore = create<SettingsState>()(
               visionTimeoutMs,
               generalFallbackModel,
               multiAgentEnabled,
+              notificationsEnabled,
               isLoaded: true
             })
 

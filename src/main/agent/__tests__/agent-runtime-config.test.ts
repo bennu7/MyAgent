@@ -1,4 +1,58 @@
-import { vi, describe, expect, it } from 'vitest'
+import { vi, describe, expect, it, beforeEach } from 'vitest'
+
+// Mock Electron modules
+const mockShow = vi.fn()
+const mockNotification = vi.fn()
+let mockFocused = false
+const mockGetAllWindows = vi.fn().mockImplementation(() => [{ isFocused: () => mockFocused }])
+
+vi.mock('electron', () => {
+  class MockNotification {
+    static isSupported() {
+      return true
+    }
+    title: string
+    body: string
+    constructor(options: { title: string; body: string }) {
+      this.title = options.title
+      this.body = options.body
+      mockNotification(options)
+    }
+    show() {
+      mockShow()
+    }
+  }
+  return {
+    app: {
+      on: vi.fn(),
+      getPath: vi.fn().mockReturnValue('/mock/path'),
+      getAppPath: vi.fn().mockReturnValue('/mock/app-path'),
+      whenReady: vi.fn().mockResolvedValue(true)
+    },
+    ipcMain: {
+      handle: vi.fn(),
+      on: vi.fn()
+    },
+    safeStorage: {
+      isEncryptionAvailable: vi.fn().mockReturnValue(true),
+      encryptString: vi.fn().mockReturnValue(Buffer.from('encrypted')),
+      decryptString: vi.fn().mockReturnValue('decrypted')
+    },
+    BrowserWindow: {
+      getAllWindows: () => mockGetAllWindows()
+    },
+    Notification: MockNotification,
+    protocol: {
+      registerSchemesAsPrivileged: vi.fn()
+    },
+    shell: {
+      openExternal: vi.fn()
+    },
+    dialog: {
+      showOpenDialog: vi.fn()
+    }
+  }
+})
 
 // Mock database to simulate different agent row values
 let mockAgentRow: any = null
@@ -13,10 +67,20 @@ vi.mock('../../db', () => ({
           run: vi.fn().mockReturnValue({ changes: 1 })
         }
       }
+      if (query.includes('FROM chat_sessions WHERE id = ?')) {
+        return {
+          get: vi.fn().mockReturnValue({ title: 'Test Session Title' }),
+          run: vi.fn().mockReturnValue({ changes: 1 })
+        }
+      }
       return {
         get: vi.fn().mockImplementation((param) => {
           if (query.includes('multi-agent-enabled')) {
             const val = mockAppSettings['multi-agent-enabled']
+            return val !== undefined ? { value: val } : undefined
+          }
+          if (query.includes('notifications-enabled')) {
+            const val = mockAppSettings['notifications-enabled']
             return val !== undefined ? { value: val } : undefined
           }
           if (query.includes('auto-route-enabled')) {
@@ -97,10 +161,11 @@ vi.mock('../../tools/tool-registry', () => ({
   }
 }))
 
-import { agentRuntime } from '../agent-runtime'
+import { agentRuntime, triggerCompletionNotification } from '../agent-runtime'
 import { buildSystemPrompt } from '../../services/system-prompt-service'
 import * as messageHelpers from '../message-helpers'
 import { requiresPermission } from '../../tools/tool-categories'
+import db from '../../db'
 
 // Mock buildSystemPrompt to inspect what prompt is built
 vi.mock('../../services/system-prompt-service', () => {
@@ -256,6 +321,89 @@ describe('AgentRuntime Config Activation (Phase 1B)', () => {
 
       expect(mockRunPipeline).not.toHaveBeenCalled()
       expect(result.response).toBe('Mock Response') // Returns the single agent response instead
+    })
+  })
+
+  describe('Desktop Notifications', () => {
+    beforeEach(() => {
+      vi.clearAllMocks()
+      mockFocused = false
+      mockAppSettings = {}
+    })
+
+    it('triggers a notification if the app is in the background and notifications are enabled', async () => {
+      mockAppSettings['notifications-enabled'] = 'true'
+      mockFocused = false
+
+      await triggerCompletionNotification('session-id', true, false)
+
+      expect(mockNotification).toHaveBeenCalledWith({
+        title: 'MyAgent',
+        body: 'Test Session Title - Selesai',
+        silent: false
+      })
+      expect(mockShow).toHaveBeenCalledTimes(1)
+    })
+
+    it('does not trigger a notification if notifications are disabled', async () => {
+      mockAppSettings['notifications-enabled'] = 'false'
+      mockFocused = false
+
+      await triggerCompletionNotification('session-id', true, false)
+
+      expect(mockNotification).not.toHaveBeenCalled()
+      expect(mockShow).not.toHaveBeenCalled()
+    })
+
+    it('does not trigger a notification if the app is focused', async () => {
+      mockAppSettings['notifications-enabled'] = 'true'
+      mockFocused = true
+
+      await triggerCompletionNotification('session-id', true, false)
+
+      expect(mockNotification).not.toHaveBeenCalled()
+      expect(mockShow).not.toHaveBeenCalled()
+    })
+
+    it('does not trigger a notification if it is a worker run', async () => {
+      mockAppSettings['notifications-enabled'] = 'true'
+      mockFocused = false
+
+      await triggerCompletionNotification('session-id', true, true)
+
+      expect(mockNotification).not.toHaveBeenCalled()
+      expect(mockShow).not.toHaveBeenCalled()
+    })
+
+    it('truncates the session name if it exceeds maximum limit of 55 chars', async () => {
+      mockAppSettings['notifications-enabled'] = 'true'
+      mockFocused = false
+
+      // Mock DB query to return a very long session title and support settings query
+      vi.spyOn(db, 'prepare').mockImplementation((query: string) => {
+        if (query.includes('FROM chat_sessions WHERE id = ?')) {
+          return {
+            get: () => ({
+              title: 'A very long session title that definitely exceeds fifty five characters'
+            })
+          } as any
+        }
+        if (query.includes('notifications-enabled')) {
+          return {
+            get: () => ({ value: 'true' })
+          } as any
+        }
+        return { get: () => undefined } as any
+      })
+
+      await triggerCompletionNotification('session-id', true, false)
+
+      expect(mockNotification).toHaveBeenCalledWith(
+        expect.objectContaining({
+          title: 'MyAgent',
+          body: 'A very long session title that definitely exceeds fi...' // 55 chars total (52 + ...)
+        })
+      )
     })
   })
 })

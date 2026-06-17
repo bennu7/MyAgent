@@ -40,7 +40,7 @@ interface MenuItem {
 }
 
 const MENU_ITEMS: MenuItem[] = [
-  { id: 'appearance', label: 'Appearance', title: 'Appearance', icon: Palette },
+  { id: 'appearance', label: 'General & Appearance', title: 'General & Appearance', icon: Palette },
   { id: 'ai-providers', label: 'AI Providers', title: 'AI Providers', icon: Bot },
   { id: 'routing', label: 'Auto-Routing', title: 'Model Auto-Routing', icon: Shuffle },
   {
