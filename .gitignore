@@ -45,6 +45,7 @@ PLAN-SWITCH-MODEL-TOKEN.md
 .workspace/
 .antigravitycli/
 .devin/
+.claude/
 # Scratch experiments — track sanitize regression test only
 scratch/*
 !scratch/test-agentrouter-sanitize.ts
