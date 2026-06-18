@@ -73,25 +73,19 @@ Tanggung jawab:
 Phase digunakan untuk membantu runtime memahami posisi task saat ini.
 
 ```ts
-type WorkflowPhase =
-  | 'unknown'
-  | 'discover'
-  | 'inspect'
-  | 'apply'
-  | 'verify_optional'
-  | 'synthesize'
+type WorkflowPhase = 'unknown' | 'discover' | 'inspect' | 'apply' | 'verify_optional' | 'synthesize'
 ```
 
 Makna phase:
 
-| Phase | Makna |
-| --- | --- |
-| `unknown` | Runtime belum tahu jenis workflow. |
-| `discover` | Cari target file/symbol/pattern. |
-| `inspect` | Baca konteks minimal yang diperlukan. |
-| `apply` | Lakukan patch/write. |
+| Phase             | Makna                                               |
+| ----------------- | --------------------------------------------------- |
+| `unknown`         | Runtime belum tahu jenis workflow.                  |
+| `discover`        | Cari target file/symbol/pattern.                    |
+| `inspect`         | Baca konteks minimal yang diperlukan.               |
+| `apply`           | Lakukan patch/write.                                |
 | `verify_optional` | Verifikasi hanya jika user minta atau write ambigu. |
-| `synthesize` | Berhenti tool call dan jawab user. |
+| `synthesize`      | Berhenti tool call dan jawab user.                  |
 
 ---
 
@@ -135,14 +129,14 @@ type OrchestrationDecision =
 
 Makna:
 
-| Action | Kapan digunakan |
-| --- | --- |
-| `allow` | Tool call valid untuk phase saat ini. |
-| `skip_cached` | Informasi sudah ada di cache/facts. |
-| `skip_redundant` | Tool call tidak memberi informasi baru. |
-| `defer` | Tool call mungkin valid nanti, tapi belum waktunya. |
-| `replace` | Tool call terlalu broad, diganti versi lebih sempit. |
-| `force_synthesis` | Workflow sudah selesai atau budget hampir habis. |
+| Action            | Kapan digunakan                                      |
+| ----------------- | ---------------------------------------------------- |
+| `allow`           | Tool call valid untuk phase saat ini.                |
+| `skip_cached`     | Informasi sudah ada di cache/facts.                  |
+| `skip_redundant`  | Tool call tidak memberi informasi baru.              |
+| `defer`           | Tool call mungkin valid nanti, tapi belum waktunya.  |
+| `replace`         | Tool call terlalu broad, diganti versi lebih sempit. |
+| `force_synthesis` | Workflow sudah selesai atau budget hampir habis.     |
 
 ---
 
@@ -164,14 +158,14 @@ getFileOutline -> grepFile -> readFileLines -> patchFile -> final
 
 ### Blocked Or Replaced Examples
 
-| Model meminta | Kondisi | Action |
-| --- | --- | --- |
-| `searchCode` broad | Target sudah ditemukan | `skip_cached` atau `skip_redundant` |
-| `readFile` full file | Target line sudah diketahui | `replace` dengan `readFileLines` kecil |
-| `readFileLines` overlap | Range sudah dibaca | `skip_cached` |
-| `patchFile` | Belum ada konteks target | `defer` ke `grepFile/readFileLines` |
-| `grepFile` verify | Patch sukses dan user tidak minta verify | `force_synthesis` |
-| `patchFile` ulang | Same old_str/path sudah gagal/sukses | `skip_redundant` |
+| Model meminta           | Kondisi                                  | Action                                 |
+| ----------------------- | ---------------------------------------- | -------------------------------------- |
+| `searchCode` broad      | Target sudah ditemukan                   | `skip_cached` atau `skip_redundant`    |
+| `readFile` full file    | Target line sudah diketahui              | `replace` dengan `readFileLines` kecil |
+| `readFileLines` overlap | Range sudah dibaca                       | `skip_cached`                          |
+| `patchFile`             | Belum ada konteks target                 | `defer` ke `grepFile/readFileLines`    |
+| `grepFile` verify       | Patch sukses dan user tidak minta verify | `force_synthesis`                      |
+| `patchFile` ulang       | Same old_str/path sudah gagal/sukses     | `skip_redundant`                       |
 
 ---
 

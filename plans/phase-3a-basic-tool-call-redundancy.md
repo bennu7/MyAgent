@@ -76,13 +76,13 @@ Perbaikan awal:
 
 Policy awal:
 
-| Kondisi | Aksi |
-| --- | --- |
-| Same tool + same args | Skip |
-| Same pattern + same directory | Skip |
-| Same pattern + broader directory setelah target ditemukan | Skip |
-| Same pattern + specific file yang belum pernah diperiksa | Allow |
-| Different pattern walau file sama | Allow |
+| Kondisi                                                   | Aksi  |
+| --------------------------------------------------------- | ----- |
+| Same tool + same args                                     | Skip  |
+| Same pattern + same directory                             | Skip  |
+| Same pattern + broader directory setelah target ditemukan | Skip  |
+| Same pattern + specific file yang belum pernah diperiksa  | Allow |
+| Different pattern walau file sama                         | Allow |
 
 ---
 
@@ -122,12 +122,12 @@ Call kedua sepenuhnya overlap dan harus skip.
 
 Policy awal:
 
-| Kondisi | Aksi |
-| --- | --- |
-| Range baru fully contained dalam range lama | Skip, return cached summary |
-| Range baru overlap sebagian | Allow hanya jika bagian non-overlap signifikan |
-| Range baru bersebelahan dan kecil | Allow, tapi sarankan range minimal |
-| Full file read setelah targeted read cukup | Deny kecuali file kecil atau user eksplisit |
+| Kondisi                                     | Aksi                                           |
+| ------------------------------------------- | ---------------------------------------------- |
+| Range baru fully contained dalam range lama | Skip, return cached summary                    |
+| Range baru overlap sebagian                 | Allow hanya jika bagian non-overlap signifikan |
+| Range baru bersebelahan dan kecil           | Allow, tapi sarankan range minimal             |
+| Full file read setelah targeted read cukup  | Deny kecuali file kecil atau user eksplisit    |
 
 Data yang disimpan:
 
