@@ -1,6 +1,9 @@
 export interface RichFenceState {
+  id: string
   language: 'mermaid' | 'chart' | 'chartjs'
   isComplete: boolean
+  startLine: number
+  endLine?: number
 }
 
 const RICH_FENCE_LANGUAGES = new Set<RichFenceState['language']>(['mermaid', 'chart', 'chartjs'])
@@ -22,7 +25,12 @@ export function extractRichFenceStates(content: string): RichFenceState[] {
       }
     | undefined
 
-  for (const line of content.split(/\r?\n/)) {
+  const lines = content.split(/\r?\n/)
+
+  for (let lineIndex = 0; lineIndex < lines.length; lineIndex += 1) {
+    const line = lines[lineIndex]
+    const lineNumber = lineIndex + 1
+
     if (activeFence) {
       const closingMatch = /^ {0,3}(`{3,}|~{3,})[ \t]*$/.exec(line)
       if (
@@ -32,6 +40,7 @@ export function extractRichFenceStates(content: string): RichFenceState[] {
       ) {
         if (activeFence.richStateIndex !== null) {
           states[activeFence.richStateIndex].isComplete = true
+          states[activeFence.richStateIndex].endLine = lineNumber
         }
         activeFence = undefined
       }
@@ -53,8 +62,10 @@ export function extractRichFenceStates(content: string): RichFenceState[] {
 
     if (isRichLanguage) {
       states.push({
+        id: `${language}:${lineNumber}`,
         language: language as RichFenceState['language'],
-        isComplete: false
+        isComplete: false,
+        startLine: lineNumber
       })
     }
 

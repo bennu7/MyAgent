@@ -110,7 +110,7 @@ export function useAgentStreaming({
       if (!flushTimersRef.current[sid]) {
         flushTimersRef.current[sid] = setTimeout(() => {
           flushUpdates(sid)
-        }, 60)
+        }, 100)
       }
     },
     [flushUpdates]

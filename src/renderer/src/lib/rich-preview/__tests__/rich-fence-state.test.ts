@@ -4,11 +4,22 @@ import { extractRichFenceStates } from '../rich-fence-state'
 describe('extractRichFenceStates', () => {
   it('marks a rich fence incomplete until its closing delimiter arrives', () => {
     expect(extractRichFenceStates('```mermaid\nflowchart TD\nA --> B')).toEqual([
-      { language: 'mermaid', isComplete: false }
+      {
+        id: 'mermaid:1',
+        language: 'mermaid',
+        isComplete: false,
+        startLine: 1
+      }
     ])
 
     expect(extractRichFenceStates('```mermaid\nflowchart TD\nA --> B\n```')).toEqual([
-      { language: 'mermaid', isComplete: true }
+      {
+        id: 'mermaid:1',
+        language: 'mermaid',
+        isComplete: true,
+        startLine: 1,
+        endLine: 4
+      }
     ])
   })
 
@@ -24,8 +35,19 @@ describe('extractRichFenceStates', () => {
     ].join('\n')
 
     expect(extractRichFenceStates(content)).toEqual([
-      { language: 'mermaid', isComplete: true },
-      { language: 'chart', isComplete: false }
+      {
+        id: 'mermaid:1',
+        language: 'mermaid',
+        isComplete: true,
+        startLine: 1,
+        endLine: 4
+      },
+      {
+        id: 'chart:6',
+        language: 'chart',
+        isComplete: false,
+        startLine: 6
+      }
     ])
   })
 
@@ -41,12 +63,35 @@ describe('extractRichFenceStates', () => {
       '~~~'
     ].join('\n')
 
-    expect(extractRichFenceStates(content)).toEqual([{ language: 'chartjs', isComplete: true }])
+    expect(extractRichFenceStates(content)).toEqual([
+      {
+        id: 'chartjs:6',
+        language: 'chartjs',
+        isComplete: true,
+        startLine: 6,
+        endLine: 8
+      }
+    ])
   })
 
   it('requires a closing fence with the same marker and sufficient length', () => {
     const content = ['````mermaid', 'flowchart TD', 'A --> B', '```', '~~~'].join('\n')
 
-    expect(extractRichFenceStates(content)).toEqual([{ language: 'mermaid', isComplete: false }])
+    expect(extractRichFenceStates(content)).toEqual([
+      {
+        id: 'mermaid:1',
+        language: 'mermaid',
+        isComplete: false,
+        startLine: 1
+      }
+    ])
+  })
+
+  it('keeps completed fence identity stable when later response text is appended', () => {
+    const completedFence = ['Intro', '```mermaid', 'flowchart TD', 'A --> B', '```'].join('\n')
+    const beforeAppend = extractRichFenceStates(completedFence)
+    const afterAppend = extractRichFenceStates(`${completedFence}\n\nMore streamed explanation`)
+
+    expect(afterAppend[0]).toEqual(beforeAppend[0])
   })
 })

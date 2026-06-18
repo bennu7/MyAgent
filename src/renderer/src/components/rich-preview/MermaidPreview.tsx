@@ -9,6 +9,8 @@ import { Loader2 } from 'lucide-react'
 interface MermaidPreviewProps {
   source: string
   title?: string
+  onReady?: () => void
+  onError?: (message: string) => void
 }
 
 /**
@@ -250,7 +252,7 @@ function remapSaturatedFills(source: string, isDark: boolean): string {
 /**
  * Renders a Mermaid diagram source string as an interactive SVG preview with dynamic theme sync.
  */
-export default function MermaidPreview({ source, title }: MermaidPreviewProps) {
+export default function MermaidPreview({ source, title, onReady, onError }: MermaidPreviewProps) {
   const resolvedTheme = useResolvedTheme()
   const shellRef = useRef<HTMLDivElement>(null)
   const elementVisible = useElementVisibility(shellRef)
@@ -351,12 +353,15 @@ export default function MermaidPreview({ source, title }: MermaidPreviewProps) {
         if (isMounted) {
           setSvgHtml(svg)
           setLoading(false)
+          onReady?.()
         }
       } catch (err: any) {
         console.error('Mermaid rendering failure:', err)
         if (isMounted) {
-          setError(err?.message || 'Failed to render Mermaid diagram')
+          const message = err?.message || 'Failed to render Mermaid diagram'
+          setError(message)
           setLoading(false)
+          onError?.(message)
         }
       }
     }
@@ -366,7 +371,7 @@ export default function MermaidPreview({ source, title }: MermaidPreviewProps) {
     return () => {
       isMounted = false
     }
-  }, [source, resolvedTheme, elementVisible, retryKey])
+  }, [source, resolvedTheme, elementVisible, retryKey, onReady, onError])
 
   const handleRetry = () => {
     setRetryKey((prev) => prev + 1)

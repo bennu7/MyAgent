@@ -16,19 +16,26 @@ registerChartComponents()
 interface ChartPreviewProps {
   source: string
   title?: string
+  onReady?: () => void
+  onError?: (message: string) => void
 }
 
 /**
  * Lazy-loaded component to parse, validate, and render canvas charts with active theme synchronization.
  */
-export default function ChartPreview({ source, title }: ChartPreviewProps) {
+export default function ChartPreview({ source, title, onReady, onError }: ChartPreviewProps) {
   const resolvedTheme = useResolvedTheme()
   const shellRef = useRef<HTMLDivElement>(null)
   const elementVisible = useElementVisibility(shellRef)
 
-  const [normalized, setNormalized] = useState<NormalizedChartSpec | null>(null)
-  const [error, setError] = useState<string | null>(null)
+  const [normalizedResult, setNormalizedResult] = useState<{
+    source: string
+    value: NormalizedChartSpec
+  } | null>(null)
+  const [errorResult, setErrorResult] = useState<{ source: string; message: string } | null>(null)
   const [retryKey, setRetryKey] = useState(0)
+  const normalized = normalizedResult?.source === source ? normalizedResult.value : null
+  const error = errorResult?.source === source ? errorResult.message : null
 
   // 1. Parse and normalize JSON specifications safely on source/theme/retry changes
   useEffect(() => {
@@ -37,14 +44,16 @@ export default function ChartPreview({ source, title }: ChartPreviewProps) {
     try {
       const parsedSpec = validateChartSpec(source)
       const normalizedSpec = normalizeChartSpec(parsedSpec)
-      setNormalized(normalizedSpec)
-      setError(null)
+      setNormalizedResult({ source, value: normalizedSpec })
+      setErrorResult(null)
     } catch (err: any) {
       console.error('Chart specification validation or normalization error:', err)
-      setError(err?.message || 'Invalid chart specification')
-      setNormalized(null)
+      const message = err?.message || 'Invalid chart specification'
+      setErrorResult({ source, message })
+      setNormalizedResult(null)
+      onError?.(message)
     }
-  }, [source, resolvedTheme, elementVisible, retryKey])
+  }, [source, resolvedTheme, elementVisible, retryKey, onError])
 
   // 2. Compile normalized options into direct Chart.js config payloads
   const chartConfig = useMemo<CompiledChartConfig | null>(() => {
@@ -55,6 +64,22 @@ export default function ChartPreview({ source, title }: ChartPreviewProps) {
   const handleRetry = () => {
     setRetryKey((prev) => prev + 1)
   }
+
+  useEffect(() => {
+    if (!elementVisible || !normalized || !chartConfig || error) return
+
+    let secondFrame = 0
+    const firstFrame = requestAnimationFrame(() => {
+      secondFrame = requestAnimationFrame(() => {
+        onReady?.()
+      })
+    })
+
+    return () => {
+      cancelAnimationFrame(firstFrame)
+      if (secondFrame) cancelAnimationFrame(secondFrame)
+    }
+  }, [elementVisible, normalized, chartConfig, error, onReady])
 
   // Fallback if not visible yet (IntersectionObserver lazy-load)
   if (!elementVisible) {

@@ -133,6 +133,12 @@ svg[id^='mermaid-'] foreignobject {
   overflow: visible !important;
 }
 
+/* Skip paint/layout work for history messages outside the scroll viewport. */
+.chat-message-offscreen {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 180px;
+}
+
 @keyframes search-highlight-flash {
   0% {
     background-color: rgb(from var(--accent) r g b / 0.6);
