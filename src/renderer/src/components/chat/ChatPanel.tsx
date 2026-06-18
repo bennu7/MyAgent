@@ -113,7 +113,8 @@ export default function ChatPanel({
   // Other hooks used by ChatPanel
   const { toolCallsMap, setLiveToolCalls, replacePersistedToolCalls } = useChatToolCalls({
     messages,
-    projectId: activeProject?.id
+    projectId: activeProject?.id,
+    sessionId: activeSessionId
   })
 
   const {
@@ -226,10 +227,17 @@ export default function ChatPanel({
   ])
 
   // Follow tool-call accordion growth while pinned to bottom
+  const lastAssistantMessageId = React.useMemo(() => {
+    const lastMsg = [...messages].reverse().find((m) => m.role === 'assistant')
+    return lastMsg?.id || null
+  }, [messages])
+
+  const activeToolCalls = toolCallsMap[lastAssistantMessageId || '']
+
   useLayoutEffect(() => {
     if (!activeSessionId || prevSessionIdRef.current !== activeSessionId) return
     schedulePinnedScroll('auto')
-  }, [toolCallsMap, activeSessionId, schedulePinnedScroll, prevSessionIdRef])
+  }, [activeToolCalls, activeSessionId, schedulePinnedScroll, prevSessionIdRef])
 
   const handleScrollWithShadow = useCallback(() => {
     handleMessageListScroll()

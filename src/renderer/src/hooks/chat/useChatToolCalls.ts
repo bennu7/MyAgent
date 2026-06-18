@@ -1,87 +1,80 @@
-import { useState, useEffect, useCallback, useRef } from 'react'
+import { useEffect, useCallback } from 'react'
 import { Message, ToolCall } from '../../types/chat'
+import { useChatSessionStore } from '../../stores/chat-session-store'
 
 interface Options {
   messages: Message[]
   projectId?: string
+  sessionId?: string | null
 }
 
-export function useChatToolCalls({ messages, projectId }: Options) {
-  const [toolCallsMap, setToolCallsMap] = useState<Record<string, ToolCall[]>>({})
-  // Track last processed message count to avoid re-running on every streaming chunk.
-  const lastProcessedCountRef = useRef(0)
+const EMPTY_MAP: Record<string, ToolCall[]> = {}
 
-  // Load historical tool calls from DB for assistant messages.
-  // Only triggers when new messages are appended (not when existing content updates during streaming).
+export function useChatToolCalls({ projectId, sessionId }: Options) {
+  // Read tool calls from the global session store (scoped to the active session)
+  const toolCallsMap = useChatSessionStore((s) =>
+    sessionId ? (s.toolCallsBySession[sessionId] ?? EMPTY_MAP) : EMPTY_MAP
+  )
+  const setToolCallsForSession = useChatSessionStore((s) => s.setToolCallsForSession)
+  const replaceToolCallsKey = useChatSessionStore((s) => s.replaceToolCallsKey)
+
+  // Bulk load historical tool calls when session changes
   useEffect(() => {
-    const loadToolCalls = async () => {
-      if (!projectId) return
+    if (!sessionId || !projectId) return
 
-      // Only process messages we haven't seen yet
-      const newMessages = messages.slice(lastProcessedCountRef.current)
-      if (newMessages.length === 0) return
+    // Skip loading if the store already has tool calls for this session
+    const cached = useChatSessionStore.getState().toolCallsBySession[sessionId]
+    if (cached && Object.keys(cached).length > 0) return
 
-      lastProcessedCountRef.current = messages.length
-
-      const newToolCallsMap: Record<string, ToolCall[]> = {}
-
-      for (const msg of newMessages) {
-        if (msg.role === 'assistant' && !toolCallsMap[msg.id]) {
-          try {
-            const toolCalls = (await window.electron.ipcRenderer.invoke('tool-call:list', {
-              conversationId: msg.id,
-              projectId
-            })) as any[]
-
-            if (toolCalls && Array.isArray(toolCalls) && toolCalls.length > 0) {
-              newToolCallsMap[msg.id] = toolCalls.map((tc: any) => ({
-                id: tc.id,
-                step: tc.step,
-                toolName: tc.tool_name,
-                toolArgs:
-                  typeof tc.tool_args === 'string' ? JSON.parse(tc.tool_args) : tc.tool_args,
-                toolResult: tc.tool_result
-                  ? typeof tc.tool_result === 'string'
-                    ? JSON.parse(tc.tool_result)
-                    : tc.tool_result
-                  : undefined,
-                status: tc.status,
-                durationMs: tc.duration_ms ?? undefined,
-                resultSizeBytes: tc.result_size_bytes ?? undefined
-              }))
-            }
-          } catch (error) {
-            console.error(`Failed to load tool calls for message ${msg.id}:`, error)
-          }
+    const loadBulk = async () => {
+      try {
+        const grouped = await window.api.toolCall.listBySession({ sessionId })
+        for (const [msgId, rows] of Object.entries(grouped)) {
+          setToolCallsForSession(sessionId, msgId, formatToolCalls(rows))
         }
-      }
-
-      if (Object.keys(newToolCallsMap).length > 0) {
-        setToolCallsMap((prev) => ({ ...prev, ...newToolCallsMap }))
+      } catch (error) {
+        console.error('Failed to bulk load tool calls:', error)
       }
     }
+    loadBulk()
+  }, [sessionId, projectId, setToolCallsForSession])
 
-    loadToolCalls()
-  }, [messages.length, projectId])
+  // Session-aware callback for streaming live tool calls
+  const setLiveToolCalls = useCallback(
+    (sid: string, assistantMsgId: string, toolCalls: ToolCall[]) => {
+      setToolCallsForSession(sid, assistantMsgId, toolCalls)
+    },
+    [setToolCallsForSession]
+  )
 
-  // Dipanggil oleh useAgentExecution saat streaming berlangsung
-  const setLiveToolCalls = useCallback((assistantMsgId: string, toolCalls: ToolCall[]) => {
-    setToolCallsMap((prev) => ({ ...prev, [assistantMsgId]: toolCalls }))
-  }, [])
-
-  // Dipanggil oleh useAgentExecution setelah stream end dan DB selesai menyimpan
-  const replacePersistedToolCalls = useCallback((persistedId: string, toolCalls: ToolCall[]) => {
-    setToolCallsMap((prev) => {
-      const next = { ...prev }
-      delete next[persistedId] // hapus key lama (assistantMsgId sementara)
-      next[persistedId] = toolCalls
-      return next
-    })
-  }, [])
+  // Session-aware callback to replace temp ID with persisted ID after saving to DB
+  const replacePersistedToolCalls = useCallback(
+    (sid: string, tempId: string, persistedId: string, toolCalls: ToolCall[]) => {
+      replaceToolCallsKey(sid, tempId, persistedId, toolCalls)
+    },
+    [replaceToolCallsKey]
+  )
 
   return {
     toolCallsMap,
     setLiveToolCalls,
     replacePersistedToolCalls
   }
+}
+
+function formatToolCalls(rows: any[]): ToolCall[] {
+  return rows.map((tc) => ({
+    id: tc.id,
+    step: tc.step,
+    toolName: tc.tool_name ?? tc.toolName,
+    toolArgs: typeof tc.tool_args === 'string' ? JSON.parse(tc.tool_args) : tc.tool_args,
+    toolResult: tc.tool_result
+      ? typeof tc.tool_result === 'string'
+        ? JSON.parse(tc.tool_result)
+        : tc.tool_result
+      : undefined,
+    status: tc.status,
+    durationMs: tc.duration_ms ?? tc.durationMs ?? undefined,
+    resultSizeBytes: tc.result_size_bytes ?? tc.resultSizeBytes ?? undefined
+  }))
 }

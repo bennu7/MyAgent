@@ -9,8 +9,13 @@ import { useAgentStreaming } from './useAgentStreaming'
 
 interface AgentExecutionOptions {
   /** Callbacks from sibling hooks that are not in the store */
-  setLiveToolCalls: (assistantMsgId: string, toolCalls: ToolCall[]) => void
-  replacePersistedToolCalls: (persistedId: string, toolCalls: ToolCall[]) => void
+  setLiveToolCalls: (sessionId: string, assistantMsgId: string, toolCalls: ToolCall[]) => void
+  replacePersistedToolCalls: (
+    sessionId: string,
+    tempId: string,
+    persistedId: string,
+    toolCalls: ToolCall[]
+  ) => void
   onOpenSettings: () => void
   refreshTokenBase?: () => void
 }
@@ -64,7 +69,9 @@ export function useAgentExecution({
   // 2. Hook composition for abort handling
   const { handleCancel: originalCancel } = useAgentAbort({
     currentExecutionMessageIdsRef,
-    activeAssistantMsgIdsRef
+    activeAssistantMsgIdsRef,
+    responseStartedTimesRef,
+    toolCallsRef
   })
 
   const handleCancel = () => {
@@ -158,6 +165,7 @@ export function useAgentExecution({
 
     const assistantMsg: Message = {
       id: assistantMsgId,
+      tempId: assistantMsgId,
       role: 'assistant',
       content: '',
       agentName: activeAgent?.name || 'Executor',
