@@ -13,4 +13,5 @@ export interface ChatPanelRefs {
   messagesEndRef: React.RefObject<HTMLDivElement | null>
   forceScrollOnNextMessageRef: React.RefObject<boolean>
   scrollRafRef: React.RefObject<number | null>
+  isNearBottomRef: React.RefObject<boolean>
 }

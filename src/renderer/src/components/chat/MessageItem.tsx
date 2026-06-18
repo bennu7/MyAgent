@@ -77,9 +77,7 @@ const MessageItem = memo(function MessageItem({
     <div
       id={`msg-${msg.id}`}
       data-role={msg.role}
-      className={`flex max-w-[72rem] mx-auto min-w-0 ${msg.role === 'user' ? 'justify-end' : 'justify-start'} w-full ${
-        isStreaming ? '' : 'chat-message-offscreen'
-      }`}
+      className={`flex max-w-[72rem] mx-auto min-w-0 ${msg.role === 'user' ? 'justify-end' : 'justify-start'} w-full`}
     >
       {msg.role === 'tool' ? (
         <div className="max-w-[80%] rounded-lg border border-border/60 bg-foreground/[0.03] px-3 py-2 text-xs">

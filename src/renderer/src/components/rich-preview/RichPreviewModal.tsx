@@ -34,14 +34,6 @@ export function RichPreviewModal({ title, onClose, children, kind }: RichPreview
     return () => window.removeEventListener('keydown', handleKeyDown)
   }, [onClose])
 
-  // Prevent scroll propagation on body when modal is open
-  useEffect(() => {
-    document.body.style.overflow = 'hidden'
-    return () => {
-      document.body.style.overflow = ''
-    }
-  }, [])
-
   // 2. Zoom handlers
   const handleZoomIn = () => {
     setScale((prev) => Math.min(6, prev * 1.25))
@@ -59,6 +51,7 @@ export function RichPreviewModal({ title, onClose, children, kind }: RichPreview
   // 3. Mouse wheel zoom handler
   const handleWheel = (e: React.WheelEvent<HTMLDivElement>) => {
     e.preventDefault()
+    e.stopPropagation()
     const zoomFactor = 1.1
     if (e.deltaY < 0) {
       setScale((prev) => Math.min(6, prev * zoomFactor))
@@ -101,7 +94,11 @@ export function RichPreviewModal({ title, onClose, children, kind }: RichPreview
   // Use portal to mount modal outside of message list overflows
   return createPortal(
     <TooltipProvider>
-      <div className="fixed inset-0 z-50 flex flex-col bg-background/80 backdrop-blur-md animate-in fade-in duration-200">
+      <div
+        style={{ overscrollBehavior: 'contain' }}
+        onClick={(e) => e.stopPropagation()}
+        className="fixed inset-0 z-50 flex flex-col bg-background/80 backdrop-blur-md animate-in fade-in duration-200"
+      >
         {/* Header bar */}
         <div className="flex items-center justify-between border-b border-border bg-panel/40 px-6 py-4">
           <div className="flex items-center gap-2.5">

@@ -42,6 +42,8 @@ export default function ChatPanel({
   onExpandSidebar
 }: Props): React.JSX.Element {
   const [isScrolled, setIsScrolled] = useState(false)
+  const isNearBottomRef = React.useRef(true)
+  const prevIsLoadingRef = React.useRef(false)
 
   const { activePermission, handleResolvePermission } = usePermissionDialog()
 
@@ -148,7 +150,13 @@ export default function ChatPanel({
     handleSendMessage,
     handleMessageListScroll
   } = useChatPanelActions({
-    refs: { scrollContainerRef, messagesEndRef, forceScrollOnNextMessageRef, scrollRafRef },
+    refs: {
+      scrollContainerRef,
+      messagesEndRef,
+      forceScrollOnNextMessageRef,
+      scrollRafRef,
+      isNearBottomRef
+    },
     input,
     setInput,
     loadHistory,
@@ -190,28 +198,39 @@ export default function ChatPanel({
         prevSessionIdRef.current = activeSessionId
         prevMessageCountRef.current = messages.length
       }
+      isNearBottomRef.current = true
+      prevIsLoadingRef.current = isLoading
       syncScrollButtonVisibility()
       return
     }
 
     if (!activeSearchKeyword) {
-      const isNear = isNearBottom(el)
+      const wasNear = isNearBottomRef.current
       const hasNewMessages = messages.length > prevMessageCountRef.current
+      const justFinished = prevIsLoadingRef.current && !isLoading
 
       if (forceScrollOnNextMessageRef.current && hasNewMessages) {
         forceScrollOnNextMessageRef.current = false
         setHasUnreadNewMessages(false)
         scrollContainerToBottom(el, 'smooth')
-      } else if (isNear) {
+        isNearBottomRef.current = true
+      } else if (wasNear) {
         if (hasNewMessages) {
           scrollContainerToBottom(el, 'smooth')
+          isNearBottomRef.current = true
         } else if (isLoading) {
           scrollContainerToBottom(el, 'auto')
+          isNearBottomRef.current = true
+        } else if (justFinished) {
+          // AI just finished responding — do a final scroll to bottom if the user was following the stream
+          scrollContainerToBottom(el, 'auto')
+          isNearBottomRef.current = true
         }
       }
     }
 
     prevMessageCountRef.current = messages.length
+    prevIsLoadingRef.current = isLoading
     syncScrollButtonVisibility()
   }, [
     messages,
@@ -235,15 +254,16 @@ export default function ChatPanel({
   const activeToolCalls = toolCallsMap[lastAssistantMessageId || '']
 
   useLayoutEffect(() => {
-    if (!activeSessionId || prevSessionIdRef.current !== activeSessionId) return
+    if (!activeSessionId || prevSessionIdRef.current !== activeSessionId || !isLoading) return
     schedulePinnedScroll('auto')
-  }, [activeToolCalls, activeSessionId, schedulePinnedScroll, prevSessionIdRef])
+  }, [activeToolCalls, activeSessionId, schedulePinnedScroll, prevSessionIdRef, isLoading])
 
   const handleScrollWithShadow = useCallback(() => {
     handleMessageListScroll()
     const el = scrollContainerRef.current
     if (el) {
       setIsScrolled(el.scrollTop > 10)
+      isNearBottomRef.current = isNearBottom(el, 80)
     }
   }, [handleMessageListScroll, scrollContainerRef])
 
@@ -329,7 +349,10 @@ export default function ChatPanel({
                 />
                 <ScrollToBottomButton
                   visible={showScrollButton}
-                  onClick={handleScrollToBottom}
+                  onClick={() => {
+                    isNearBottomRef.current = true
+                    handleScrollToBottom(isLoading ? 'auto' : 'smooth')
+                  }}
                   hasUnread={hasUnreadNewMessages}
                 />
                 <ChatSearchBox

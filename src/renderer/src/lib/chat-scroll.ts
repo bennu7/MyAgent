@@ -1,4 +1,4 @@
-export const SCROLL_NEAR_BOTTOM_THRESHOLD = 120
+export const SCROLL_NEAR_BOTTOM_THRESHOLD = 30
 
 export function isNearBottom(
   el: HTMLElement | null,

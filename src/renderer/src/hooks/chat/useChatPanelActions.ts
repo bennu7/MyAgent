@@ -94,15 +94,18 @@ export function useChatPanelActions({
   )
   const isManualCompacting = activeSessionId ? !!manualCompactingSessions[activeSessionId] : false
 
-  const handleScrollToBottom = useCallback(() => {
-    const container = refs.scrollContainerRef.current
-    if (!container) return
+  const handleScrollToBottom = useCallback(
+    (behavior: ScrollBehavior = 'smooth') => {
+      const container = refs.scrollContainerRef.current
+      if (!container) return
 
-    setHasUnreadNewMessages(false)
-    setShowScrollButton(false)
+      setHasUnreadNewMessages(false)
+      setShowScrollButton(false)
 
-    scrollContainerToBottom(container, 'smooth')
-  }, [refs.scrollContainerRef, setHasUnreadNewMessages, setShowScrollButton])
+      scrollContainerToBottom(container, behavior)
+    },
+    [refs.scrollContainerRef, setHasUnreadNewMessages, setShowScrollButton]
+  )
 
   const schedulePinnedScroll = useCallback(
     (behavior: ScrollBehavior = 'auto') => {
@@ -112,12 +115,14 @@ export function useChatPanelActions({
       ;(refs.scrollRafRef as any).current = requestAnimationFrame(() => {
         ;(refs.scrollRafRef as any).current = null
         const el = refs.scrollContainerRef.current
-        if (!el || !isNearBottom(el)) return
+        if (!el) return
+        const wasNear = refs.isNearBottomRef ? refs.isNearBottomRef.current : isNearBottom(el)
+        if (!wasNear) return
         scrollContainerToBottom(el, behavior)
         syncScrollButtonVisibility()
       })
     },
-    [refs.scrollRafRef, refs.scrollContainerRef, syncScrollButtonVisibility]
+    [refs.scrollRafRef, refs.scrollContainerRef, refs.isNearBottomRef, syncScrollButtonVisibility]
   )
 
   const handleClearHistory = useCallback(async () => {

@@ -39,6 +39,26 @@ export function RichPreviewShell({
   const [warningsOpen, setWarningsOpen] = useState(false)
   const [isModalOpen, setIsModalOpen] = useState(false)
   const containerRef = useRef<HTMLDivElement>(null)
+  const lastScrollTopRef = useRef<number | null>(null)
+
+  // Restore scroll position after modal closes to prevent layout/focus jump to top
+  React.useLayoutEffect(() => {
+    if (!isModalOpen && lastScrollTopRef.current !== null) {
+      const scrollContainer = containerRef.current?.closest('.overflow-y-auto')
+      if (scrollContainer) {
+        const savedScrollTop = lastScrollTopRef.current
+        scrollContainer.scrollTop = savedScrollTop
+
+        // Double-check on next frames to combat asynchronous browser layout/focus reflows
+        requestAnimationFrame(() => {
+          if (scrollContainer) {
+            scrollContainer.scrollTop = savedScrollTop
+          }
+        })
+      }
+      lastScrollTopRef.current = null
+    }
+  }, [isModalOpen])
 
   const handleCopySource = async () => {
     try {
@@ -134,7 +154,13 @@ export function RichPreviewShell({
       {isModalOpen && (
         <RichPreviewModal
           title={title || (kind === 'mermaid' ? 'Diagram Preview' : 'Chart Visualization')}
-          onClose={() => setIsModalOpen(false)}
+          onClose={() => {
+            const scrollContainer = containerRef.current?.closest('.overflow-y-auto')
+            if (scrollContainer) {
+              lastScrollTopRef.current = scrollContainer.scrollTop
+            }
+            setIsModalOpen(false)
+          }}
           kind={kind}
         >
           {children}
