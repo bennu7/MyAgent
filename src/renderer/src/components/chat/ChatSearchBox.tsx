@@ -1,34 +1,42 @@
 import React, { useEffect, useRef, useCallback } from 'react'
+import { Loader2 } from 'lucide-react'
 import { useChatSearchStore } from '../../stores/chat-search-store'
+import type { Message } from '../../types/chat'
 
 interface ChatSearchBoxProps {
-  messages: any[]
+  activeSessionId: string | null
   scrollContainerRef: React.RefObject<HTMLDivElement | null>
+  searchHistory: (input: { sessionId: string; query: string; limit?: number }) => Promise<Message[]>
 }
 
 export function ChatSearchBox({
-  messages,
-  scrollContainerRef
+  activeSessionId,
+  scrollContainerRef,
+  searchHistory
 }: ChatSearchBoxProps): React.JSX.Element | null {
   const isSearchActive = useChatSearchStore((s) => s.isSearchActive)
   const searchKeyword = useChatSearchStore((s) => s.searchKeyword)
   const searchMatches = useChatSearchStore((s) => s.searchMatches)
+  const isSearching = useChatSearchStore((s) => s.isSearching)
   const currentMatchIndex = useChatSearchStore((s) => s.currentMatchIndex)
 
-  const { setSearchKeyword, setSearchMatches, setCurrentMatchIndex, closeSearch } =
-    useChatSearchStore()
+  const setSearchKeyword = useChatSearchStore((s) => s.setSearchKeyword)
+  const setSearchMatches = useChatSearchStore((s) => s.setSearchMatches)
+  const setIsSearching = useChatSearchStore((s) => s.setIsSearching)
+  const setCurrentMatchIndex = useChatSearchStore((s) => s.setCurrentMatchIndex)
+  const closeSearch = useChatSearchStore((s) => s.closeSearch)
 
   const inputRef = useRef<HTMLInputElement>(null)
+  const savedScrollTopRef = useRef(0)
+  const searchRequestRef = useRef(0)
 
   const handleClose = useCallback(() => {
     const el = scrollContainerRef.current
-    const savedScrollTop = el ? el.scrollTop : 0
-
     closeSearch()
 
     requestAnimationFrame(() => {
       if (el) {
-        el.scrollTop = savedScrollTop
+        el.scrollTop = savedScrollTopRef.current
       }
     })
   }, [scrollContainerRef, closeSearch])
@@ -36,12 +44,15 @@ export function ChatSearchBox({
   // Focus and select input on mount (when search is activated)
   useEffect(() => {
     if (isSearchActive) {
-      setTimeout(() => {
+      savedScrollTopRef.current = scrollContainerRef.current?.scrollTop ?? 0
+      const timer = setTimeout(() => {
         inputRef.current?.focus()
         inputRef.current?.select()
       }, 50)
+      return () => clearTimeout(timer)
     }
-  }, [isSearchActive])
+    return undefined
+  }, [isSearchActive, scrollContainerRef])
 
   // Listen for Escape key to close search when active
   useEffect(() => {
@@ -58,34 +69,53 @@ export function ChatSearchBox({
     }
   }, [handleClose])
 
-  // Filter messages based on search keyword
+  // Debounce SQLite search so long sessions do not need to be loaded into the DOM.
   useEffect(() => {
-    if (!isSearchActive) return
-
-    if (!searchKeyword.trim()) {
-      if (searchMatches.length > 0) {
-        setSearchMatches([])
-      }
-      if (currentMatchIndex !== 0) {
-        setCurrentMatchIndex(0)
-      }
+    if (!isSearchActive) {
+      searchRequestRef.current += 1
+      setIsSearching(false)
       return
     }
 
-    const keyword = searchKeyword.toLowerCase()
-    const found = messages.filter((m) => m.content && m.content.toLowerCase().includes(keyword))
-
-    const isDifferent =
-      found.length !== searchMatches.length ||
-      found.some((m, idx) => m.id !== searchMatches[idx]?.id)
-
-    if (isDifferent) {
-      setSearchMatches(found)
-    }
-    if (currentMatchIndex !== 0) {
+    const query = searchKeyword.trim()
+    if (!query || !activeSessionId) {
+      searchRequestRef.current += 1
+      setSearchMatches([])
+      setIsSearching(false)
       setCurrentMatchIndex(0)
+      return
     }
-  }, [searchKeyword, messages, isSearchActive, searchMatches.length, currentMatchIndex])
+
+    const requestId = searchRequestRef.current + 1
+    searchRequestRef.current = requestId
+    setSearchMatches([])
+    setIsSearching(true)
+
+    const timer = setTimeout(() => {
+      void searchHistory({ sessionId: activeSessionId, query, limit: 200 }).then((matches) => {
+        if (searchRequestRef.current !== requestId) return
+        setSearchMatches(matches)
+        setCurrentMatchIndex(0)
+        setIsSearching(false)
+        requestAnimationFrame(() => {
+          if (scrollContainerRef.current) {
+            scrollContainerRef.current.scrollTop = 0
+          }
+        })
+      })
+    }, 200)
+
+    return () => clearTimeout(timer)
+  }, [
+    activeSessionId,
+    isSearchActive,
+    searchKeyword,
+    searchHistory,
+    scrollContainerRef,
+    setCurrentMatchIndex,
+    setIsSearching,
+    setSearchMatches
+  ])
 
   const scrollToMatch = useCallback(
     (index: number, matches = searchMatches) => {
@@ -153,7 +183,13 @@ export function ChatSearchBox({
 
       {searchKeyword.trim() && (
         <span className="text-[10px] text-muted-foreground font-mono select-none px-1">
-          {searchMatches.length > 0 ? `${currentMatchIndex + 1}/${searchMatches.length}` : '0/0'}
+          {isSearching ? (
+            <Loader2 className="size-3 animate-spin" />
+          ) : searchMatches.length > 0 ? (
+            `${currentMatchIndex + 1}/${searchMatches.length}`
+          ) : (
+            '0/0'
+          )}
         </span>
       )}
 

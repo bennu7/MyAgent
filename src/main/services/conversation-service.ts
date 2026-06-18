@@ -7,6 +7,7 @@ import { serializeReasoningParts } from '../providers/reasoning-utils'
 import * as fs from 'fs'
 import { join } from 'path'
 import * as os from 'os'
+import { clampConversationSearchLimit, escapeConversationSearchQuery } from './conversation-search'
 
 export interface ConversationRow {
   id: string
@@ -277,6 +278,40 @@ export class ConversationService {
         )
         .all(sessionId, limit) as ConversationRow[]
     }
+    return rows.reverse()
+  }
+
+  /**
+   * Searches non-archived messages without loading the full session into memory.
+   *
+   * Results are capped and returned in chronological order so the renderer can
+   * display a compact search-only message list.
+   */
+  searchConversations({
+    sessionId,
+    query,
+    limit = 200
+  }: {
+    sessionId: string
+    query: string
+    limit?: number
+  }): ConversationRow[] {
+    const normalizedQuery = query.trim()
+    if (!normalizedQuery) return []
+
+    const escapedQuery = escapeConversationSearchQuery(normalizedQuery)
+    const safeLimit = clampConversationSearchLimit(limit)
+    const rows = db
+      .prepare(
+        `SELECT * FROM conversations
+         WHERE session_id = ?
+           AND COALESCE(is_archived, 0) = 0
+           AND content LIKE ? ESCAPE '\\' COLLATE NOCASE
+         ORDER BY created_at DESC, id DESC
+         LIMIT ?`
+      )
+      .all(sessionId, `%${escapedQuery}%`, safeLimit) as ConversationRow[]
+
     return rows.reverse()
   }
 

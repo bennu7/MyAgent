@@ -38,6 +38,49 @@ function parseReasoningParts(serialized?: string | null, legacy?: string | null)
     : []
 }
 
+function mapConversationRows(rows: any[]): Message[] {
+  const agentNameMap = new Map(AGENT_MANIFEST.map((agent) => [agent.id, agent.name]))
+
+  return rows.map((row: any) => {
+    const agentName = agentNameMap.get(row.agent_id) || row.agent_id
+    const isSummary = row.is_summary === 1
+    const parsed = isSummary ? parseCompactSummaryContent(row.content) : null
+    const displayContent = parsed?.summaryBody ?? row.content
+    const reasoningParts = parseReasoningParts(row.reasoning_parts, row.reasoning)
+
+    let attachments = undefined
+    if (row.attachments) {
+      try {
+        attachments = JSON.parse(row.attachments)
+      } catch (err) {
+        console.warn('Gagal mem-parsing attachments dari SQLite:', err)
+      }
+    }
+
+    return {
+      id: row.id,
+      role: row.role as 'user' | 'assistant',
+      content: displayContent,
+      reasoning: row.reasoning || undefined,
+      reasoningParts: reasoningParts.length > 0 ? reasoningParts : undefined,
+      agentName:
+        row.role === 'assistant'
+          ? displayContent.startsWith('Error:')
+            ? 'System'
+            : agentName
+          : undefined,
+      timestamp: parseSqliteTimestamp(row.created_at),
+      inputTokens: row.input_tokens || undefined,
+      outputTokens: row.output_tokens || undefined,
+      isSummary,
+      isCompacted: row.is_compacted === 1,
+      compactBoundary: parsed?.compactBoundary,
+      responseDurationMs: row.duration_ms || undefined,
+      attachments
+    }
+  })
+}
+
 export function useChatHistory() {
   const loadHistory = useCallback(
     async (
@@ -52,45 +95,28 @@ export function useChatHistory() {
           beforeId: options?.beforeId,
           beforeCreatedAt: options?.beforeCreatedAt
         })
-        const agentNameMap = new Map(AGENT_MANIFEST.map((a) => [a.id, a.name]))
-        return rows.map((row: any) => {
-          const agentName = agentNameMap.get(row.agent_id) || row.agent_id
-          const isSummary = row.is_summary === 1
-          const parsed = isSummary ? parseCompactSummaryContent(row.content) : null
-          const displayContent = parsed?.summaryBody ?? row.content
-          const reasoningParts = parseReasoningParts(row.reasoning_parts, row.reasoning)
+        return mapConversationRows(rows)
+      } catch {
+        return []
+      }
+    },
+    []
+  )
 
-          let attachments = undefined
-          if (row.attachments) {
-            try {
-              attachments = JSON.parse(row.attachments)
-            } catch (err) {
-              console.warn('Gagal mem-parsing attachments dari SQLite:', err)
-            }
-          }
-
-          return {
-            id: row.id,
-            role: row.role as 'user' | 'assistant',
-            content: displayContent,
-            reasoning: row.reasoning || undefined,
-            reasoningParts: reasoningParts.length > 0 ? reasoningParts : undefined,
-            agentName:
-              row.role === 'assistant'
-                ? displayContent.startsWith('Error:')
-                  ? 'System'
-                  : agentName
-                : undefined,
-            timestamp: parseSqliteTimestamp(row.created_at),
-            inputTokens: row.input_tokens || undefined,
-            outputTokens: row.output_tokens || undefined,
-            isSummary,
-            isCompacted: row.is_compacted === 1,
-            compactBoundary: parsed?.compactBoundary,
-            responseDurationMs: row.duration_ms || undefined,
-            attachments
-          }
-        })
+  const searchHistory = useCallback(
+    async ({
+      sessionId,
+      query,
+      limit = 200
+    }: {
+      sessionId: string
+      query: string
+      limit?: number
+    }): Promise<Message[]> => {
+      if (!sessionId || !query.trim()) return []
+      try {
+        const rows = await window.api.conversation.search({ sessionId, query, limit })
+        return mapConversationRows(rows)
       } catch {
         return []
       }
@@ -103,5 +129,5 @@ export function useChatHistory() {
     await window.api.conversation.clear({ sessionId })
   }, [])
 
-  return { loadHistory, clearHistory }
+  return { loadHistory, searchHistory, clearHistory }
 }

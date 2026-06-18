@@ -169,6 +169,8 @@ const api = {
       beforeId?: string
       beforeCreatedAt?: string
     }) => ipcRenderer.invoke('conversation:list', params),
+    search: (params: { sessionId: string; query: string; limit?: number }) =>
+      ipcRenderer.invoke('conversation:search', params),
     save: (data: {
       id: string
       sessionId: string

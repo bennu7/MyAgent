@@ -61,7 +61,7 @@ export default function ChatPanel({
   const { providers, availableModels } = useSettings()
   const activeProject = useProjectStore((s) => s.activeProject)
   const selectedModel = useSettingsStore((s) => s.selectedModel)
-  const { loadHistory, clearHistory } = useChatHistory()
+  const { loadHistory, searchHistory, clearHistory } = useChatHistory()
 
   const {
     sessions,
@@ -332,7 +332,11 @@ export default function ChatPanel({
                   onClick={handleScrollToBottom}
                   hasUnread={hasUnreadNewMessages}
                 />
-                <ChatSearchBox messages={messages} scrollContainerRef={scrollContainerRef} />
+                <ChatSearchBox
+                  activeSessionId={activeSessionId}
+                  scrollContainerRef={scrollContainerRef}
+                  searchHistory={searchHistory}
+                />
               </div>
 
               {activePermission && (

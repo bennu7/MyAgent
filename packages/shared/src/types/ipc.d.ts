@@ -299,6 +299,28 @@ export interface IpcApi {
         duration_ms?: number | null
         reasoning?: string | null
         reasoning_parts?: string | null
+        attachments?: string | null
+      }>
+    >
+    search: (params: { sessionId: string; query: string; limit?: number }) => Promise<
+      Array<{
+        id: string
+        session_id: string | null
+        project_id: string
+        agent_id: string
+        role: 'user' | 'assistant'
+        content: string
+        tool_calls: string | null
+        created_at: string
+        input_tokens?: number | null
+        output_tokens?: number | null
+        is_summary?: number | null
+        is_archived?: number | null
+        is_compacted?: number | null
+        duration_ms?: number | null
+        reasoning?: string | null
+        reasoning_parts?: string | null
+        attachments?: string | null
       }>
     >
     save: (data: {

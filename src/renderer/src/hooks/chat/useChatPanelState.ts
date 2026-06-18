@@ -3,7 +3,6 @@ import type { Message } from '../../types/chat'
 import { useChatSessionStore } from '../../stores/chat-session-store'
 import { useSettingsStore } from '../../stores/settings-store'
 import { isNearBottom } from '../../lib/chat-scroll'
-import { useChatSearchStore } from '../../stores/chat-search-store'
 
 interface UseChatPanelStateProps {
   loadHistory: (
@@ -15,7 +14,6 @@ interface UseChatPanelStateProps {
 const EMPTY_MESSAGES: Message[] = []
 
 export function useChatPanelState({ loadHistory }: UseChatPanelStateProps) {
-  const isSearchActive = useChatSearchStore((s) => s.isSearchActive)
   // Use targeted selectors to avoid re-rendering on every unrelated store mutation.
   const sessions = useChatSessionStore((s) => s.sessions)
   const activeSessionId = useChatSessionStore((s) => s.activeSessionId)
@@ -45,7 +43,6 @@ export function useChatPanelState({ loadHistory }: UseChatPanelStateProps) {
   const forceScrollOnNextMessageRef = useRef(false)
   const prevSessionIdRef = useRef<string | null>(null)
   const scrollRafRef = useRef<number | null>(null)
-  const prevIsSearchActiveRef = useRef(false)
   const lastLoadedSessionIdRef = useRef<string | null>(null)
 
   const [showScrollButton, setShowScrollButton] = useState(false)
@@ -91,17 +88,9 @@ export function useChatPanelState({ loadHistory }: UseChatPanelStateProps) {
     }
   }, [activeSessionId, activeSessionModel, isSessionsLoaded, selectedModel, setSelectedModel])
 
-  // Load chat history when activeSessionId changes or search is activated
+  // Load the latest page only when the active session changes.
   useEffect(() => {
-    const sessionChanged = lastLoadedSessionIdRef.current !== activeSessionId
-    const searchOpened = !prevIsSearchActiveRef.current && isSearchActive
-
-    prevIsSearchActiveRef.current = isSearchActive
-
-    // Skip reload/shrink if it is just a search close event
-    if (!sessionChanged && !searchOpened && activeSessionId) {
-      return
-    }
+    if (lastLoadedSessionIdRef.current === activeSessionId && activeSessionId) return
 
     lastLoadedSessionIdRef.current = activeSessionId
 
@@ -112,7 +101,7 @@ export function useChatPanelState({ loadHistory }: UseChatPanelStateProps) {
         const cachedMsgs = useChatSessionStore.getState().messagesBySession[activeSessionId] || []
         const hasCachedMessages = cachedMsgs.length > 0
 
-        if (isRunning && hasCachedMessages && !isSearchActive) {
+        if (isRunning && hasCachedMessages) {
           setHasMore(cachedMsgs.length >= 30)
           setHasUnreadNewMessages(false)
           // Set last token usage based on cached assistant messages
@@ -135,9 +124,8 @@ export function useChatPanelState({ loadHistory }: UseChatPanelStateProps) {
           return
         }
 
-        const limit = isSearchActive ? 9999 : 30
-        const history = await loadHistory(activeSessionId, { limit })
-        setHasMore(isSearchActive ? false : history.length === 30)
+        const history = await loadHistory(activeSessionId, { limit: 30 })
+        setHasMore(history.length === 30)
         setHasUnreadNewMessages(false)
         setMessages(history)
 
@@ -167,7 +155,7 @@ export function useChatPanelState({ loadHistory }: UseChatPanelStateProps) {
       }
     }
     loadChatHistory()
-  }, [activeSessionId, loadHistory, isSearchActive, setMessages])
+  }, [activeSessionId, loadHistory, setMessages])
 
   const syncScrollButtonVisibility = useCallback(() => {
     const el = scrollContainerRef.current

@@ -5,6 +5,7 @@ import { useChatSessionStore } from '../../stores/chat-session-store'
 import { useAgentStore } from '../../stores/agent-store'
 import { useProjectStore } from '../../stores/project-store'
 import { useSettingsStore } from '../../stores/settings-store'
+import { useChatSearchStore } from '../../stores/chat-search-store'
 import { isNearBottom, scrollContainerToBottom } from '../../lib/chat-scroll'
 
 interface ScrollUIState {
@@ -65,6 +66,7 @@ export function useChatPanelActions({
   )
   const updateSessionMessages = useChatSessionStore((s) => s.updateSessionMessages)
   const setLastTokenUsage = useChatSessionStore((s) => s.setLastTokenUsage)
+  const isSearchActive = useChatSearchStore((s) => s.isSearchActive)
 
   const {
     setHasUnreadNewMessages,
@@ -295,7 +297,9 @@ export function useChatPanelActions({
   )
 
   const fetchMoreHistory = useCallback(async () => {
-    if (!activeSessionId || isFetchingMore || !hasMore || messages.length === 0) return
+    if (isSearchActive || !activeSessionId || isFetchingMore || !hasMore || messages.length === 0) {
+      return
+    }
 
     const oldestMsg = messages[0]
     if (!oldestMsg) return
@@ -337,6 +341,7 @@ export function useChatPanelActions({
     }
   }, [
     activeSessionId,
+    isSearchActive,
     isFetchingMore,
     hasMore,
     messages,
@@ -348,6 +353,7 @@ export function useChatPanelActions({
   ])
 
   const handleMessageListScroll = useCallback(() => {
+    if (isSearchActive) return
     syncScrollButtonVisibility()
 
     const el = refs.scrollContainerRef.current
@@ -361,6 +367,7 @@ export function useChatPanelActions({
     }
   }, [
     syncScrollButtonVisibility,
+    isSearchActive,
     fetchMoreHistory,
     refs.scrollContainerRef,
     setHasUnreadNewMessages

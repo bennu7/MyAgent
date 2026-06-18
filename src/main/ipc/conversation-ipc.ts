@@ -33,6 +33,11 @@ export function registerConversationIpcHandlers(deps: RegisterConversationIpcHan
     }
   )
 
+  ipcMain.handle('conversation:search', async (_, { sessionId, query, limit = 200 }) => {
+    if (!sessionId || typeof query !== 'string' || !query.trim()) return []
+    return conversationService.searchConversations({ sessionId, query, limit })
+  })
+
   ipcMain.handle(
     'conversation:save',
     async (_, { id, sessionId, projectId, agentId, role, content }) => {
