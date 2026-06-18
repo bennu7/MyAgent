@@ -96,20 +96,20 @@ describe('stripDsml', () => {
 
 describe('trimToolResultForAgentRouter', () => {
   it('should preserve content property and truncate string values if it exceeds maximum limit', () => {
-    const largeContent = 'a'.repeat(3000)
+    const largeContent = 'a'.repeat(9000)
     const input = { content: largeContent, path: '/test/file.txt' }
     const result = trimToolResultForAgentRouter(input) as Record<string, any>
 
     expect(result).toHaveProperty('content')
     expect(result).toHaveProperty('path')
     expect(result).toHaveProperty('truncated')
-    expect(result.content.length).toBeLessThan(3000)
-    expect(result.content).toContain('[content truncated, original characters: 3000]')
+    expect(result.content.length).toBeLessThan(9000)
+    expect(result.content).toContain('[content truncated, original characters: 9000]')
     expect(result.path).toBe('/test/file.txt')
   })
 
   it('should fallback to default preview representation if no content key is present', () => {
-    const largePayload = { largeArray: 'a'.repeat(3000) }
+    const largePayload = { largeArray: 'a'.repeat(9000) }
     const result = trimToolResultForAgentRouter(largePayload) as Record<string, any>
 
     expect(result).not.toHaveProperty('largeArray')

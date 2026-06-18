@@ -1,3 +1,4 @@
+import { describe, it, expect } from 'vitest'
 import {
   trimMessagesToBudget,
   pruneOlderToolResults,
@@ -12,7 +13,7 @@ describe('trimMessagesToBudget', () => {
         role: 'assistant',
         content: '',
         toolCalls: [{ id: 'call-1', name: 'readFile', args: { path: 'large.ts' } }],
-        providerReasoning: 'x'.repeat(500)
+        providerReasoning: { type: 'reasoning_content', content: 'x'.repeat(500) }
       },
       {
         role: 'tool',

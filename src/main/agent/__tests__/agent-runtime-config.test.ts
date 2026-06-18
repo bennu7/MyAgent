@@ -161,7 +161,8 @@ vi.mock('../../tools/tool-registry', () => ({
   }
 }))
 
-import { agentRuntime, triggerCompletionNotification } from '../agent-runtime'
+import { agentRuntime } from '../agent-runtime'
+import { triggerCompletionNotification } from '../agent-runtime-helpers'
 import { buildSystemPrompt } from '../../services/system-prompt-service'
 import * as messageHelpers from '../message-helpers'
 import { requiresPermission } from '../../tools/tool-categories'

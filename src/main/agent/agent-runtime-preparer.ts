@@ -1,0 +1,218 @@
+import db from '../db'
+import { conversationService } from '../services/conversation-service'
+import { buildSystemPrompt } from '../services/system-prompt-service'
+import { resolveSearchReadQuota } from './search-read-quota'
+import { resolveMaxAgentSteps } from './agent-helpers'
+import { prepareMessagesWithinBudget } from './message-helpers'
+import { isModelVisionCapable } from './model-capabilities'
+import { decodeLocalAttachments, executeVisionFallbackChain } from './vision-fallback'
+import { resolveAgentTools } from './agent-tools-resolver'
+import type { AgentExecutionContext, AgentEventEmitter } from './agent-executor-context'
+import type { Message } from '../providers/types'
+import { logAgentRequest } from '../logger'
+import { toolRegistry } from '../tools/tool-registry'
+
+export interface PrepareExecutionContextInput {
+  agentId: string
+  prompt: string
+  model: string
+  projectId?: string
+  messageId: string
+  sessionId?: string
+  maxStepsInput?: number
+  parentRunId?: string
+  agentTier?: string
+  isWorker?: boolean
+  images?: Array<{ mimeType: string; data: string; fileName?: string }>
+  eventEmitter: AgentEventEmitter
+  abortSignal: AbortSignal
+  availableModels: any[]
+  providerId: string
+}
+
+export interface PrepareExecutionContextResult {
+  context: AgentExecutionContext
+  tools: any[]
+  agentRow: { system_prompt: string | null; tools: string | null } | undefined
+}
+
+/**
+ * Prepares the complete agent execution context, including loading history,
+ * resolving tools, applying vision fallback, registering execution state,
+ * and formatting the initial system prompt.
+ */
+export async function prepareAgentExecutionContext({
+  agentId,
+  prompt,
+  model,
+  projectId,
+  messageId,
+  sessionId,
+  maxStepsInput,
+  parentRunId,
+  agentTier,
+  isWorker = false,
+  images = [],
+  eventEmitter,
+  abortSignal,
+  availableModels,
+  providerId
+}: PrepareExecutionContextInput): Promise<PrepareExecutionContextResult> {
+  const isVisionCapable = isModelVisionCapable(model, availableModels)
+
+  // Decode any local attachments
+  let currentImages = decodeLocalAttachments(images || [])
+  let currentPrompt = prompt
+
+  // ── 0.1 Vision Fallback Chain for Text-only Models ──────────
+  const fallbackResult = await executeVisionFallbackChain({
+    prompt: currentPrompt,
+    images: currentImages,
+    isVisionCapable,
+    abortSignal
+  })
+  currentPrompt = fallbackResult.prompt
+  currentImages = fallbackResult.images
+
+  // ── 0. Register execution run in DB ──────────────────────
+  const maxSteps = resolveMaxAgentSteps(maxStepsInput)
+  const quotaResolution = resolveSearchReadQuota({
+    prompt: currentPrompt,
+    maxSteps,
+    model
+  })
+  const resolvedTier = agentTier || quotaResolution.recommendedTier
+
+  if (projectId && sessionId) {
+    try {
+      db.prepare(
+        'INSERT OR REPLACE INTO execution_runs (id, parent_run_id, session_id, project_id, agent_id, agent_tier, status) VALUES (?, ?, ?, ?, ?, ?, ?)'
+      ).run(messageId, parentRunId || null, sessionId, projectId, agentId, resolvedTier, 'running')
+    } catch (e) {
+      console.error('Failed to log execution run in DB:', e)
+    }
+  }
+
+  // ── 1. Fetch Agent Configuration from DB ──────────────────
+  const agentRow = db
+    .prepare('SELECT system_prompt, tools FROM agents WHERE id = ?')
+    .get(agentId) as { system_prompt: string | null; tools: string | null } | undefined
+
+  // ── 1. Build project-aware system prompt ─────────────────
+  const { systemPrompt, projectPath } = buildSystemPrompt(
+    projectId,
+    providerId,
+    sessionId,
+    isWorker
+      ? 'You are a focused Worker agent performing a single specific subtask. Execute the task efficiently and output the results clearly. Focus only on the requested task. Do not plan, summarize, or decompose further.'
+      : agentRow?.system_prompt || undefined
+  )
+
+  // ── 2. Load history and resolve allowed tools ─────────────
+  const tools = resolveAgentTools(agentRow?.tools || null, db)
+  const history = sessionId ? conversationService.loadHistory(sessionId, 100) : []
+  const messages: Message[] = isWorker
+    ? [{ role: 'user' as const, content: currentPrompt }]
+    : await prepareMessagesWithinBudget({
+        event: eventEmitter,
+        messageId,
+        projectId,
+        agentId,
+        sessionId,
+        selectedModel: model,
+        systemPrompt,
+        history,
+        prompt: currentPrompt,
+        tools,
+        availableModels,
+        images: currentImages
+      })
+
+  // Strip image parts from all messages if the model doesn't support vision
+  if (!isVisionCapable) {
+    messages.forEach((msg) => {
+      if (msg.contentParts) {
+        msg.contentParts = msg.contentParts.filter((part) => part.type === 'text')
+        if (msg.contentParts.length === 1 && msg.contentParts[0].type === 'text') {
+          msg.content = msg.contentParts[0].text
+          delete msg.contentParts
+        } else if (msg.contentParts.length === 0) {
+          delete msg.contentParts
+        }
+      }
+    })
+  }
+
+  if (currentImages && currentImages.length > 0) {
+    console.log(
+      `[MULTIMODAL_FLOW] AgentRuntime preparing ${currentImages.length} image(s) for LLM payload (Selected Model: "${model}")`
+    )
+  }
+
+  // ── 3. Save user message after payload is built ──────────
+  if (!isWorker && projectId && messageId && sessionId) {
+    const dbAttachments = currentImages?.map((img) => ({
+      id: Math.random().toString(36).substring(2, 9),
+      name: img.fileName || 'Image',
+      mimeType: img.mimeType,
+      size: 0,
+      dataUrl: `data:${img.mimeType};base64,${img.data}`
+    }))
+
+    conversationService.saveMessage({
+      sessionId,
+      projectId,
+      agentId,
+      role: 'user',
+      content: currentPrompt,
+      messageId,
+      attachments: dbAttachments
+    })
+  }
+
+  const useEnglishPrompt = providerId === 'agentrouter'
+
+  const context: AgentExecutionContext = {
+    event: eventEmitter,
+    agentId,
+    prompt: currentPrompt,
+    selectedModel: model,
+    projectId,
+    messageId,
+    sessionId,
+    maxSteps,
+    systemPrompt,
+    projectPath: projectPath || '',
+    useEnglishPrompt,
+    providerId,
+    parentRunId,
+    agentTier: resolvedTier,
+    isWorker,
+    steps: 0,
+    stoppedReason: 'completed',
+    fullResponse: '',
+    webBudget: {
+      rounds: 0,
+      seenQueries: new Set<string>(),
+      seenUrls: new Set<string>()
+    },
+    executedToolCalls: [],
+    duplicateToolCallCount: 0,
+    lastToolResultsForFallback: [],
+    searchToolCount: 0,
+    maxSearchQuota: quotaResolution.quota,
+    reasoningParts: [],
+    reasoningChars: 0,
+    reasoningSequence: 0,
+    totalUsage: { inputTokens: 0, outputTokens: 0 },
+    messages
+  }
+
+  logAgentRequest(agentId, model, currentPrompt, systemPrompt, toolRegistry.list().length)
+
+  return {
+    context,
+    tools,
+    agentRow
+  }
+}
