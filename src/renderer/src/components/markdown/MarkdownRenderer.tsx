@@ -6,10 +6,12 @@ import rehypeHighlight from 'rehype-highlight'
 import 'highlight.js/styles/atom-one-dark.css'
 import { StandardCodeBlock } from './StandardCodeBlock'
 import { RichFenceBlock } from './RichFenceBlock'
+import { extractRichFenceStates } from '../../lib/rich-preview/rich-fence-state'
 
 export interface MarkdownRendererProps {
   content: string
   searchKeyword?: string
+  isStreaming?: boolean
 }
 
 import {
@@ -26,15 +28,21 @@ import { MarkdownTable } from './MarkdownTable'
  */
 export const MarkdownRenderer = memo(function MarkdownRenderer({
   content,
-  searchKeyword = ''
+  searchKeyword = '',
+  isStreaming = false
 }: MarkdownRendererProps) {
   const normalizedContent = useMemo(() => normalizeShortPathFences(content), [content])
+  const richFenceStates = useMemo(
+    () => extractRichFenceStates(normalizedContent),
+    [normalizedContent]
+  )
   const reactId = useId().replace(/:/g, '')
   const headings = useMemo(
     () => extractMarkdownHeadings(normalizedContent, `response-${reactId}`),
     [normalizedContent, reactId]
   )
   const headingRenderCounts = new Map<string, number>()
+  let richFenceRenderIndex = 0
 
   const resolveHeadingId = (children: React.ReactNode, node?: any): string | undefined => {
     const line = node?.position?.start?.line
@@ -109,17 +117,22 @@ export const MarkdownRenderer = memo(function MarkdownRenderer({
             const match = /language-(\w+)/.exec(className || '')
             const language = match ? match[1] : ''
 
-            const codeString = useMemo(() => {
-              if (inline) return ''
-              return extractTextFromChildren(children).replace(/\n$/, '')
-            }, [children, inline])
+            const codeString = inline ? '' : extractTextFromChildren(children).replace(/\n$/, '')
 
             const isRichVisual =
               language && ['mermaid', 'chart', 'chartjs'].includes(language.toLowerCase())
 
             if (isRichVisual && !inline) {
+              const fenceState = richFenceStates[richFenceRenderIndex]
+              richFenceRenderIndex += 1
+
               return (
-                <RichFenceBlock language={language} source={codeString}>
+                <RichFenceBlock
+                  language={language}
+                  source={codeString}
+                  isStreaming={isStreaming}
+                  isFenceComplete={!isStreaming || fenceState?.isComplete === true}
+                >
                   <StandardCodeBlock inline={inline} className={className}>
                     {children}
                   </StandardCodeBlock>

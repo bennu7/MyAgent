@@ -10,6 +10,7 @@ import { compressAndResizeImage } from '../../hooks/chat/useImageAttachments'
 interface ContentBlockProps {
   msg: Message
   isLoading?: boolean
+  isStreaming?: boolean
   isEditing: boolean
   editText: string
   setEditText: (text: string) => void
@@ -23,6 +24,7 @@ interface ContentBlockProps {
 export function MessageContentBlock({
   msg,
   isLoading = false,
+  isStreaming = false,
   isEditing,
   editText,
   setEditText,
@@ -34,6 +36,50 @@ export function MessageContentBlock({
 }: ContentBlockProps): React.JSX.Element {
   const searchKeyword = useChatSearchStore((s) => (s.isSearchActive ? s.searchKeyword : ''))
   const [isExpanded, setIsExpanded] = useState(false)
+
+  const [bufferedContent, setBufferedContent] = useState(msg.content)
+  const lastUpdateTimeRef = useRef(Date.now())
+  const throttleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+
+  React.useEffect(() => {
+    if (!isStreaming) {
+      if (throttleTimerRef.current) {
+        clearTimeout(throttleTimerRef.current)
+        throttleTimerRef.current = null
+      }
+      setBufferedContent(msg.content)
+      return
+    }
+
+    const now = Date.now()
+    const timeSinceLastUpdate = now - lastUpdateTimeRef.current
+    const throttleInterval = 150 // throttle display updates at 150ms
+
+    if (timeSinceLastUpdate >= throttleInterval) {
+      setBufferedContent(msg.content)
+      lastUpdateTimeRef.current = now
+      if (throttleTimerRef.current) {
+        clearTimeout(throttleTimerRef.current)
+        throttleTimerRef.current = null
+      }
+    } else {
+      if (throttleTimerRef.current) {
+        clearTimeout(throttleTimerRef.current)
+      }
+      const remainingTime = throttleInterval - timeSinceLastUpdate
+      throttleTimerRef.current = setTimeout(() => {
+        setBufferedContent(msg.content)
+        lastUpdateTimeRef.current = Date.now()
+        throttleTimerRef.current = null
+      }, remainingTime)
+    }
+
+    return () => {
+      if (throttleTimerRef.current) {
+        clearTimeout(throttleTimerRef.current)
+      }
+    }
+  }, [msg.content, isStreaming])
 
   const activeKeyword = useMemo(() => {
     if (!searchKeyword || !msg.content) return ''
@@ -257,7 +303,11 @@ export function MessageContentBlock({
       )}
       {msg.role === 'assistant' ? (
         <div>
-          <MarkdownResponse content={msg.content} searchKeyword={activeKeyword} />
+          <MarkdownResponse
+            content={bufferedContent}
+            searchKeyword={activeKeyword}
+            isStreaming={isStreaming}
+          />
         </div>
       ) : (
         <div>

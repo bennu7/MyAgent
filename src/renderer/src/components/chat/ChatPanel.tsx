@@ -311,6 +311,7 @@ export default function ChatPanel({
                   messages={messages}
                   toolCallsMap={toolCallsMap}
                   isLoading={isLoading || isManualCompacting}
+                  isStreaming={isLoading}
                   isCompressingContext={isCompressingContext || isManualCompacting}
                   hasApiKey={hasApiKey}
                   isSettingsLoaded={isSettingsLoaded}

@@ -11,6 +11,7 @@ interface Props {
   msg: Message
   toolCalls?: ToolCall[]
   isLoading?: boolean
+  isStreaming?: boolean
   onEditMessage?: (messageId: string, newContent: string, attachments?: ImageAttachment[]) => void
   onPreviewImage?: (src: string, alt?: string) => void
 }
@@ -19,6 +20,7 @@ const MessageItem = memo(function MessageItem({
   msg,
   toolCalls,
   isLoading = false,
+  isStreaming = false,
   onEditMessage,
   onPreviewImage
 }: Props): React.JSX.Element {
@@ -130,14 +132,14 @@ const MessageItem = memo(function MessageItem({
                     }
                   ]
                 }
-                isThinking={isLoading && !msg.content.trim()}
+                isThinking={isStreaming && !msg.content.trim()}
                 toolCallCount={toolCalls?.length ?? 0}
                 responseDurationMs={msg.responseDurationMs}
               />
             )}
 
           {msg.role === 'assistant' && toolCalls && toolCalls.length > 0 && (
-            <ToolCallsAccordion toolCalls={toolCalls} isStreaming={isLoading} />
+            <ToolCallsAccordion toolCalls={toolCalls} isStreaming={isStreaming} />
           )}
 
           {msg.role === 'assistant' && msg.subtasks && msg.subtasks.length > 0 && (
@@ -149,6 +151,7 @@ const MessageItem = memo(function MessageItem({
               <MessageContentBlock
                 msg={msg}
                 isLoading={isLoading}
+                isStreaming={isStreaming}
                 isEditing={isEditing}
                 editText={editText}
                 setEditText={setEditText}
@@ -172,6 +175,7 @@ const MessageItem = memo(function MessageItem({
               <MessageContentBlock
                 msg={msg}
                 isLoading={isLoading}
+                isStreaming={isStreaming}
                 isEditing={isEditing}
                 editText={editText}
                 setEditText={setEditText}

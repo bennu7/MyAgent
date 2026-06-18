@@ -1,4 +1,4 @@
-import React, { useState, useCallback, memo } from 'react'
+import React, { useState, useCallback, useMemo, memo } from 'react'
 import MessageItem from './MessageItem'
 import { Message, ToolCall, ImageAttachment } from '../../types/chat'
 import { AlertTriangle, Loader2, X } from 'lucide-react'
@@ -9,6 +9,7 @@ interface Props {
   messages: Message[]
   toolCallsMap: Record<string, ToolCall[]>
   isLoading: boolean
+  isStreaming: boolean
   isCompressingContext: boolean
   hasApiKey: boolean
   isSettingsLoaded: boolean
@@ -25,6 +26,7 @@ const ChatMessageList = memo(function ChatMessageList({
   messages,
   toolCallsMap,
   isLoading,
+  isStreaming,
   isCompressingContext,
   hasApiKey,
   isSettingsLoaded,
@@ -46,6 +48,16 @@ const ChatMessageList = memo(function ChatMessageList({
   const handlePreviewImage = useCallback((src: string, alt?: string) => {
     setPreviewImage({ src, alt })
   }, [])
+
+  const streamingAssistantId = useMemo(() => {
+    if (!isStreaming) return null
+
+    for (let index = messages.length - 1; index >= 0; index -= 1) {
+      if (messages[index].role === 'assistant') return messages[index].id
+    }
+
+    return null
+  }, [isStreaming, messages])
 
   return (
     <div
@@ -106,6 +118,7 @@ const ChatMessageList = memo(function ChatMessageList({
           msg={msg}
           toolCalls={toolCallsMap[msg.id] || (msg.tempId ? toolCallsMap[msg.tempId] : undefined)}
           isLoading={isLoading}
+          isStreaming={msg.id === streamingAssistantId}
           onEditMessage={onEditMessage}
           onPreviewImage={handlePreviewImage}
         />
