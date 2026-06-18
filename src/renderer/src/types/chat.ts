@@ -50,6 +50,7 @@ export interface SubtaskInfo {
 
 export interface Message {
   id: string
+  tempId?: string
   role: 'user' | 'assistant' | 'tool'
   content: string
   /** Legacy flattened reasoning text retained for older persisted rows. */

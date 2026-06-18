@@ -46,4 +46,36 @@ export function registerToolCallIpcHandlers(): void {
       throw error
     }
   })
+
+  ipcMain.handle('tool-call:list-by-session', async (_, { sessionId }) => {
+    try {
+      const rows = db
+        .prepare(
+          `SELECT tc.id, tc.conversation_id, tc.project_id, tc.agent_id, tc.step, tc.tool_name,
+                  tc.tool_args, tc.tool_result, tc.status, tc.duration_ms, tc.result_size_bytes, tc.created_at
+           FROM tool_calls tc
+           INNER JOIN conversations c ON tc.conversation_id = c.id
+           WHERE c.session_id = ?
+             AND c.role = 'assistant'
+             AND COALESCE(c.is_archived, 0) = 0
+           ORDER BY tc.conversation_id, tc.step ASC`
+        )
+        .all(sessionId) as any[]
+
+      const grouped: Record<string, any[]> = {}
+      for (const row of rows) {
+        const key = row.conversation_id
+        if (!grouped[key]) grouped[key] = []
+        grouped[key].push({
+          ...row,
+          tool_args: JSON.parse(row.tool_args),
+          tool_result: row.tool_result ? JSON.parse(row.tool_result) : null
+        })
+      }
+      return grouped
+    } catch (error: unknown) {
+      console.error('Tool call list by session error:', error)
+      throw error
+    }
+  })
 }

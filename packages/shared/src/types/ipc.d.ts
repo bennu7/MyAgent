@@ -388,6 +388,25 @@ export interface IpcApi {
         created_at: string
       }>
     >
+    listBySession: (params: { sessionId: string }) => Promise<
+      Record<
+        string,
+        Array<{
+          id: string
+          conversation_id: string
+          project_id: string
+          agent_id: string
+          step: number
+          tool_name: string
+          tool_args: Record<string, unknown>
+          tool_result: unknown | null
+          status: string
+          created_at: string
+          duration_ms?: number | null
+          result_size_bytes?: number | null
+        }>
+      >
+    >
   }
   customModel: {
     add: (params: {

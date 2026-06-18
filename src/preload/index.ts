@@ -219,7 +219,9 @@ const api = {
       durationMs?: number
       resultSizeBytes?: number
     }) => ipcRenderer.invoke('tool-call:save', data),
-    list: (params: { conversationId: string }) => ipcRenderer.invoke('tool-call:list', params)
+    list: (params: { conversationId: string }) => ipcRenderer.invoke('tool-call:list', params),
+    listBySession: (params: { sessionId: string }) =>
+      ipcRenderer.invoke('tool-call:list-by-session', params)
   },
   customModel: {
     add: (params: {
