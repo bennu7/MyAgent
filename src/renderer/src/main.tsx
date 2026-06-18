@@ -1,3 +1,9 @@
+if (import.meta.env.DEV) {
+  const script = document.createElement('script')
+  script.src = 'http://localhost:8097'
+  document.head.appendChild(script)
+}
+
 import './index.css'
 
 import React, { StrictMode } from 'react'

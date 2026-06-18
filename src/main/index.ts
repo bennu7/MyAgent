@@ -1,5 +1,5 @@
 import './logger'
-import { app, shell, BrowserWindow, ipcMain, protocol, nativeTheme } from 'electron'
+import { app, shell, BrowserWindow, protocol, nativeTheme } from 'electron'
 import { join } from 'path'
 import * as os from 'os'
 import { existsSync, readFileSync } from 'fs'
@@ -152,7 +152,18 @@ app.whenReady().then(async () => {
   })
 
   // IPC test
-  ipcMain.on('ping', () => console.log('pong'))
+  if (is.dev) {
+    try {
+      const { default: installExtension, REACT_DEVELOPER_TOOLS } =
+        await import('electron-devtools-installer')
+      await installExtension(REACT_DEVELOPER_TOOLS, {
+        loadExtensionOptions: { allowFileAccess: true }
+      })
+      console.log('React DevTools installed successfully!')
+    } catch (e) {
+      console.error('Failed to install React DevTools:', e)
+    }
+  }
 
   createWindow()
 

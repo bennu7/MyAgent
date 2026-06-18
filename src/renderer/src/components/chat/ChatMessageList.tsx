@@ -1,4 +1,4 @@
-import React, { useState, useCallback, useMemo, memo } from 'react'
+import React, { useState, useCallback, useMemo, memo, useRef } from 'react'
 import MessageItem from './MessageItem'
 import { Message, ToolCall, ImageAttachment } from '../../types/chat'
 import { AlertTriangle, Loader2, X } from 'lucide-react'
@@ -56,6 +56,40 @@ const ChatMessageList = memo(function ChatMessageList({
     setPreviewImage({ src, alt })
   }, [])
 
+  // Cache to store the stable arrays of ToolCall[] per message ID
+  const stableToolCallsCacheRef = useRef<Record<string, ToolCall[]>>({})
+
+  const stableToolCallsMap = useMemo(() => {
+    const nextMap: Record<string, ToolCall[]> = {}
+
+    for (const [id, calls] of Object.entries(toolCallsMap)) {
+      if (!calls) continue
+      const prevCalls = stableToolCallsCacheRef.current[id]
+
+      const isIdentical =
+        prevCalls &&
+        prevCalls.length === calls.length &&
+        prevCalls.every((call, idx) => {
+          const nextCall = calls[idx]
+          return (
+            call.id === nextCall.id &&
+            call.status === nextCall.status &&
+            call.durationMs === nextCall.durationMs &&
+            call.step === nextCall.step
+          )
+        })
+
+      if (isIdentical) {
+        nextMap[id] = prevCalls
+      } else {
+        nextMap[id] = calls
+      }
+    }
+
+    stableToolCallsCacheRef.current = nextMap
+    return nextMap
+  }, [toolCallsMap])
+
   const streamingAssistantId = useMemo(() => {
     if (!isStreaming) return null
 
@@ -72,6 +106,7 @@ const ChatMessageList = memo(function ChatMessageList({
       ref={scrollContainerRef}
       onScroll={onScroll}
       className="flex-1 space-y-5 overflow-y-auto px-3 py-4 sm:px-5 lg:px-6"
+      style={{ willChange: 'transform' }}
     >
       {messages.length === 0 && !isSearchActive && (
         <div className="flex flex-col items-center justify-center h-full text-center">
@@ -129,7 +164,9 @@ const ChatMessageList = memo(function ChatMessageList({
         <MessageItem
           key={msg.tempId || msg.id}
           msg={msg}
-          toolCalls={toolCallsMap[msg.id] || (msg.tempId ? toolCallsMap[msg.tempId] : undefined)}
+          toolCalls={
+            stableToolCallsMap[msg.id] || (msg.tempId ? stableToolCallsMap[msg.tempId] : undefined)
+          }
           isLoading={isLoading}
           isStreaming={msg.id === streamingAssistantId}
           onEditMessage={onEditMessage}
