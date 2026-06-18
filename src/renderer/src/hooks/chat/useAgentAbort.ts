@@ -1,10 +1,13 @@
 import { useCallback } from 'react'
 import { useChatSessionStore } from '../../stores/chat-session-store'
+import type { ToolCall } from '../../types/chat'
 
 interface UseAgentAbortOptions {
   /** Mutable refs from useAgentExecution — shared across hooks */
   currentExecutionMessageIdsRef: React.MutableRefObject<Record<string, string>>
   activeAssistantMsgIdsRef: React.MutableRefObject<Record<string, string>>
+  responseStartedTimesRef: React.MutableRefObject<Record<string, number>>
+  toolCallsRef: React.MutableRefObject<Record<string, Record<string, ToolCall>>>
 }
 
 /**
@@ -15,7 +18,9 @@ interface UseAgentAbortOptions {
  */
 export function useAgentAbort({
   currentExecutionMessageIdsRef,
-  activeAssistantMsgIdsRef
+  activeAssistantMsgIdsRef,
+  responseStartedTimesRef,
+  toolCallsRef
 }: UseAgentAbortOptions) {
   const activeSessionId = useChatSessionStore((s) => s.activeSessionId)
   const setSessionRunning = useChatSessionStore((s) => s.setSessionRunning)
@@ -43,8 +48,11 @@ export function useAgentAbort({
         console.log('[DEBUG handleCancel] Calling window.api.agent.stop for messageId:', messageId)
         const result = await window.api.agent.stop(messageId)
         if (!result.success) {
-          throw new Error(result.error || 'Execution could not be cancelled')
+          console.warn('[DEBUG handleCancel] window.api.agent.stop returned success: false')
         }
+      } catch (err) {
+        console.error('Failed to cancel execution on agent:', err)
+      } finally {
         setSessionRunning(targetSessionId, false)
         setCompressingSession(targetSessionId, false)
 
@@ -56,14 +64,20 @@ export function useAgentAbort({
             prev.filter((msg) => msg.id !== assistantMsgId)
           )
         }
-      } catch (err) {
-        console.error('Failed to cancel execution:', err)
+
+        // Clean up execution refs immediately to prevent stuck state & ignore late stream events
+        delete currentExecutionMessageIdsRef.current[targetSessionId]
+        delete activeAssistantMsgIdsRef.current[targetSessionId]
+        delete responseStartedTimesRef.current[targetSessionId]
+        delete toolCallsRef.current[targetSessionId]
       }
     },
     [
       activeSessionId,
       currentExecutionMessageIdsRef,
       activeAssistantMsgIdsRef,
+      responseStartedTimesRef,
+      toolCallsRef,
       setSessionRunning,
       setCompressingSession,
       updateSessionMessages

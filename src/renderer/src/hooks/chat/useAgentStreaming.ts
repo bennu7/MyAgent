@@ -1,4 +1,4 @@
-import { useEffect } from 'react'
+import { useEffect, useCallback, useRef } from 'react'
 import type { ToolCall, ReasoningPart, Message } from '../../types/chat'
 import { useChatSessionStore } from '../../stores/chat-session-store'
 import { useSettingsStore } from '../../stores/settings-store'
@@ -11,8 +11,13 @@ interface UseAgentStreamingOptions {
   responseStartedTimesRef: React.MutableRefObject<Record<string, number>>
   toolCallsRef: React.MutableRefObject<Record<string, Record<string, ToolCall>>>
   /** Callbacks from sibling hooks that are not in the store */
-  setLiveToolCalls: (assistantMsgId: string, toolCalls: ToolCall[]) => void
-  replacePersistedToolCalls: (persistedId: string, toolCalls: ToolCall[]) => void
+  setLiveToolCalls: (sessionId: string, assistantMsgId: string, toolCalls: ToolCall[]) => void
+  replacePersistedToolCalls: (
+    sessionId: string,
+    tempId: string,
+    persistedId: string,
+    toolCalls: ToolCall[]
+  ) => void
   refreshTokenBase?: () => void
 }
 
@@ -68,6 +73,49 @@ export function useAgentStreaming({
   const setCompressingSession = useChatSessionStore((s) => s.setCompressingSession)
   const setLastTokenUsage = useChatSessionStore((s) => s.setLastTokenUsage)
   const clearModelCongestion = useSettingsStore((s) => s.clearModelCongestion)
+
+  const pendingUpdatersRef = useRef<Record<string, Array<(prev: Message[]) => Message[]>>>({})
+  const flushTimersRef = useRef<Record<string, NodeJS.Timeout | null>>({})
+
+  const flushUpdates = useCallback(
+    (sid: string) => {
+      if (flushTimersRef.current[sid]) {
+        clearTimeout(flushTimersRef.current[sid]!)
+        flushTimersRef.current[sid] = null
+      }
+
+      const updaters = pendingUpdatersRef.current[sid]
+      if (!updaters || updaters.length === 0) return
+
+      pendingUpdatersRef.current[sid] = []
+
+      updateSessionMessages(sid, (prev) => {
+        let next = prev
+        for (const fn of updaters) {
+          next = fn(next)
+        }
+        return next
+      })
+    },
+    [updateSessionMessages]
+  )
+
+  const scheduleUpdate = useCallback(
+    (sid: string, updater: (prev: Message[]) => Message[]) => {
+      if (!pendingUpdatersRef.current[sid]) {
+        pendingUpdatersRef.current[sid] = []
+      }
+      pendingUpdatersRef.current[sid].push(updater)
+
+      if (!flushTimersRef.current[sid]) {
+        flushTimersRef.current[sid] = setTimeout(() => {
+          flushUpdates(sid)
+        }, 60)
+      }
+    },
+    [flushUpdates]
+  )
+
   useEffect(() => {
     const isCurrentExecution = (sessionId: string, messageId: string): boolean =>
       currentExecutionMessageIdsRef.current[sessionId] === messageId
@@ -85,7 +133,7 @@ export function useAgentStreaming({
         if (!sid || !isCurrentExecution(sid, data.messageId)) return
         const assistantMsgId = activeAssistantMsgIdsRef.current[sid]
         if (assistantMsgId) {
-          updateSessionMessages(sid, (prev) =>
+          scheduleUpdate(sid, (prev) =>
             prev.map((msg) => {
               if (msg.id !== assistantMsgId) return msg
 
@@ -128,7 +176,7 @@ export function useAgentStreaming({
           status: 'executing'
         }
         toolCallsRef.current[sid] = sessionToolCalls
-        setLiveToolCalls(assistantMsgId, Object.values(sessionToolCalls))
+        setLiveToolCalls(sid, assistantMsgId, Object.values(sessionToolCalls))
       }
     )
 
@@ -157,7 +205,7 @@ export function useAgentStreaming({
           sessionToolCalls[toolCallId].toolResult = data.result
           sessionToolCalls[toolCallId].durationMs = data.durationMs
           sessionToolCalls[toolCallId].resultSizeBytes = data.resultSizeBytes
-          setLiveToolCalls(assistantMsgId, Object.values(sessionToolCalls))
+          setLiveToolCalls(sid, assistantMsgId, Object.values(sessionToolCalls))
         }
       }
     )
@@ -194,6 +242,9 @@ export function useAgentStreaming({
       }) => {
         const sid = data.sessionId || activeSessionId
         if (!sid || !isCurrentExecution(sid, data.messageId)) return
+
+        // Flush any pending updates immediately
+        flushUpdates(sid)
 
         const responseStartedAt = responseStartedTimesRef.current[sid] || Date.now()
         const responseDurationMs = data.durationMs ?? Date.now() - responseStartedAt
@@ -240,25 +291,30 @@ export function useAgentStreaming({
                 projectId: activeProject.id
               })) as any[]
 
-              if (toolCalls && Array.isArray(toolCalls) && toolCalls.length > 0) {
-                const formattedToolCalls = toolCalls.map((tc: any) => ({
-                  id: tc.id,
-                  step: tc.step,
-                  toolName: tc.tool_name,
-                  toolArgs:
-                    typeof tc.tool_args === 'string' ? JSON.parse(tc.tool_args) : tc.tool_args,
-                  toolResult: tc.tool_result
-                    ? typeof tc.tool_result === 'string'
-                      ? JSON.parse(tc.tool_result)
-                      : tc.tool_result
-                    : undefined,
-                  status: tc.status,
-                  durationMs: tc.duration_ms ?? undefined,
-                  resultSizeBytes: tc.result_size_bytes ?? undefined
-                }))
+              const formattedToolCalls = Array.isArray(toolCalls)
+                ? toolCalls.map((tc: any) => ({
+                    id: tc.id,
+                    step: tc.step,
+                    toolName: tc.tool_name,
+                    toolArgs:
+                      typeof tc.tool_args === 'string' ? JSON.parse(tc.tool_args) : tc.tool_args,
+                    toolResult: tc.tool_result
+                      ? typeof tc.tool_result === 'string'
+                        ? JSON.parse(tc.tool_result)
+                        : tc.tool_result
+                      : undefined,
+                    status: tc.status,
+                    durationMs: tc.duration_ms ?? undefined,
+                    resultSizeBytes: tc.result_size_bytes ?? undefined
+                  }))
+                : []
 
-                replacePersistedToolCalls(persistedAssistantId, formattedToolCalls)
-              }
+              replacePersistedToolCalls(
+                sid,
+                assistantMsgId,
+                persistedAssistantId,
+                formattedToolCalls
+              )
             } catch (error) {
               console.error('Failed to load tool calls:', error)
             }
@@ -313,7 +369,7 @@ export function useAgentStreaming({
         if (!sid || !isCurrentExecution(sid, data.messageId)) return
         const assistantMsgId = activeAssistantMsgIdsRef.current[sid]
         if (assistantMsgId) {
-          updateSessionMessages(sid, (prev) =>
+          scheduleUpdate(sid, (prev) =>
             prev.map((msg) => {
               if (msg.id !== assistantMsgId) return msg
               const updatedSubtasks = msg.subtasks?.map((st) => {
@@ -340,7 +396,7 @@ export function useAgentStreaming({
         if (!sid || !isCurrentExecution(sid, data.messageId)) return
         const assistantMsgId = activeAssistantMsgIdsRef.current[sid]
         if (assistantMsgId) {
-          updateSessionMessages(sid, (prev) =>
+          scheduleUpdate(sid, (prev) =>
             prev.map((msg) => {
               if (msg.id !== assistantMsgId) return msg
               const updatedSubtasks = msg.subtasks?.map((st) => {
@@ -361,6 +417,12 @@ export function useAgentStreaming({
     )
 
     return () => {
+      // Clear any pending timers on unmount
+      Object.keys(flushTimersRef.current).forEach((sid) => {
+        if (flushTimersRef.current[sid]) {
+          clearTimeout(flushTimersRef.current[sid]!)
+        }
+      })
       unsubscribeStream()
       unsubscribeToolCall()
       unsubscribeToolCallComplete()
@@ -386,6 +448,8 @@ export function useAgentStreaming({
     toolCallsRef,
     updateSessionMessages,
     setSessionRunning,
-    setCompressingSession
+    setCompressingSession,
+    scheduleUpdate,
+    flushUpdates
   ])
 }

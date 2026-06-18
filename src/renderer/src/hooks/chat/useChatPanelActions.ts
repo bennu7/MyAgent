@@ -118,16 +118,16 @@ export function useChatPanelActions({
     [refs.scrollRafRef, refs.scrollContainerRef, syncScrollButtonVisibility]
   )
 
-  const handleClearHistory = async () => {
+  const handleClearHistory = useCallback(async () => {
     if (activeSessionId) {
       await clearHistory(activeSessionId)
       setMessages([])
       setLastTokenUsage(activeSessionId, null)
       refreshTokenBase()
     }
-  }
+  }, [activeSessionId, clearHistory, setMessages, setLastTokenUsage, refreshTokenBase])
 
-  const handleCompactCommand = async () => {
+  const handleCompactCommand = useCallback(async () => {
     if (!activeSessionId || !activeProject?.id || !activeAgent?.id) return
 
     const { setSessionRunning } = useChatSessionStore.getState()
@@ -170,102 +170,129 @@ export function useChatPanelActions({
       setSessionRunning(activeSessionId, false)
       setManualCompactingSessions((prev) => ({ ...prev, [activeSessionId]: false }))
     }
-  }
+  }, [
+    activeSessionId,
+    activeProject?.id,
+    activeAgent?.id,
+    selectedModel,
+    handleScrollToBottom,
+    loadHistory,
+    setMessages,
+    refreshTokenBase
+  ])
 
-  const handleEditMessage = async (
-    messageId: string,
-    newContent: string,
-    attachments?: ImageAttachment[]
-  ) => {
-    if (isManualCompacting || !activeSessionId) return
+  const handleEditMessage = useCallback(
+    async (messageId: string, newContent: string, attachments?: ImageAttachment[]) => {
+      if (isManualCompacting || !activeSessionId) return
 
-    const trimmed = newContent.trim()
-    const hasAttachments = attachments && attachments.length > 0
-    if (!trimmed && !hasAttachments) return
+      const trimmed = newContent.trim()
+      const hasAttachments = attachments && attachments.length > 0
+      if (!trimmed && !hasAttachments) return
 
-    try {
-      const res = await window.api.conversation.editAndTruncate({
-        sessionId: activeSessionId,
-        messageId
-      })
+      try {
+        const res = await window.api.conversation.editAndTruncate({
+          sessionId: activeSessionId,
+          messageId
+        })
 
-      if (!res.success) {
+        if (!res.success) {
+          const errorMsg: Message = {
+            id: crypto.randomUUID(),
+            role: 'assistant',
+            content: `Error: ${res.error || 'Failed to edit message.'}`,
+            agentName: 'System',
+            timestamp: new Date()
+          }
+          setMessages((prev) => [...prev, errorMsg])
+          return
+        }
+
+        const history = await loadHistory(activeSessionId)
+        setMessages(history)
+
+        const lastAssistantMsg = [...history]
+          .reverse()
+          .find(
+            (msg) =>
+              msg.role === 'assistant' &&
+              msg.inputTokens !== undefined &&
+              msg.outputTokens !== undefined
+          )
+        if (lastAssistantMsg) {
+          setLastTokenUsage(activeSessionId, {
+            inputTokens: lastAssistantMsg.inputTokens!,
+            outputTokens: lastAssistantMsg.outputTokens!
+          })
+        } else {
+          setLastTokenUsage(activeSessionId, null)
+        }
+
+        refreshTokenBase()
+        if (refs.forceScrollOnNextMessageRef.current !== undefined) {
+          ;(refs.forceScrollOnNextMessageRef as any).current = true
+        }
+        await handleSend(trimmed, () => {}, attachments)
+      } catch (err: unknown) {
+        const errMsg = err instanceof Error ? err.message : 'Unknown error'
+        console.error('Failed to edit message:', err)
         const errorMsg: Message = {
           id: crypto.randomUUID(),
           role: 'assistant',
-          content: `Error: ${res.error || 'Failed to edit message.'}`,
+          content: `Error: ${errMsg}`,
           agentName: 'System',
           timestamp: new Date()
         }
         setMessages((prev) => [...prev, errorMsg])
+      }
+    },
+    [
+      isManualCompacting,
+      activeSessionId,
+      loadHistory,
+      setMessages,
+      setLastTokenUsage,
+      refreshTokenBase,
+      refs.forceScrollOnNextMessageRef,
+      handleSend
+    ]
+  )
+
+  const handleSendMessage = useCallback(
+    (overrideVal?: string, attachmentsToSend?: any[]) => {
+      const rawVal = overrideVal !== undefined ? overrideVal : input
+      const trimmed = rawVal.trim()
+      if (trimmed.startsWith('/')) {
+        if (trimmed === '/compact') {
+          setInput('')
+          handleCompactCommand()
+        } else {
+          const errorMsg: Message = {
+            id: crypto.randomUUID(),
+            role: 'assistant',
+            content: `Error: Command "${trimmed}" not recognized. Currently only /compact is supported.`,
+            agentName: 'System',
+            timestamp: new Date()
+          }
+          setMessages((prev) => [...prev, errorMsg])
+          setInput('')
+        }
         return
       }
 
-      const history = await loadHistory(activeSessionId)
-      setMessages(history)
-
-      const lastAssistantMsg = [...history]
-        .reverse()
-        .find(
-          (msg) =>
-            msg.role === 'assistant' &&
-            msg.inputTokens !== undefined &&
-            msg.outputTokens !== undefined
-        )
-      if (lastAssistantMsg) {
-        setLastTokenUsage(activeSessionId, {
-          inputTokens: lastAssistantMsg.inputTokens!,
-          outputTokens: lastAssistantMsg.outputTokens!
-        })
-      } else {
-        setLastTokenUsage(activeSessionId, null)
-      }
-
-      refreshTokenBase()
+      handleSend(rawVal, () => setInput(''), attachmentsToSend)
       if (refs.forceScrollOnNextMessageRef.current !== undefined) {
         ;(refs.forceScrollOnNextMessageRef as any).current = true
       }
-      await handleSend(trimmed, () => {}, attachments)
-    } catch (err: unknown) {
-      const errMsg = err instanceof Error ? err.message : 'Unknown error'
-      console.error('Failed to edit message:', err)
-      const errorMsg: Message = {
-        id: crypto.randomUUID(),
-        role: 'assistant',
-        content: `Error: ${errMsg}`,
-        agentName: 'System',
-        timestamp: new Date()
-      }
-      setMessages((prev) => [...prev, errorMsg])
-    }
-  }
-
-  const handleSendMessage = (overrideVal?: string, attachmentsToSend?: any[]) => {
-    const rawVal = overrideVal !== undefined ? overrideVal : input
-    const trimmed = rawVal.trim()
-    if (trimmed.startsWith('/')) {
-      if (trimmed === '/compact') {
-        setInput('')
-        handleCompactCommand()
-      } else {
-        const errorMsg: Message = {
-          id: crypto.randomUUID(),
-          role: 'assistant',
-          content: `Error: Command "${trimmed}" not recognized. Currently only /compact is supported.`,
-          agentName: 'System',
-          timestamp: new Date()
-        }
-        setMessages((prev) => [...prev, errorMsg])
-        setInput('')
-      }
-      return
-    }
-
-    handleSend(rawVal, () => setInput(''), attachmentsToSend)
-    if (refs.forceScrollOnNextMessageRef.current !== undefined) {
-      ;(refs.forceScrollOnNextMessageRef as any).current = true
-    }
-  }
+    },
+    [
+      input,
+      setInput,
+      handleCompactCommand,
+      setMessages,
+      handleSend,
+      refs.forceScrollOnNextMessageRef
+    ]
+  )
 
   const fetchMoreHistory = useCallback(async () => {
     if (!activeSessionId || isFetchingMore || !hasMore || messages.length === 0) return

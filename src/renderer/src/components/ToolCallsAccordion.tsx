@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, memo } from 'react'
 import { Check, ChevronDown, ChevronRight, Copy, Wrench } from 'lucide-react'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from './ui/collapsible'
 import { HorizontalOverflow } from './ui/horizontal-overflow'
@@ -77,7 +77,7 @@ function ToolDetailBlock({ label, value }: { label: string; value: unknown }): R
   )
 }
 
-export default function ToolCallsAccordion({
+const ToolCallsAccordion = memo(function ToolCallsAccordion({
   toolCalls,
   isStreaming = false
 }: Props): React.JSX.Element {
@@ -238,4 +238,6 @@ export default function ToolCallsAccordion({
       </CollapsibleContent>
     </Collapsible>
   )
-}
+})
+
+export default ToolCallsAccordion

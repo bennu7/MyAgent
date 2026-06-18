@@ -1,4 +1,4 @@
-import React, { useState } from 'react'
+import React, { useState, useCallback, memo } from 'react'
 import MessageItem from './MessageItem'
 import { Message, ToolCall, ImageAttachment } from '../../types/chat'
 import { AlertTriangle, Loader2, X } from 'lucide-react'
@@ -21,7 +21,7 @@ interface Props {
   isFetchingMore?: boolean
 }
 
-export default function ChatMessageList({
+const ChatMessageList = memo(function ChatMessageList({
   messages,
   toolCallsMap,
   isLoading,
@@ -42,6 +42,11 @@ export default function ChatMessageList({
   const queuedMessagesBySession = useChatSessionStore((s) => s.queuedMessagesBySession)
   const setQueuedMessage = useChatSessionStore((s) => s.setQueuedMessage)
   const queuedMessage = activeSessionId ? queuedMessagesBySession[activeSessionId] : undefined
+
+  const handlePreviewImage = useCallback((src: string, alt?: string) => {
+    setPreviewImage({ src, alt })
+  }, [])
+
   return (
     <div
       key={activeProjectId ?? 'no-project'}
@@ -97,12 +102,12 @@ export default function ChatMessageList({
 
       {messages.map((msg) => (
         <MessageItem
-          key={msg.id}
+          key={msg.tempId || msg.id}
           msg={msg}
-          toolCalls={toolCallsMap[msg.id]}
+          toolCalls={toolCallsMap[msg.id] || (msg.tempId ? toolCallsMap[msg.tempId] : undefined)}
           isLoading={isLoading}
           onEditMessage={onEditMessage}
-          onPreviewImage={(src, alt) => setPreviewImage({ src, alt })}
+          onPreviewImage={handlePreviewImage}
         />
       ))}
 
@@ -173,4 +178,6 @@ export default function ChatMessageList({
       )}
     </div>
   )
-}
+})
+
+export default ChatMessageList
