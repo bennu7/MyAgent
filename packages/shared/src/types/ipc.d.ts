@@ -163,7 +163,7 @@ export interface IpcApi {
         toolName: string
         toolArgs: Record<string, unknown>
         messageId: string
-        status: 'completed' | 'failed'
+        status: 'completed' | 'skipped' | 'failed'
         result: unknown
         durationMs: number
         resultSizeBytes: number
@@ -392,7 +392,7 @@ export interface IpcApi {
       toolName: string
       toolArgs: Record<string, unknown>
       toolResult?: unknown
-      status: 'executing' | 'completed' | 'failed'
+      status: 'executing' | 'completed' | 'skipped' | 'failed'
       durationMs?: number
       resultSizeBytes?: number
     }) => Promise<{ success: boolean }>

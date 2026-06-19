@@ -179,7 +179,7 @@ export function stableStringify(obj: any): string {
  * Normalizes file-path-like strings so logically identical paths compare equal
  * (e.g. "./src/x.ts", "src/x.ts", and "src/x.ts/" all collapse to "src/x.ts").
  */
-function normalizePathValue(value: string): string {
+export function normalizePathValue(value: string): string {
   return value
     .trim()
     .replace(/\\/g, '/')
@@ -207,9 +207,10 @@ export function normalizeToolArgsForDedup(name: string, args: Record<string, unk
     }
   }
 
-  // searchCode queries: ignore whitespace and case differences.
-  if (name === 'searchCode' && typeof normalized.query === 'string') {
-    normalized.query = normalized.query.trim().replace(/\s+/g, ' ').toLowerCase()
+  // searchCode & grepFile patterns: ignore whitespace and case differences.
+  const isSearchTool = name === 'searchCode' || name === 'grepFile'
+  if (isSearchTool && typeof normalized.pattern === 'string') {
+    normalized.pattern = normalized.pattern.trim().replace(/\s+/g, ' ').toLowerCase()
   }
 
   return stableStringify(normalized)

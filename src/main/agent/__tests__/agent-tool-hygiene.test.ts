@@ -1,0 +1,767 @@
+import { vi, describe, expect, it, beforeEach } from 'vitest'
+import { dispatchToolCalls } from '../agent-tool-dispatch'
+import type { AgentExecutionContext } from '../agent-executor-context'
+import type { ToolCall } from '../../providers/types'
+
+// Mock database
+vi.mock('../../db', () => ({
+  default: {
+    prepare: vi.fn().mockImplementation((query: string) => {
+      return {
+        get: vi.fn().mockImplementation(() => {
+          if (query.includes('FROM agents WHERE id = ?')) {
+            return {
+              safety_mode: 'autonomous',
+              permissions: JSON.stringify({ terminal: true, write: true, delete: true })
+            }
+          }
+          if (query.includes('mcp-enabled-context7')) {
+            return { value: 'true' }
+          }
+          return undefined
+        }),
+        all: vi.fn().mockReturnValue([]),
+        run: vi.fn().mockReturnValue({ changes: 1 })
+      }
+    })
+  }
+}))
+
+// Mock logger
+vi.mock('../../logger', () => ({
+  logToolCall: vi.fn(),
+  logToolResult: vi.fn()
+}))
+
+// Mock terminal safety
+vi.mock('../../terminal/terminal-safety', () => ({
+  classifyCommand: vi.fn().mockReturnValue({ safety: 'safe' })
+}))
+
+// Mock agent session
+vi.mock('../agent-session', () => ({
+  agentSessionManager: {
+    isCancelled: vi.fn().mockReturnValue(false)
+  }
+}))
+
+// Mock tool registry to return successful execution responses by default
+const mockExecute = vi.fn()
+vi.mock('../../tools/tool-registry', () => ({
+  toolRegistry: {
+    execute: (...args: any[]) => mockExecute(...args),
+    list: vi.fn().mockReturnValue([])
+  }
+}))
+
+describe('Agent Tool Call Hygiene & Redundancy Controls (Phase 3A)', () => {
+  let context: AgentExecutionContext
+
+  const createMockContext = (overrides = {}): AgentExecutionContext => {
+    return {
+      event: { emit: vi.fn() },
+      agentId: 'test-agent',
+      prompt: 'test prompt',
+      selectedModel: 'test-model',
+      messageId: 'test-message-id',
+      maxSteps: 10,
+      systemPrompt: 'test system prompt',
+      projectPath: '/mock/project',
+      useEnglishPrompt: true,
+      providerId: 'gemini',
+      steps: 1,
+      stoppedReason: 'completed',
+      fullResponse: '',
+      webBudget: {
+        rounds: 0,
+        seenQueries: new Set(),
+        seenUrls: new Set()
+      },
+      executedToolCalls: [],
+      duplicateToolCallCount: 0,
+      lastToolResultsForFallback: [],
+      searchToolCount: 0,
+      maxSearchQuota: 10,
+      reasoningParts: [],
+      reasoningChars: 0,
+      reasoningSequence: 1,
+      totalUsage: { inputTokens: 0, outputTokens: 0 },
+      messages: [],
+      readRangeHistory: [],
+      writeHistory: [],
+      locatedTargets: new Map(),
+      searchHistory: [],
+      ...overrides
+    }
+  }
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    context = createMockContext()
+    mockExecute.mockResolvedValue({ success: true })
+  })
+
+  describe('Scope-aware search intent checks', () => {
+    const searchRecord = {
+      directory: 'src',
+      pattern: 'api_key',
+      matchedFiles: ['src/config.ts'],
+      step: 1,
+      scopeIntent: 'primary' as const,
+      resultIntent: 'files_only' as const
+    }
+
+    it('skips a model-generated narrower search already covered by a successful search', async () => {
+      context.projectId = 'test-project'
+      context.searchHistory.push(searchRecord)
+
+      const result = await dispatchToolCalls(context, [
+        {
+          id: 'call-1',
+          name: 'searchCode',
+          args: {
+            pattern: 'API_KEY',
+            directory: 'src/main',
+            scopeIntent: 'primary',
+            resultIntent: 'files_only'
+          }
+        }
+      ])
+
+      expect(result.toolResults[0].result).toMatchObject({
+        skipped: true,
+        reason: 'covered_by_search'
+      })
+      expect(result.toolCallsToSave[0].status).toBe('skipped')
+      expect(context.event.emit).toHaveBeenCalledWith(
+        'agent:tool-call-complete',
+        expect.objectContaining({ status: 'skipped' })
+      )
+      expect(mockExecute).not.toHaveBeenCalled()
+    })
+
+    it('allows an explicit user-requested narrower search after a broader search', async () => {
+      context.searchHistory.push(searchRecord)
+
+      const result = await dispatchToolCalls(context, [
+        {
+          id: 'call-1',
+          name: 'searchCode',
+          args: {
+            pattern: 'API_KEY',
+            directory: 'src/main',
+            scopeIntent: 'user_requested_repeat',
+            resultIntent: 'files_only'
+          }
+        }
+      ])
+
+      expect(result.toolResults[0].result.skipped).toBeUndefined()
+      expect(mockExecute).toHaveBeenCalledTimes(1)
+    })
+
+    it('allows broad and explicit narrow searches in the same parallel batch', async () => {
+      mockExecute
+        .mockResolvedValueOnce({ files: ['src/main.ts'], pattern: 'API_KEY', count: 1 })
+        .mockResolvedValueOnce({ files: ['src/main.ts'], pattern: 'API_KEY', count: 1 })
+
+      const result = await dispatchToolCalls(context, [
+        {
+          id: 'call-root',
+          name: 'searchCode',
+          args: {
+            pattern: 'API_KEY',
+            directory: '.',
+            scopeIntent: 'primary',
+            resultIntent: 'files_only'
+          }
+        },
+        {
+          id: 'call-src',
+          name: 'searchCode',
+          args: {
+            pattern: 'API_KEY',
+            directory: 'src',
+            scopeIntent: 'user_requested_repeat',
+            resultIntent: 'files_only'
+          }
+        }
+      ])
+
+      expect(result.toolResults).toHaveLength(2)
+      expect(result.toolResults.every((toolResult) => !toolResult.result.skipped)).toBe(true)
+      expect(mockExecute).toHaveBeenCalledTimes(2)
+
+      const followUp = await dispatchToolCalls(context, [
+        {
+          id: 'call-grep',
+          name: 'grepFile',
+          args: { path: 'src/main.ts', pattern: 'API_KEY', context_lines: 2 }
+        }
+      ])
+
+      expect(followUp.toolResults[0].result).toMatchObject({
+        skipped: true,
+        reason: 'search_result_sufficient'
+      })
+      expect(mockExecute).toHaveBeenCalledTimes(2)
+    })
+
+    it('allows the same pattern in a sibling directory', async () => {
+      context.searchHistory.push({ ...searchRecord, directory: 'src/main' })
+
+      const result = await dispatchToolCalls(context, [
+        {
+          id: 'call-1',
+          name: 'searchCode',
+          args: {
+            pattern: 'API_KEY',
+            directory: 'src/renderer',
+            scopeIntent: 'primary',
+            resultIntent: 'files_only'
+          }
+        }
+      ])
+
+      expect(result.toolResults[0].result.skipped).toBeUndefined()
+      expect(mockExecute).toHaveBeenCalledTimes(1)
+    })
+
+    it('returns Indonesian skip guidance', async () => {
+      context.useEnglishPrompt = false
+      context.searchHistory.push(searchRecord)
+
+      const result = await dispatchToolCalls(context, [
+        {
+          id: 'call-1',
+          name: 'searchCode',
+          args: {
+            pattern: 'API_KEY',
+            directory: 'src/main',
+            scopeIntent: 'primary',
+            resultIntent: 'files_only'
+          }
+        }
+      ])
+
+      expect(result.toolResults[0].result.message).toContain('Pencarian ini dilewati')
+    })
+  })
+
+  describe('Intent-aware listFiles coverage checks', () => {
+    it('blocks search_followup inside a directory already covered by successful searchCode', async () => {
+      context.searchHistory.push({
+        directory: 'src',
+        pattern: 'deprecated_api',
+        matchedFiles: ['src/run-tests.ts', 'src/docs/test-scenarios.md'],
+        step: 1,
+        scopeIntent: 'primary',
+        resultIntent: 'files_only'
+      })
+
+      const result = await dispatchToolCalls(context, [
+        {
+          id: 'call-1',
+          name: 'listFiles',
+          args: { directory: 'src/auth', purpose: 'search_followup' }
+        }
+      ])
+
+      expect(result.toolResults[0].result).toMatchObject({
+        skipped: true,
+        reason: 'covered_by_search'
+      })
+      expect(mockExecute).not.toHaveBeenCalled()
+      expect(context.searchToolCount).toBe(0)
+      expect(context.duplicateToolCallCount).toBe(0)
+      expect(context.executedToolCalls).toEqual([])
+
+      const repeatedResult = await dispatchToolCalls(context, [
+        {
+          id: 'call-2',
+          name: 'listFiles',
+          args: { directory: 'src/auth', purpose: 'search_followup' }
+        }
+      ])
+
+      expect(repeatedResult.toolResults[0].result.reason).toBe('covered_by_search')
+      expect(context.duplicateToolCallCount).toBe(0)
+    })
+
+    it.each(['structure', 'existence_check'])(
+      'allows %s purpose after searchCode covered the directory',
+      async (purpose) => {
+        context.searchHistory.push({
+          directory: 'src',
+          pattern: 'deprecated_api',
+          matchedFiles: ['src/main.ts'],
+          step: 1,
+          scopeIntent: 'primary',
+          resultIntent: 'files_only'
+        })
+
+        const result = await dispatchToolCalls(context, [
+          {
+            id: 'call-1',
+            name: 'listFiles',
+            args: { directory: 'src', purpose }
+          }
+        ])
+
+        expect(result.toolResults[0].result.error).toBeUndefined()
+        expect(mockExecute).toHaveBeenCalledTimes(1)
+      }
+    )
+
+    it('allows search_followup in a sibling directory with a similar path prefix', async () => {
+      context.searchHistory.push({
+        directory: 'src/app',
+        pattern: 'deprecated_api',
+        matchedFiles: ['src/app/main.ts'],
+        step: 1,
+        scopeIntent: 'primary',
+        resultIntent: 'files_only'
+      })
+
+      const result = await dispatchToolCalls(context, [
+        {
+          id: 'call-1',
+          name: 'listFiles',
+          args: { directory: 'src/application', purpose: 'search_followup' }
+        }
+      ])
+
+      expect(result.toolResults[0].result.error).toBeUndefined()
+      expect(mockExecute).toHaveBeenCalledTimes(1)
+    })
+
+    it('records a successful empty search so repeated searches can still be skipped', async () => {
+      mockExecute.mockResolvedValueOnce({ files: [], pattern: 'missing', count: 0 })
+
+      await dispatchToolCalls(context, [
+        {
+          id: 'call-search',
+          name: 'searchCode',
+          args: {
+            directory: 'src',
+            pattern: 'missing',
+            scopeIntent: 'primary',
+            resultIntent: 'files_only'
+          }
+        }
+      ])
+
+      expect(context.searchHistory).toHaveLength(1)
+      expect(context.searchHistory[0].matchedFiles).toEqual([])
+    })
+
+    it('records successful searchCode coverage and blocks a later follow-up listing', async () => {
+      mockExecute.mockResolvedValueOnce({
+        files: ['src/main.ts'],
+        pattern: 'deprecated_api',
+        count: 1
+      })
+
+      await dispatchToolCalls(context, [
+        {
+          id: 'call-search',
+          name: 'searchCode',
+          args: {
+            directory: 'src',
+            pattern: 'deprecated_api',
+            scopeIntent: 'primary',
+            resultIntent: 'files_only'
+          }
+        }
+      ])
+
+      expect(context.searchHistory).toEqual([
+        {
+          directory: 'src',
+          pattern: 'deprecated_api',
+          matchedFiles: ['src/main.ts'],
+          step: 2,
+          scopeIntent: 'primary',
+          resultIntent: 'files_only'
+        }
+      ])
+
+      const result = await dispatchToolCalls(context, [
+        {
+          id: 'call-list',
+          name: 'listFiles',
+          args: { directory: 'src/services', purpose: 'search_followup' }
+        }
+      ])
+
+      expect(result.toolResults.at(-1)?.result.reason).toBe('covered_by_search')
+      expect(mockExecute).toHaveBeenCalledTimes(1)
+    })
+  })
+
+  describe('Overlapping readFileLines range checks', () => {
+    it('blocks readFileLines if the requested range is fully contained in a range already read', async () => {
+      context.readRangeHistory.push({
+        path: 'src/main.ts',
+        startLine: 10,
+        endLine: 50,
+        step: 2
+      })
+
+      const toolCalls: ToolCall[] = [
+        {
+          id: 'call-1',
+          name: 'readFileLines',
+          args: { path: 'src/main.ts', startLine: 20, endLine: 40 }
+        }
+      ]
+
+      const result = await dispatchToolCalls(context, toolCalls)
+
+      expect(result.toolResults[0].result.skipped).toBe(true)
+      expect(result.toolResults[0].result.message).toContain(
+        'is fully contained within a range already read'
+      )
+      expect(mockExecute).not.toHaveBeenCalled()
+    })
+
+    it('allows readFileLines if the requested range extends beyond the past range', async () => {
+      context.readRangeHistory.push({
+        path: 'src/main.ts',
+        startLine: 10,
+        endLine: 50,
+        step: 2
+      })
+
+      const toolCalls: ToolCall[] = [
+        {
+          id: 'call-1',
+          name: 'readFileLines',
+          args: { path: 'src/main.ts', startLine: 5, endLine: 30 }
+        }
+      ]
+
+      const result = await dispatchToolCalls(context, toolCalls)
+
+      expect(result.toolResults[0].result.error).toBeUndefined()
+      expect(mockExecute).toHaveBeenCalledTimes(1)
+    })
+
+    it('allows readFileLines if the requested range is on a different file path', async () => {
+      context.readRangeHistory.push({
+        path: 'src/main.ts',
+        startLine: 10,
+        endLine: 50,
+        step: 2
+      })
+
+      const toolCalls: ToolCall[] = [
+        {
+          id: 'call-1',
+          name: 'readFileLines',
+          args: { path: 'src/utils.ts', startLine: 20, endLine: 40 }
+        }
+      ]
+
+      const result = await dispatchToolCalls(context, toolCalls)
+
+      expect(result.toolResults[0].result.error).toBeUndefined()
+      expect(mockExecute).toHaveBeenCalledTimes(1)
+    })
+
+    it('returns Indonesian error messages for range overlap when useEnglishPrompt is false', async () => {
+      context.useEnglishPrompt = false
+      context.readRangeHistory.push({
+        path: 'src/main.ts',
+        startLine: 10,
+        endLine: 50,
+        step: 2
+      })
+
+      const toolCalls: ToolCall[] = [
+        {
+          id: 'call-1',
+          name: 'readFileLines',
+          args: { path: 'src/main.ts', startLine: 20, endLine: 40 }
+        }
+      ]
+
+      const result = await dispatchToolCalls(context, toolCalls)
+      expect(result.toolResults[0].result.message).toContain('sudah sepenuhnya dibaca')
+    })
+  })
+
+  describe('Post-patch Verification read blocking', () => {
+    it('blocks reading a file immediately after it was successfully written', async () => {
+      context.writeHistory.push({
+        path: 'src/main.ts',
+        toolName: 'patchFile',
+        success: true,
+        step: 2
+      })
+
+      // Try calling readFile
+      const toolCalls: ToolCall[] = [
+        {
+          id: 'call-1',
+          name: 'readFile',
+          args: { path: 'src/main.ts' }
+        }
+      ]
+
+      const result = await dispatchToolCalls(context, toolCalls)
+
+      expect(result.toolResults[0].result.skipped).toBe(true)
+      expect(result.toolResults[0].result.message).toContain('successfully modified in step')
+      expect(mockExecute).not.toHaveBeenCalled()
+    })
+
+    it('allows reading a file if previous write failed', async () => {
+      context.writeHistory.push({
+        path: 'src/main.ts',
+        toolName: 'patchFile',
+        success: false,
+        step: 2
+      })
+
+      const toolCalls: ToolCall[] = [
+        {
+          id: 'call-1',
+          name: 'readFile',
+          args: { path: 'src/main.ts' }
+        }
+      ]
+
+      const result = await dispatchToolCalls(context, toolCalls)
+
+      expect(result.toolResults[0].result.error).toBeUndefined()
+      expect(mockExecute).toHaveBeenCalledTimes(1)
+    })
+
+    it('allows reading a different file after a successful write', async () => {
+      context.writeHistory.push({
+        path: 'src/main.ts',
+        toolName: 'patchFile',
+        success: true,
+        step: 2
+      })
+
+      const toolCalls: ToolCall[] = [
+        {
+          id: 'call-1',
+          name: 'readFile',
+          args: { path: 'src/utils.ts' }
+        }
+      ]
+
+      const result = await dispatchToolCalls(context, toolCalls)
+
+      expect(result.toolResults[0].result.error).toBeUndefined()
+      expect(mockExecute).toHaveBeenCalledTimes(1)
+    })
+
+    it('returns Indonesian error messages for verification block when useEnglishPrompt is false', async () => {
+      context.useEnglishPrompt = false
+      context.writeHistory.push({
+        path: 'src/main.ts',
+        toolName: 'patchFile',
+        success: true,
+        step: 2
+      })
+
+      const toolCalls: ToolCall[] = [
+        {
+          id: 'call-1',
+          name: 'readFile',
+          args: { path: 'src/main.ts' }
+        }
+      ]
+
+      const result = await dispatchToolCalls(context, toolCalls)
+      expect(result.toolResults[0].result.message).toContain('telah berhasil dimodifikasi')
+    })
+  })
+
+  describe('Recording tool call successes in history', () => {
+    it('records successfully located targets in locatedTargets Map for grepFile', async () => {
+      mockExecute.mockResolvedValue({
+        matches: [{ line: 15, is_match: true }],
+        path: 'src/main.ts'
+      })
+
+      const toolCalls: ToolCall[] = [
+        {
+          id: 'call-1',
+          name: 'grepFile',
+          args: { pattern: 'my-search-key', path: 'src/main.ts' }
+        }
+      ]
+
+      await dispatchToolCalls(context, toolCalls)
+
+      const targets = context.locatedTargets.get('my-search-key')
+      expect(targets).toBeDefined()
+      expect(targets?.length).toBe(1)
+      expect(targets?.[0]).toEqual({
+        path: 'src/main.ts',
+        line: 15,
+        step: 2 // context.steps was 1, so step is context.steps + 1 = 2
+      })
+    })
+
+    it('records successfully read line ranges in readRangeHistory', async () => {
+      const toolCalls: ToolCall[] = [
+        {
+          id: 'call-1',
+          name: 'readFileLines',
+          args: { path: 'src/main.ts', startLine: 10, endLine: 25 }
+        }
+      ]
+
+      await dispatchToolCalls(context, toolCalls)
+
+      expect(context.readRangeHistory.length).toBe(1)
+      expect(context.readRangeHistory[0]).toEqual({
+        path: 'src/main.ts',
+        startLine: 10,
+        endLine: 25,
+        step: 2
+      })
+    })
+
+    it('records successful write operations in writeHistory', async () => {
+      const toolCalls: ToolCall[] = [
+        {
+          id: 'call-1',
+          name: 'patchFile',
+          args: { path: 'src/main.ts' }
+        }
+      ]
+
+      await dispatchToolCalls(context, toolCalls)
+
+      expect(context.writeHistory.length).toBe(1)
+      expect(context.writeHistory[0]).toEqual({
+        path: 'src/main.ts',
+        toolName: 'patchFile',
+        success: true,
+        step: 2
+      })
+    })
+  })
+
+  describe('Parallel execution hygiene & reservation', () => {
+    it('blocks overlapping readFileLines in the same parallel batch and reserves range', async () => {
+      const toolCalls: ToolCall[] = [
+        {
+          id: 'call-1',
+          name: 'readFileLines',
+          args: { path: 'src/main.ts', startLine: 1, endLine: 50 }
+        },
+        {
+          id: 'call-2',
+          name: 'readFileLines',
+          args: { path: 'src/main.ts', startLine: 10, endLine: 40 }
+        }
+      ]
+
+      const result = await dispatchToolCalls(context, toolCalls)
+
+      // The first call should not be blocked and should be executed
+      expect(result.toolResults[0].result.error).toBeUndefined()
+      // The second call should be blocked since it overlaps with the first one in the same batch
+      expect(result.toolResults[1].result.skipped).toBe(true)
+      expect(result.toolResults[1].result.message).toContain(
+        'is fully contained within a range already read'
+      )
+    })
+  })
+
+  describe('Post-patch Verification writeHistory aging', () => {
+    it('blocks reading a file immediately (step diff <= 2) but allows it after aging', async () => {
+      context.steps = 5 // Current step is step 5 (1-based is step 6)
+      context.writeHistory.push({
+        path: 'src/main.ts',
+        toolName: 'patchFile',
+        success: true,
+        step: 6 // written at step 6
+      })
+
+      // Try reading at step 6 (current step = 6, diff = 0) -> Blocked
+      context.steps = 5 // context.steps + 1 = 6
+      context.executedToolCalls = []
+      const resultBlocked = await dispatchToolCalls(context, [
+        { id: 'call-1', name: 'readFile', args: { path: 'src/main.ts' } }
+      ])
+      expect(resultBlocked.toolResults[0].result.skipped).toBe(true)
+
+      // Try reading at step 8 (current step = 8, diff = 2) -> Blocked
+      context.steps = 7 // context.steps + 1 = 8
+      context.executedToolCalls = []
+      const resultBlocked2 = await dispatchToolCalls(context, [
+        { id: 'call-2', name: 'readFile', args: { path: 'src/main.ts' } }
+      ])
+      expect(resultBlocked2.toolResults[0].result.skipped).toBe(true)
+
+      // Try reading at step 9 (current step = 9, diff = 3) -> Allowed
+      context.steps = 8 // context.steps + 1 = 9
+      context.executedToolCalls = []
+      const resultAllowed = await dispatchToolCalls(context, [
+        { id: 'call-3', name: 'readFile', args: { path: 'src/main.ts' } }
+      ])
+      expect(resultAllowed.toolResults[0].result.error).toBeUndefined()
+    })
+  })
+
+  describe('searchCode result sufficiency', () => {
+    it('skips grepFile after files_only search but allows it after match_context search', async () => {
+      context.searchHistory.push({
+        directory: 'src',
+        pattern: 'my-pattern',
+        matchedFiles: ['/mock/project/src/main.ts'],
+        step: 1,
+        scopeIntent: 'primary',
+        resultIntent: 'files_only'
+      })
+
+      const skippedResult = await dispatchToolCalls(context, [
+        { id: 'call-1', name: 'grepFile', args: { pattern: 'my-pattern', path: 'src/main.ts' } }
+      ])
+
+      expect(skippedResult.toolResults[0].result).toMatchObject({
+        skipped: true,
+        reason: 'search_result_sufficient'
+      })
+      expect(mockExecute).not.toHaveBeenCalled()
+
+      context.searchHistory[0].resultIntent = 'match_context'
+      const allowedResult = await dispatchToolCalls(context, [
+        { id: 'call-2', name: 'grepFile', args: { pattern: 'my-pattern', path: 'src/main.ts' } }
+      ])
+
+      expect(allowedResult.toolResults[0].result.skipped).toBeUndefined()
+      expect(mockExecute).toHaveBeenCalledTimes(1)
+    })
+  })
+
+  describe('grepFile similar search path check', () => {
+    it('blocks grepFile if exact same file path is searched, but allows on different file paths', async () => {
+      context.executedToolCalls.push({
+        name: 'grepFile',
+        args: JSON.stringify({ pattern: 'my-pattern', path: 'src/main.ts' })
+      })
+
+      // Try searching same file -> Blocked
+      const resultBlocked = await dispatchToolCalls(context, [
+        { id: 'call-1', name: 'grepFile', args: { pattern: 'my-pattern', path: 'src/main.ts' } }
+      ])
+      expect(resultBlocked.toolResults[0].result.skipped).toBe(true)
+
+      // Try searching different file -> Allowed
+      const resultAllowed = await dispatchToolCalls(context, [
+        { id: 'call-2', name: 'grepFile', args: { pattern: 'my-pattern', path: 'src/utils.ts' } }
+      ])
+      expect(resultAllowed.toolResults[0].result.error).toBeUndefined()
+    })
+  })
+})

@@ -54,7 +54,7 @@ export interface SaveToolCallInput {
   toolName: string
   toolArgs: Record<string, unknown>
   toolResult?: unknown
-  status: string
+  status: 'executing' | 'completed' | 'skipped' | 'failed'
   durationMs?: number
   resultSizeBytes?: number
   agentTier?: string

@@ -33,22 +33,28 @@ const FILESYSTEM_TOOLS: ToolDefinition[] = [
   {
     name: 'listFiles',
     description:
-      'List files and folders within a directory. Use this to explore the project structure.',
+      'List one level of files and folders within a directory. Declare whether the result is needed for structural exploration, an existence check, or a follow-up to a prior content search. Do not use search_followup after searchCode already covered the same directory tree.',
     parameters: {
       type: 'object',
       properties: {
         directory: {
           type: 'string',
           description: 'Path to the directory. Can be absolute or relative to the project root.'
+        },
+        purpose: {
+          type: 'string',
+          enum: ['structure', 'existence_check', 'search_followup'],
+          description:
+            'Reason for listing: structure to inspect directory shape, existence_check to verify a file or folder exists, or search_followup only when checking for additional content-search targets.'
         }
       },
-      required: ['directory']
+      required: ['directory', 'purpose']
     }
   },
   {
     name: 'searchCode',
     description:
-      'Search for text or regex pattern across all files in the project. Useful for finding functions, variables, or specific patterns in code, configs, docs, etc.',
+      'Recursively search for a text or regex pattern and return matching file paths. Declare whether the scope is the primary search or an explicit repeated scope requested by the user, and whether file paths alone are sufficient or match context will be needed afterward.',
     parameters: {
       type: 'object',
       properties: {
@@ -59,9 +65,21 @@ const FILESYSTEM_TOOLS: ToolDefinition[] = [
         directory: {
           type: 'string',
           description: 'Optional: directory to search in. Default: project root.'
+        },
+        scopeIntent: {
+          type: 'string',
+          enum: ['primary', 'user_requested_repeat'],
+          description:
+            'Use primary for the normal search. Use user_requested_repeat only when the user explicitly asks to search the same pattern again in another scope.'
+        },
+        resultIntent: {
+          type: 'string',
+          enum: ['files_only', 'match_context'],
+          description:
+            'Use files_only when the user only needs matching file names. Use match_context when exact lines or usage details will be needed afterward.'
         }
       },
-      required: ['pattern']
+      required: ['pattern', 'scopeIntent', 'resultIntent']
     }
   },
   {
@@ -298,6 +316,13 @@ function handleListFiles(
   args: Record<string, unknown>,
   context: Record<string, unknown>
 ): Record<string, unknown> {
+  const purpose = String(args.purpose ?? '')
+  if (!['structure', 'existence_check', 'search_followup'].includes(purpose)) {
+    return {
+      error: 'Parameter "purpose" must be one of: structure, existence_check, search_followup.'
+    }
+  }
+
   const projectRoot = String(context.projectRoot ?? '')
   if (!projectRoot) return { error: 'Project root is not available' }
 
@@ -360,6 +385,18 @@ function handleSearchCode(
 ): Record<string, unknown> {
   const pattern = String(args.pattern ?? '')
   if (!pattern) return { error: 'Parameter "pattern" is required' }
+  const scopeIntent = String(args.scopeIntent ?? '')
+  if (!['primary', 'user_requested_repeat'].includes(scopeIntent)) {
+    return {
+      error: 'Parameter "scopeIntent" must be one of: primary, user_requested_repeat.'
+    }
+  }
+  const resultIntent = String(args.resultIntent ?? '')
+  if (!['files_only', 'match_context'].includes(resultIntent)) {
+    return {
+      error: 'Parameter "resultIntent" must be one of: files_only, match_context.'
+    }
+  }
 
   const projectRoot = String(context.projectRoot ?? '')
   if (!projectRoot) return { error: 'Project root is not available' }
@@ -432,7 +469,16 @@ function handleSearchCode(
 
   try {
     searchRecursive(safePath)
-    return { files, pattern, count: files.length }
+    return {
+      files,
+      pattern,
+      count: files.length,
+      resultIntent,
+      guidance:
+        resultIntent === 'files_only'
+          ? 'The matching file list is complete for this search scope. Do not call grepFile unless the user requested exact lines or usage context.'
+          : 'Use grepFile only for matched files where exact lines or surrounding context are needed.'
+    }
   } catch (err) {
     return { error: err instanceof Error ? err.message : String(err) }
   }

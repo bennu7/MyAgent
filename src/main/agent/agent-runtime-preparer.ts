@@ -205,7 +205,11 @@ export async function prepareAgentExecutionContext({
     reasoningChars: 0,
     reasoningSequence: 0,
     totalUsage: { inputTokens: 0, outputTokens: 0 },
-    messages
+    messages,
+    readRangeHistory: [],
+    writeHistory: [],
+    locatedTargets: new Map(),
+    searchHistory: []
   }
 
   logAgentRequest(agentId, model, currentPrompt, systemPrompt, toolRegistry.list().length)

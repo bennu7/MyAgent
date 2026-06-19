@@ -148,7 +148,7 @@ describe('Filesystem Tools', () => {
     it('should list files in directory successfully', async () => {
       const result = await toolRegistry.execute(
         'listFiles',
-        { directory: 'subdir' },
+        { directory: 'subdir', purpose: 'structure' },
         { projectRoot: testRoot }
       )
       const res = result as Record<string, any>
@@ -160,11 +160,22 @@ describe('Filesystem Tools', () => {
     it('should fail if target path is a file', async () => {
       const result = await toolRegistry.execute(
         'listFiles',
-        { directory: 'file1.txt' },
+        { directory: 'file1.txt', purpose: 'existence_check' },
         { projectRoot: testRoot }
       )
       expect(result).toHaveProperty('error')
       expect(result.error).toContain('is a file')
+    })
+
+    it('should require a valid listing purpose', async () => {
+      const result = await toolRegistry.execute(
+        'listFiles',
+        { directory: 'subdir' },
+        { projectRoot: testRoot }
+      )
+
+      expect(result).toHaveProperty('error')
+      expect(result.error).toContain('Parameter "purpose"')
     })
   })
 
@@ -172,7 +183,7 @@ describe('Filesystem Tools', () => {
     it('should find text pattern in files successfully', async () => {
       const result = await toolRegistry.execute(
         'searchCode',
-        { pattern: 'pattern' },
+        { pattern: 'pattern', scopeIntent: 'primary', resultIntent: 'files_only' },
         { projectRoot: testRoot }
       )
       const res = result as Record<string, any>
@@ -187,7 +198,7 @@ describe('Filesystem Tools', () => {
     it('should match regex pattern in files successfully', async () => {
       const result = await toolRegistry.execute(
         'searchCode',
-        { pattern: 'function.*helper' },
+        { pattern: 'function.*helper', scopeIntent: 'primary', resultIntent: 'files_only' },
         { projectRoot: testRoot }
       )
       const res = result as Record<string, any>
@@ -201,7 +212,7 @@ describe('Filesystem Tools', () => {
       writeFileSync(join(testRoot, 'invalid_regex_file.txt'), 'function(')
       const result = await toolRegistry.execute(
         'searchCode',
-        { pattern: 'function(' },
+        { pattern: 'function(', scopeIntent: 'primary', resultIntent: 'files_only' },
         { projectRoot: testRoot }
       )
       const res = result as Record<string, any>
@@ -213,7 +224,7 @@ describe('Filesystem Tools', () => {
     it('should ignore excluded directories (node_modules, .git)', async () => {
       const result = await toolRegistry.execute(
         'searchCode',
-        { pattern: 'pattern' },
+        { pattern: 'pattern', scopeIntent: 'primary', resultIntent: 'files_only' },
         { projectRoot: testRoot }
       )
       const res = result as Record<string, any>
@@ -222,6 +233,16 @@ describe('Filesystem Tools', () => {
       // Node modules and git directory files should NOT be in the results
       expect(fileNames).not.toContain(join(testRoot, 'node_modules/ignored.txt'))
       expect(fileNames).not.toContain(join(testRoot, '.git/ignored.txt'))
+    })
+
+    it('should require search scope and result intent', async () => {
+      const result = await toolRegistry.execute(
+        'searchCode',
+        { pattern: 'pattern' },
+        { projectRoot: testRoot }
+      )
+
+      expect(result.error).toContain('scopeIntent')
     })
   })
 

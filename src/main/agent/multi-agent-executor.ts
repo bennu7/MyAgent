@@ -99,7 +99,11 @@ export async function runMultiAgentPipelineIfEnabled({
           reasoningChars: 0,
           reasoningSequence: 1,
           totalUsage: { inputTokens: 0, outputTokens: 0 },
-          messages: []
+          messages: [],
+          readRangeHistory: [],
+          writeHistory: [],
+          locatedTargets: new Map(),
+          searchHistory: []
         }
         const result = await orchestratorCoordinator.runPipeline(
           coordinatorContext,

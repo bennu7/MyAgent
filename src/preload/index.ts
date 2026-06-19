@@ -217,7 +217,7 @@ const api = {
       toolName: string
       toolArgs: Record<string, unknown>
       toolResult?: unknown
-      status: 'executing' | 'completed' | 'failed'
+      status: 'executing' | 'completed' | 'skipped' | 'failed'
       durationMs?: number
       resultSizeBytes?: number
     }) => ipcRenderer.invoke('tool-call:save', data),
