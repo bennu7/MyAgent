@@ -22,6 +22,9 @@ function StatusDot({ status }: { status: ToolCall['status'] }): React.JSX.Elemen
   if (status === 'failed') {
     return <span className="size-1.5 rounded-full bg-destructive" aria-hidden />
   }
+  if (status === 'skipped') {
+    return <span className="size-1.5 rounded-full bg-muted-foreground/60" aria-hidden />
+  }
   return <span className="size-1.5 rounded-full bg-success" aria-hidden />
 }
 
@@ -90,6 +93,7 @@ const ToolCallsAccordion = memo(function ToolCallsAccordion({
   const autoExpandedFailuresRef = useRef<Set<string>>(new Set())
   const latestToolCallId = toolCalls.at(-1)?.id
   const failedCount = toolCalls.filter((tc) => tc.status === 'failed').length
+  const skippedCount = toolCalls.filter((tc) => tc.status === 'skipped').length
 
   // Open while streaming/running
   useEffect(() => {
@@ -164,6 +168,9 @@ const ToolCallsAccordion = memo(function ToolCallsAccordion({
             {toolCalls.length} tool {toolCalls.length === 1 ? 'call' : 'calls'}
           </span>
           {runningCount > 0 && <span className="text-warning">· {runningCount} running</span>}
+          {skippedCount > 0 && (
+            <span className="text-muted-foreground">· {skippedCount} skipped</span>
+          )}
           {failedCount > 0 && <span className="text-destructive">· {failedCount} failed</span>}
           <ChevronDown
             className={`ml-auto size-3.5 shrink-0 transition-transform duration-200 ${
@@ -179,7 +186,7 @@ const ToolCallsAccordion = memo(function ToolCallsAccordion({
           ref={listRef}
           className={`mt-1 space-y-0.5 pr-1 ${
             isLongList
-              ? 'max-h-[min(22rem,45vh)] overflow-y-auto overscroll-contain [scrollbar-gutter:stable]'
+              ? 'max-h-[min(22rem,45vh)] overflow-y-auto overscroll-x-contain [scrollbar-gutter:stable]'
               : ''
           }`}
         >
@@ -211,7 +218,9 @@ const ToolCallsAccordion = memo(function ToolCallsAccordion({
                       ? 'running'
                       : toolCall.status === 'failed'
                         ? 'failed'
-                        : 'completed'}
+                        : toolCall.status === 'skipped'
+                          ? 'skipped'
+                          : 'completed'}
                     {durationLabel ? ` · ${durationLabel}` : ''}
                     {sizeLabel ? ` · ${sizeLabel}` : ''}
                   </span>

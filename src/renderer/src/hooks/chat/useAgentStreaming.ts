@@ -187,7 +187,7 @@ export function useAgentStreaming({
         toolName: string
         toolArgs: Record<string, unknown>
         messageId: string
-        status: 'completed' | 'failed'
+        status: 'completed' | 'skipped' | 'failed'
         result: unknown
         durationMs: number
         resultSizeBytes: number

@@ -28,7 +28,6 @@ export function MessageReasoningBlock({
   const [longPartIds, setLongPartIds] = useState<Set<string>>(new Set())
   const [showAllParts, setShowAllParts] = useState(false)
   const wasThinkingRef = useRef(isThinking)
-  const latestPartId = reasoningParts.at(-1)?.id
   const stepCount = new Set(reasoningParts.map((part) => part.step).filter((step) => step > 0)).size
   const activityCount = stepCount || reasoningParts.length
   const durationLabel = formatResponseDuration(responseDurationMs)
@@ -57,8 +56,8 @@ export function MessageReasoningBlock({
   }, [])
 
   const isPartExpanded = useCallback(
-    (partId: string) => partExpansionOverrides[partId] ?? (isThinking && partId === latestPartId),
-    [isThinking, latestPartId, partExpansionOverrides]
+    (partId: string) => partExpansionOverrides[partId] ?? false,
+    [partExpansionOverrides]
   )
 
   const shouldHideEarlyParts =
@@ -201,6 +200,13 @@ function ReasoningPartSection({
     onCollapsibleChange(part.id, isCollapsible)
   }, [isCollapsible, onCollapsibleChange, part.id])
 
+  useEffect(() => {
+    const content = contentRef.current
+    if (content && isCollapsible && !isExpanded) {
+      content.scrollTop = content.scrollHeight
+    }
+  }, [part.content, isExpanded, isCollapsible])
+
   const label = formatReasoningPartLabel(part)
 
   return (
@@ -246,10 +252,8 @@ function ReasoningPartSection({
 
           <p
             ref={contentRef}
-            className={`max-w-full overflow-x-auto overscroll-contain px-2 py-2 whitespace-pre-wrap text-muted-foreground/90 [overflow-wrap:normal] [scrollbar-gutter:stable] ${
-              isCollapsible && !isExpanded
-                ? 'overflow-x-hidden [display:-webkit-box] [-webkit-box-orient:vertical] [-webkit-line-clamp:8]'
-                : ''
+            className={`max-w-full overflow-x-auto overscroll-x-contain overscroll-y-auto px-2 py-2 whitespace-pre-wrap text-muted-foreground/90 [overflow-wrap:normal] [scrollbar-gutter:stable] ${
+              isCollapsible && !isExpanded ? 'max-h-[140px] overflow-y-auto overflow-x-hidden' : ''
             }`}
           >
             {part.content}
@@ -266,7 +270,7 @@ function ReasoningPartSection({
           </p>
           <p
             ref={contentRef}
-            className="max-w-full overflow-x-auto overscroll-contain whitespace-pre-wrap text-muted-foreground/90 [overflow-wrap:normal] [scrollbar-gutter:stable]"
+            className="max-w-full overflow-x-auto overscroll-x-contain overscroll-y-auto whitespace-pre-wrap text-muted-foreground/90 [overflow-wrap:normal] [scrollbar-gutter:stable]"
           >
             {part.content}
           </p>

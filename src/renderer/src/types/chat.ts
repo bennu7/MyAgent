@@ -4,7 +4,7 @@ export interface ToolCall {
   toolName: string
   toolArgs: Record<string, unknown>
   toolResult?: unknown
-  status: 'executing' | 'completed' | 'failed'
+  status: 'executing' | 'completed' | 'skipped' | 'failed'
   durationMs?: number
   resultSizeBytes?: number
 }
