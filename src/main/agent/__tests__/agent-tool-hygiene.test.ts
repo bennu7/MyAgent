@@ -3,6 +3,7 @@ import { dispatchToolCalls } from '../agent-tool-dispatch'
 import { createToolGovernorState } from '../tool-governor'
 import type { AgentExecutionContext } from '../agent-executor-context'
 import type { ToolCall } from '../../providers/types'
+import { discoverTargetEntries } from '../target-coverage'
 
 // Mock database
 vi.mock('../../db', () => ({
@@ -254,6 +255,95 @@ describe('Agent Tool Call Hygiene & Redundancy Controls (Phase 3A)', () => {
   })
 
   describe('Intent-aware listFiles coverage checks', () => {
+    it('resolves structural paths against the focused root before execution', async () => {
+      context.focusedRoot = 'scratch/tool-calls-test'
+      mockExecute.mockResolvedValueOnce({ tree: 'focused tree', filePaths: [] })
+
+      await dispatchToolCalls(context, [
+        {
+          id: 'call-tree',
+          name: 'getProjectTree',
+          args: { directory: 'src', max_depth: 5 }
+        }
+      ])
+
+      expect(mockExecute).toHaveBeenCalledWith(
+        'getProjectTree',
+        expect.objectContaining({ directory: 'scratch/tool-calls-test/src' }),
+        expect.anything()
+      )
+    })
+
+    it('skips parent existence checks after a successful child write', async () => {
+      context.focusedRoot = 'scratch/tool-calls-test'
+      context.writeHistory.push({
+        path: 'scratch/tool-calls-test/src/ARCHITECTURE-v4.md',
+        toolName: 'createFile',
+        success: true,
+        step: 8
+      })
+
+      const result = await dispatchToolCalls(context, [
+        {
+          id: 'call-list',
+          name: 'listFiles',
+          args: { directory: 'src', purpose: 'existence_check' }
+        }
+      ])
+
+      expect(result.toolResults[0].result).toMatchObject({
+        skipped: true,
+        reason: 'write_result_sufficient'
+      })
+      expect(mockExecute).not.toHaveBeenCalled()
+    })
+
+    it('records root architecture files as supporting or optional and excludes directories', async () => {
+      context.prompt =
+        'Fokus pada scratch/tool-calls-test, analisis struktur project dan sebutkan src/services/ serta src/middleware/.'
+      mockExecute.mockResolvedValueOnce({
+        entries: [
+          {
+            name: 'README.md',
+            type: 'file',
+            path: '/mock/project/scratch/tool-calls-test/README.md'
+          },
+          {
+            name: 'run-tests.ts',
+            type: 'file',
+            path: '/mock/project/scratch/tool-calls-test/run-tests.ts'
+          },
+          {
+            name: 'src',
+            type: 'directory',
+            path: '/mock/project/scratch/tool-calls-test/src'
+          }
+        ]
+      })
+
+      await dispatchToolCalls(context, [
+        {
+          id: 'call-list',
+          name: 'listFiles',
+          args: { directory: 'scratch/tool-calls-test', purpose: 'structure' }
+        }
+      ])
+
+      expect(context.targetCoverage).toEqual([
+        expect.objectContaining({
+          path: 'scratch/tool-calls-test/README.md',
+          obligation: 'supporting',
+          source: 'structural_listing'
+        }),
+        expect.objectContaining({
+          path: 'scratch/tool-calls-test/run-tests.ts',
+          obligation: 'optional',
+          source: 'structural_listing'
+        })
+      ])
+      expect(context.targetCoverage.some((target) => target.path.endsWith('/src'))).toBe(false)
+    })
+
     it('blocks search_followup inside a directory already covered by successful searchCode', async () => {
       context.searchHistory.push({
         directory: 'src',
@@ -405,6 +495,98 @@ describe('Agent Tool Call Hygiene & Redundancy Controls (Phase 3A)', () => {
   })
 
   describe('Task-aware reflection and write budget reservation', () => {
+    it('defers supporting architecture reads until required targets are inspected', async () => {
+      context.prompt = 'Analisis arsitektur project dan dokumentasikan hasilnya.'
+      context.focusedRoot = 'scratch/tool-calls-test'
+      context.toolGovernor.taskType = 'codebase_analysis'
+      discoverTargetEntries(
+        context.targetCoverage,
+        [{ path: 'scratch/tool-calls-test/src/services/api.ts', obligation: 'required' }],
+        1
+      )
+
+      const result = await dispatchToolCalls(context, [
+        {
+          id: 'call-support',
+          name: 'readFile',
+          args: { path: 'scratch/tool-calls-test/README.md' }
+        }
+      ])
+
+      expect(result.toolResults[0].result.reason).toBe('required_targets_first')
+      expect(mockExecute).not.toHaveBeenCalled()
+    })
+
+    it('skips low-priority supporting files during architecture analysis', async () => {
+      context.prompt = 'Analisis arsitektur project dan dokumentasikan hasilnya.'
+      context.focusedRoot = 'scratch/tool-calls-test'
+      context.toolGovernor.taskType = 'codebase_analysis'
+
+      const result = await dispatchToolCalls(context, [
+        {
+          id: 'call-support',
+          name: 'readFile',
+          args: { path: 'scratch/tool-calls-test/src/auth/session.ts' }
+        }
+      ])
+
+      expect(result.toolResults[0].result.reason).toBe('low_priority_supporting_context')
+      expect(mockExecute).not.toHaveBeenCalled()
+    })
+
+    it('caps architecture supporting context at five unique high-signal files', async () => {
+      context.prompt = 'Analisis arsitektur project dan dokumentasikan hasilnya.'
+      context.focusedRoot = 'scratch/tool-calls-test'
+      context.toolGovernor.taskType = 'codebase_analysis'
+      for (const path of [
+        'scratch/tool-calls-test/README.md',
+        'scratch/tool-calls-test/src/index.ts',
+        'scratch/tool-calls-test/src/processor.ts',
+        'scratch/tool-calls-test/src/config.ts',
+        'scratch/tool-calls-test/src/types.ts'
+      ]) {
+        context.toolGovernor.supportingReadPaths.add(path)
+      }
+
+      const result = await dispatchToolCalls(context, [
+        {
+          id: 'call-support',
+          name: 'readFile',
+          args: { path: 'scratch/tool-calls-test/src/container.ts' }
+        }
+      ])
+
+      expect(result.toolResults[0].result.reason).toBe('supporting_context_budget_exhausted')
+      expect(mockExecute).not.toHaveBeenCalled()
+    })
+
+    it('calculates reflection thresholds from required targets only', async () => {
+      context.toolGovernor.taskType = 'codebase_analysis'
+      context.searchToolCount = 6
+      discoverTargetEntries(
+        context.targetCoverage,
+        [
+          { path: 'src/services/api.ts', obligation: 'required' },
+          { path: 'src/middleware/auth.ts', obligation: 'required' },
+          ...Array.from({ length: 10 }, (_, index) => ({
+            path: `docs/support-${index}.md`,
+            obligation: 'supporting' as const,
+            source: 'structural_listing' as const
+          }))
+        ],
+        1
+      )
+
+      const result = await dispatchToolCalls(context, [
+        { id: 'call-1', name: 'readFile', args: { path: 'src/services/api.ts' } }
+      ])
+
+      expect(result.toolResults[0].result).toMatchObject({
+        skipped: true,
+        reason: 'reflection_required'
+      })
+    })
+
     it('defers the seventh read in an action task for one reflection', async () => {
       context.toolGovernor.taskType = 'large_refactor'
       context.searchToolCount = 6

@@ -7,6 +7,7 @@ import {
   normalizeSearchPattern
 } from './tool-call-hygiene'
 import { allTargetsInspectedOrResolved, getUninspectedTargets } from './target-coverage'
+import { getArchitectureContextPriority } from './target-coverage'
 import type { AgentExecutionContext } from './agent-executor-context'
 import type { ToolCall } from '../providers/types'
 import type { TaskType } from './search-read-quota'
@@ -59,6 +60,7 @@ export interface ToolGovernorState {
   reflectionTriggered: boolean
   metrics: ToolGovernorMetrics
   progressKeys: Set<string>
+  supportingReadPaths: Set<string>
 }
 
 const WRITE_TOOL_NAMES = new Set(['patchFile', 'editFile', 'createFile'])
@@ -93,8 +95,91 @@ export function createToolGovernorState(
       },
       decisionsByReason: {}
     },
-    progressKeys: new Set()
+    progressKeys: new Set(),
+    supportingReadPaths: new Set()
   }
+}
+
+const ARCHITECTURE_SUPPORTING_READ_LIMIT = 5
+const FILE_INSPECTION_TOOLS = new Set(['readFile', 'readFileLines', 'grepFile', 'getFileOutline'])
+
+function isArchitectureAnalysis(prompt: string): boolean {
+  const normalized = prompt.toLowerCase()
+  return (
+    normalized.includes('arsitektur') ||
+    normalized.includes('architecture') ||
+    normalized.includes('struktur project') ||
+    normalized.includes('project structure')
+  )
+}
+
+/**
+ * Controls optional architecture exploration after explicit targets are known.
+ *
+ * Required files always win. Supporting reads are restricted to a small set of
+ * high-signal files so implementation details such as auth helpers do not crowd
+ * out README, entry points, configuration, types, or core orchestrators.
+ */
+function evaluateArchitectureSupportingRead({
+  toolCall,
+  context
+}: {
+  toolCall: ToolCall
+  context: AgentExecutionContext
+}): ToolGovernorDecision | undefined {
+  if (
+    context.toolGovernor.taskType !== 'codebase_analysis' ||
+    !isArchitectureAnalysis(context.prompt) ||
+    !FILE_INSPECTION_TOOLS.has(toolCall.name)
+  ) {
+    return undefined
+  }
+
+  const path = normalizePathValue(String((toolCall.args as Record<string, unknown>).path || ''))
+  if (!path) return undefined
+
+  const existingTarget = context.targetCoverage.find((target) => target.path === path)
+  if (existingTarget?.obligation === 'required') return undefined
+
+  const focusedRoot = normalizePathValue(context.focusedRoot || '')
+  if (focusedRoot && path !== focusedRoot && !path.startsWith(`${focusedRoot}/`)) {
+    return undefined
+  }
+
+  const uninspectedRequired = getUninspectedTargets(context.targetCoverage)
+  if (uninspectedRequired.length > 0) {
+    return skipDecision({
+      reason: 'required_targets_first',
+      message: context.useEnglishPrompt
+        ? `Supporting read "${path}" was deferred. Inspect the ${uninspectedRequired.length} remaining required targets first.`
+        : `Pembacaan pendukung "${path}" ditunda. Inspeksi ${uninspectedRequired.length} target wajib yang tersisa terlebih dahulu.`
+    })
+  }
+
+  const priority = existingTarget?.priority ?? getArchitectureContextPriority(path)
+  if (priority === 'low') {
+    return skipDecision({
+      reason: 'low_priority_supporting_context',
+      message: context.useEnglishPrompt
+        ? `Skipped low-priority architecture context "${path}". Prefer README, entry points, configuration, shared types, or core orchestrators.`
+        : `Konteks arsitektur berprioritas rendah "${path}" dilewati. Prioritaskan README, entry point, konfigurasi, shared types, atau orchestrator inti.`
+    })
+  }
+
+  if (
+    !context.toolGovernor.supportingReadPaths.has(path) &&
+    context.toolGovernor.supportingReadPaths.size >= ARCHITECTURE_SUPPORTING_READ_LIMIT
+  ) {
+    return skipDecision({
+      reason: 'supporting_context_budget_exhausted',
+      message: context.useEnglishPrompt
+        ? `Supporting-context budget is complete (${ARCHITECTURE_SUPPORTING_READ_LIMIT} files). Synthesize the architecture from required targets and the supporting files already inspected.`
+        : `Budget konteks pendukung sudah terpenuhi (${ARCHITECTURE_SUPPORTING_READ_LIMIT} file). Susun arsitektur dari target wajib dan file pendukung yang sudah diinspeksi.`
+    })
+  }
+
+  context.toolGovernor.supportingReadPaths.add(path)
+  return undefined
 }
 
 function skipDecision({
@@ -149,17 +234,23 @@ export function evaluateToolCall({
     context.toolGovernor.taskType === 'explicit_audit'
   const hasAppliedWrite = context.toolGovernor.metrics.progressEvents.write_applied > 0
 
+  const supportingDecision = evaluateArchitectureSupportingRead({ toolCall, context })
+  if (supportingDecision) return supportingDecision
+
   if (isReadTool && isActionTask && !hasAppliedWrite) {
-    const targetCount = context.targetCoverage.length || 1
+    const requiredTargets = context.targetCoverage.filter(
+      (target) => target.obligation === 'required'
+    )
+    const targetCount = requiredTargets.length || 1
     const reflectionThreshold = Math.max(6, Math.ceil(targetCount * 1.5))
     const reserveThreshold = Math.max(8, Math.ceil(targetCount * 2))
 
     const allInspected =
-      context.targetCoverage.length > 0 && allTargetsInspectedOrResolved(context.targetCoverage)
+      requiredTargets.length > 0 && allTargetsInspectedOrResolved(context.targetCoverage)
     const hasUninspectedTargets = getUninspectedTargets(context.targetCoverage).length > 0
 
     if (context.searchToolCount >= reserveThreshold) {
-      if (allInspected || context.targetCoverage.length === 0) {
+      if (allInspected || requiredTargets.length === 0) {
         return skipDecision({
           reason: 'read_budget_reserved_for_write',
           message: context.useEnglishPrompt
@@ -210,9 +301,26 @@ export function evaluateToolCall({
   }
 
   if (toolCall.name === 'listFiles') {
+    const directory = normalizePathValue(String(args.directory || ''))
+    const purpose = String(args.purpose || '')
+    const writtenChild = context.writeHistory.find(
+      (write) =>
+        write.success &&
+        (normalizePathValue(write.path) === directory ||
+          normalizePathValue(write.path).startsWith(`${directory}/`))
+    )
+    if (purpose === 'existence_check' && writtenChild) {
+      return skipDecision({
+        reason: 'write_result_sufficient',
+        message: context.useEnglishPrompt
+          ? `"${writtenChild.path}" was already written successfully. The write result is sufficient proof that it exists; do not list its parent directory for verification.`
+          : `"${writtenChild.path}" sudah berhasil ditulis. Hasil write sudah cukup membuktikan file tersebut ada; jangan list parent directory untuk verifikasi.`
+      })
+    }
+
     const coverage = evaluateListFilesCoverage({
-      directory: normalizePathValue(String(args.directory || '')),
-      purpose: String(args.purpose || ''),
+      directory,
+      purpose,
       searchCoverageHistory: context.searchHistory
     })
     if (coverage.blocked && coverage.coverage) {

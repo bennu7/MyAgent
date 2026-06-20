@@ -14,7 +14,7 @@ import { join, resolve, dirname } from 'path'
 import type { ToolDefinition } from '../providers/types'
 import { toolRegistry } from './tool-registry'
 
-const FILESYSTEM_TOOLS: ToolDefinition[] = [
+export const FILESYSTEM_TOOLS: ToolDefinition[] = [
   {
     name: 'readFile',
     description:
@@ -84,13 +84,15 @@ const FILESYSTEM_TOOLS: ToolDefinition[] = [
   },
   {
     name: 'createFile',
-    description: 'Create a new file with specified content in the project directory.',
+    description:
+      'Create a file only when the target path does not exist. Check existence through prior discovery/listing first. If the file already exists, use editFile for a full rewrite or patchFile for a targeted change; do not spend a write attempt on createFile.',
     parameters: {
       type: 'object',
       properties: {
         path: {
           type: 'string',
-          description: 'Path to the new file. Can be absolute or relative to the project root.'
+          description:
+            'Path to a new, non-existing file. Can be absolute or relative to the project root.'
         },
         content: {
           type: 'string',
@@ -102,7 +104,8 @@ const FILESYSTEM_TOOLS: ToolDefinition[] = [
   },
   {
     name: 'editFile',
-    description: 'Edit or overwrite the contents of an existing file in the project directory.',
+    description:
+      'Overwrite the full contents of an existing file. Prefer this over createFile when discovery or a prior read confirms the path already exists. Use patchFile instead when only a targeted section needs to change.',
     parameters: {
       type: 'object',
       properties: {

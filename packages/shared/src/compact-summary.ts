@@ -8,6 +8,24 @@ export interface CompactBoundary {
   compactedAt: Date
 }
 
+/**
+ * Adds deterministic workspace context that must survive model-generated
+ * conversation compaction.
+ */
+export function addProjectRootToSummary(summary: string, projectRoot?: string | null): string {
+  const normalizedRoot = projectRoot?.trim()
+  if (!normalizedRoot) return summary.trim()
+  return `## Project Context\n- Project root: ${normalizedRoot}\n- Resolve relative file paths from this root. Do not scan from "." or "/".\n\n${summary.trim()}`
+}
+
+/**
+ * Reads the active-project path from the localized system prompt format.
+ */
+export function extractProjectRootFromSystemPrompt(systemPrompt: string): string | null {
+  const match = systemPrompt.match(/^-\s+Path:\s*(.+)$/m)
+  return match?.[1]?.trim() || null
+}
+
 export function buildCompactSummaryContent(summary: string, archivedCount: number): string {
   const at = new Date().toISOString()
   return `[[COMPACT:count=${archivedCount};at=${at}]]\n${summary.trim()}`

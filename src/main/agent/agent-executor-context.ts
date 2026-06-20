@@ -58,6 +58,8 @@ export interface AgentExecutionContext {
   systemPrompt: string
   /** The absolute path of the project. */
   projectPath: string
+  /** Project-relative subdirectory that scopes filesystem paths for this turn. */
+  focusedRoot?: string
   /** Whether the agent should use English prompts for system/safety messages. */
   useEnglishPrompt: boolean
   /** The provider ID (e.g. 'gemini', 'agentrouter'). */

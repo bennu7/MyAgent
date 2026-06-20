@@ -12,6 +12,7 @@ import type { Message } from '../providers/types'
 import { logAgentRequest } from '../logger'
 import { toolRegistry } from '../tools/tool-registry'
 import { createToolGovernorState } from './tool-governor'
+import { buildFocusedRootGuidance, extractFocusedRoot } from './focused-root'
 
 export interface PrepareExecutionContextInput {
   agentId: string
@@ -100,7 +101,7 @@ export async function prepareAgentExecutionContext({
     .get(agentId) as { system_prompt: string | null; tools: string | null } | undefined
 
   // ── 1. Build project-aware system prompt ─────────────────
-  const { systemPrompt, projectPath } = buildSystemPrompt(
+  const { systemPrompt: baseSystemPrompt, projectPath } = buildSystemPrompt(
     projectId,
     providerId,
     sessionId,
@@ -108,6 +109,11 @@ export async function prepareAgentExecutionContext({
       ? 'You are a focused Worker agent performing a single specific subtask. Execute the task efficiently and output the results clearly. Focus only on the requested task. Do not plan, summarize, or decompose further.'
       : agentRow?.system_prompt || undefined
   )
+  const focusedRoot = extractFocusedRoot(currentPrompt)
+  const useEnglishPrompt = providerId === 'agentrouter'
+  const systemPrompt = focusedRoot
+    ? `${baseSystemPrompt}${buildFocusedRootGuidance(focusedRoot, useEnglishPrompt)}`
+    : baseSystemPrompt
 
   // ── 2. Load history and resolve allowed tools ─────────────
   const tools = resolveAgentTools(agentRow?.tools || null, db)
@@ -171,8 +177,6 @@ export async function prepareAgentExecutionContext({
     })
   }
 
-  const useEnglishPrompt = providerId === 'agentrouter'
-
   const context: AgentExecutionContext = {
     event: eventEmitter,
     agentId,
@@ -184,6 +188,7 @@ export async function prepareAgentExecutionContext({
     maxSteps,
     systemPrompt,
     projectPath: projectPath || '',
+    focusedRoot: focusedRoot || undefined,
     useEnglishPrompt,
     providerId,
     parentRunId,

@@ -9,7 +9,12 @@ import {
   getUninspectedTargets,
   allTargetsInspectedOrResolved,
   getCoverageSummary,
-  formatCoverageNotice
+  formatCoverageNotice,
+  getCompletedCount,
+  extractPromptDirectoryScopes,
+  filterDiscoveredPathsByPromptScope,
+  classifyStructuralListingTargets,
+  discoverTargetEntries
 } from '../target-coverage'
 import type { TargetCoverageEntry } from '../target-coverage'
 
@@ -58,6 +63,30 @@ describe('Target Coverage Ledger', () => {
     expect(ledger[0].path).toBe('new-file.md')
     expect(ledger[0].status).toBe('modified')
     expect(ledger[0].modifiedAtStep).toBe(5)
+  })
+
+  it('markModified upgrades an existing supporting file into a required write target', () => {
+    const ledger: TargetCoverageEntry[] = []
+    discoverTargetEntries(
+      ledger,
+      [
+        {
+          path: 'src/ARCHITECTURE-v2.md',
+          obligation: 'supporting',
+          source: 'structural_listing'
+        }
+      ],
+      1
+    )
+
+    markModified(ledger, 'src/ARCHITECTURE-v2.md', 2)
+
+    expect(ledger[0]).toMatchObject({
+      obligation: 'required',
+      source: 'write_target',
+      status: 'modified',
+      modifiedAtStep: 2
+    })
   })
 
   it('markSkipped transitions from discovered with a reason', () => {
@@ -258,6 +287,153 @@ describe('Target Coverage Ledger', () => {
 
     expect(unresolved).toHaveLength(0)
     expect(notice).toContain('All 3 targets were processed')
+    expect(notice).toContain('3 completed')
+  })
+
+  it('counts inspected targets as completed for analysis and audit tasks', () => {
+    const ledger: TargetCoverageEntry[] = []
+    discoverTargets(ledger, ['a.ts', 'b.ts', 'c.ts'], 1)
+    markInspected(ledger, 'a.ts', 2)
+    markInspected(ledger, 'b.ts', 3)
+    markSkipped(ledger, 'c.ts', 'generated file')
+
+    const analysisSummary = getCoverageSummary(ledger, 'codebase_analysis')
+    expect(getCompletedCount(analysisSummary, 'codebase_analysis')).toBe(2)
+    expect(getCompletedCount(analysisSummary, 'explicit_audit')).toBe(2)
+
+    const notice = formatCoverageNotice(
+      analysisSummary,
+      getUnresolvedTargets(ledger, 'codebase_analysis'),
+      true,
+      'codebase_analysis'
+    )
+    expect(notice).toContain('2 completed')
+    expect(notice).toContain('1 skipped')
+  })
+
+  it('resolves narrow prompt directories relative to the structural discovery root', () => {
+    const scopes = extractPromptDirectoryScopes({
+      prompt:
+        'Fokus pada scratch/tool-calls-test. Analisis setiap file di src/services/ dan src/middleware/ lalu tulis src/ARCHITECTURE.md.',
+      discoveryRoot: 'scratch/tool-calls-test'
+    })
+
+    expect(scopes).toEqual([
+      'scratch/tool-calls-test/src/services',
+      'scratch/tool-calls-test/src/middleware'
+    ])
+  })
+
+  it('filters getProjectTree paths to directories explicitly named in the prompt', () => {
+    const paths = [
+      'scratch/tool-calls-test/src/services/api.ts',
+      'scratch/tool-calls-test/src/middleware/auth.ts',
+      'scratch/tool-calls-test/src/db/handler.ts',
+      'scratch/tool-calls-test/README.md'
+    ]
+
+    expect(
+      filterDiscoveredPathsByPromptScope({
+        paths,
+        prompt:
+          'Fokus pada scratch/tool-calls-test. Sebutkan file di src/services/ dan src/middleware/.',
+        discoveryRoot: 'scratch/tool-calls-test'
+      })
+    ).toEqual([
+      'scratch/tool-calls-test/src/services/api.ts',
+      'scratch/tool-calls-test/src/middleware/auth.ts'
+    ])
+  })
+
+  it('does not create project-wide targets from an unscoped project tree', () => {
+    expect(
+      filterDiscoveredPathsByPromptScope({
+        paths: ['src/a.ts', 'src/b.ts'],
+        prompt: 'Jelaskan arsitektur project ini.',
+        discoveryRoot: '.'
+      })
+    ).toEqual([])
+  })
+
+  it('classifies architecture listing files without treating directories as targets', () => {
+    const targets = classifyStructuralListingTargets({
+      entries: [
+        { name: 'README.md', type: 'file', path: 'scratch/demo/README.md' },
+        { name: 'run-tests.ts', type: 'file', path: 'scratch/demo/run-tests.ts' },
+        {
+          name: 'test-scenarios.md',
+          type: 'file',
+          path: 'scratch/demo/test-scenarios.md'
+        },
+        { name: 'index.ts', type: 'file', path: 'scratch/demo/index.ts' },
+        { name: 'src', type: 'directory', path: 'scratch/demo/src' }
+      ],
+      prompt:
+        'Fokus pada scratch/demo, analisis struktur project dan sebutkan src/services/ serta src/middleware/.',
+      discoveryRoot: 'scratch/demo'
+    })
+
+    expect(targets).toEqual([
+      expect.objectContaining({
+        path: 'scratch/demo/README.md',
+        obligation: 'supporting',
+        priority: 'high'
+      }),
+      expect.objectContaining({
+        path: 'scratch/demo/run-tests.ts',
+        obligation: 'optional',
+        priority: 'low'
+      }),
+      expect.objectContaining({
+        path: 'scratch/demo/test-scenarios.md',
+        obligation: 'optional',
+        priority: 'low'
+      }),
+      expect.objectContaining({
+        path: 'scratch/demo/index.ts',
+        obligation: 'supporting',
+        priority: 'high'
+      })
+    ])
+    expect(targets.some((target) => target.path === 'scratch/demo/src')).toBe(false)
+  })
+
+  it('only required targets participate in unresolved completion coverage', () => {
+    const ledger: TargetCoverageEntry[] = []
+    discoverTargetEntries(
+      ledger,
+      [
+        { path: 'src/services/api.ts', obligation: 'required' },
+        { path: 'README.md', obligation: 'supporting', source: 'structural_listing' },
+        { path: 'run-tests.ts', obligation: 'optional', source: 'structural_listing' }
+      ],
+      1
+    )
+    markInspected(ledger, 'src/services/api.ts', 2)
+
+    const unresolved = getUnresolvedTargets(ledger, 'codebase_analysis')
+    const summary = getCoverageSummary(ledger, 'codebase_analysis')
+
+    expect(unresolved).toEqual([])
+    expect(summary.total).toBe(1)
+    expect(summary.supportingTotal).toBe(1)
+    expect(summary.optionalTotal).toBe(1)
+    expect(summary.supportingUninspected).toBe(1)
+    expect(summary.optionalUninspected).toBe(1)
+  })
+
+  it('upgrades an optional target when later discovery makes it required', () => {
+    const ledger: TargetCoverageEntry[] = []
+    discoverTargetEntries(
+      ledger,
+      [{ path: 'src/services/api.ts', obligation: 'optional', source: 'structural_listing' }],
+      1
+    )
+    discoverTargets(ledger, ['src/services/api.ts'], 2)
+
+    expect(ledger).toHaveLength(1)
+    expect(ledger[0].obligation).toBe('required')
+    expect(ledger[0].source).toBe('explicit_prompt')
   })
 
   it('normalized relative and absolute paths do not create duplicate entries', () => {

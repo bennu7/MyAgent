@@ -2,6 +2,7 @@ import db from '../db'
 import { conversationService } from '../services/conversation-service'
 import { triggerCompletionNotification } from './agent-runtime-helpers'
 import { createToolGovernorState } from './tool-governor'
+import { extractFocusedRoot } from './focused-root'
 
 interface MultiAgentExecutorOptions {
   prompt: string
@@ -82,6 +83,7 @@ export async function runMultiAgentPipelineIfEnabled({
           maxSteps: maxStepsInput || 30,
           systemPrompt: '',
           projectPath: '',
+          focusedRoot: extractFocusedRoot(prompt) || undefined,
           useEnglishPrompt: providerId === 'agentrouter',
           providerId,
           parentRunId,

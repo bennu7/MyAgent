@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { writeFileSync, mkdirSync, symlinkSync, rmSync, existsSync, readFileSync } from 'fs'
 import { join, resolve } from 'path'
-import { registerFilesystemTools } from '../filesystem-tools'
+import { FILESYSTEM_TOOLS, registerFilesystemTools } from '../filesystem-tools'
 import { toolRegistry } from '../tool-registry'
 
 describe('Filesystem Tools', () => {
@@ -247,6 +247,16 @@ describe('Filesystem Tools', () => {
   })
 
   describe('createFile and editFile', () => {
+    it('describes existence-aware create versus edit behavior to the model', () => {
+      const createTool = FILESYSTEM_TOOLS.find((tool) => tool.name === 'createFile')
+      const editTool = FILESYSTEM_TOOLS.find((tool) => tool.name === 'editFile')
+
+      expect(createTool?.description).toContain('target path does not exist')
+      expect(createTool?.description).toContain('use editFile')
+      expect(editTool?.description).toContain('existing file')
+      expect(editTool?.description).toContain('Prefer this over createFile')
+    })
+
     it('should create a new file successfully', async () => {
       const result = await toolRegistry.execute(
         'createFile',

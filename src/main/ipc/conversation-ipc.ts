@@ -16,10 +16,11 @@ interface RegisterConversationIpcHandlersDeps {
   }
   rehydrateHistory: (history: ConversationRow[]) => Message[]
   loadAvailableModels: () => Promise<any[]>
-  summarizeRows: (
-    rows: ConversationRow[],
+  summarizeRows: (input: {
+    rows: ConversationRow[]
     selectedModel: string
-  ) => Promise<{ summary: string | null; lastError?: string }>
+    projectRoot?: string | null
+  }) => Promise<{ summary: string | null; lastError?: string }>
 }
 
 export function registerConversationIpcHandlers(deps: RegisterConversationIpcHandlersDeps): void {
@@ -84,7 +85,7 @@ export function registerConversationIpcHandlers(deps: RegisterConversationIpcHan
         const history = conversationService.loadHistory(sessionId, 1000)
 
         const providerId = providerGateway.getProviderIdForModel(selectedModel)
-        const { systemPrompt } = buildSystemPrompt(projectId, providerId ?? undefined)
+        const { systemPrompt, projectPath } = buildSystemPrompt(projectId, providerId ?? undefined)
         const tools = toolRegistry.list()
         const availableModels = await loadAvailableModels()
         const contextLimit = tokenManager.getModelContextLimit(selectedModel, availableModels)
@@ -137,7 +138,11 @@ export function registerConversationIpcHandlers(deps: RegisterConversationIpcHan
           }
         }
 
-        const { summary, lastError } = await summarizeRows(candidates, selectedModel)
+        const { summary, lastError } = await summarizeRows({
+          rows: candidates,
+          selectedModel,
+          projectRoot: projectPath
+        })
         if (!summary) {
           return {
             success: false,

@@ -31,7 +31,15 @@ import {
 import type { ToolGovernorDecision } from './tool-governor'
 import type { AgentExecutionContext } from './agent-executor-context'
 import type { ToolCall } from '../providers/types'
-import { discoverTargets, markInspected, markModified } from './target-coverage'
+import {
+  classifyStructuralListingTargets,
+  discoverTargets,
+  discoverTargetEntries,
+  filterDiscoveredPathsByPromptScope,
+  markInspected,
+  markModified
+} from './target-coverage'
+import { resolveToolCallFocusedPaths } from './focused-root'
 
 /**
  * Maximum cumulative duplicate tool calls tolerated within a single run before
@@ -118,6 +126,13 @@ export async function dispatchToolCalls(
   forcedSynthesisByWebResearch: boolean
   forceFinalSynthesis: boolean
 }> {
+  currentToolCalls = currentToolCalls.map((toolCall) =>
+    resolveToolCallFocusedPaths({
+      toolCall,
+      focusedRoot: context.focusedRoot,
+      projectRoot: context.projectPath
+    })
+  )
   recordGovernorRequests(context.toolGovernor, currentToolCalls.length)
 
   // D. Cumulative tool call budget: prevent multi-batch workaround (e.g., 2 batches
@@ -705,17 +720,29 @@ export async function dispatchToolCalls(
 
         // Discover targets from listFiles and getProjectTree results
         if (tc.name === 'listFiles' && Array.isArray(result.entries)) {
-          discoverTargets(
+          discoverTargetEntries(
             context.targetCoverage,
-            result.entries.map((e: any) => {
-              const p = typeof e.path === 'string' ? e.path : e.name || ''
-              return p.replace(context.projectPath, '').replace(/^\//, '')
+            classifyStructuralListingTargets({
+              entries: result.entries.map((entry: any) => ({
+                ...entry,
+                path:
+                  typeof entry.path === 'string'
+                    ? entry.path.replace(context.projectPath, '').replace(/^\//, '')
+                    : entry.name || ''
+              })),
+              prompt: context.prompt,
+              discoveryRoot: String(tcArgs.directory || '')
             }),
             context.steps + 1
           )
         }
         if (tc.name === 'getProjectTree' && Array.isArray(result.filePaths)) {
-          discoverTargets(context.targetCoverage, result.filePaths as string[], context.steps + 1)
+          const scopedPaths = filterDiscoveredPathsByPromptScope({
+            paths: result.filePaths as string[],
+            prompt: context.prompt,
+            discoveryRoot: String(tcArgs.directory || '')
+          })
+          discoverTargets(context.targetCoverage, scopedPaths, context.steps + 1)
         }
       }
     }

@@ -3,7 +3,10 @@ import db from '../db'
 import { conversationService, type ConversationRow } from '../services/conversation-service'
 import { modelService } from '../services/model-service'
 import { OUTPUT_TOKEN_RESERVE, tokenManager } from '../services/token-manager'
-import { buildCompactSummaryContent } from '../../../packages/shared/src/compact-summary'
+import {
+  buildCompactSummaryContent,
+  extractProjectRootFromSystemPrompt
+} from '../../../packages/shared/src/compact-summary'
 import type { Message } from '../providers/types'
 import { trimMessagesToBudget, pruneOlderToolResults } from './message-budget'
 import { summarizeRows } from './summarizer'
@@ -226,7 +229,11 @@ export async function prepareMessagesWithinBudget({
     const candidates = compressible.slice(0, Math.max(0, compressible.length - 8))
 
     if (candidates.length > 0) {
-      const { summary } = await summarizeRows(candidates, selectedModel)
+      const { summary } = await summarizeRows({
+        rows: candidates,
+        selectedModel,
+        projectRoot: extractProjectRootFromSystemPrompt(systemPrompt)
+      })
       if (summary) {
         const newestCreatedAt = candidates[candidates.length - 1].created_at
         const lastCompactedMsg = candidates[candidates.length - 1]
