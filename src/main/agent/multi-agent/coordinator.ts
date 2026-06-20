@@ -1,8 +1,8 @@
-import { AgentEventEmitter, AgentExecutionContext } from './agent-executor-context'
-import db from '../db'
-import { providerGateway } from '../providers/provider-gateway'
-import { buildSystemPrompt } from '../services/system-prompt-service'
-import { agentSessionManager } from './agent-session'
+import { AgentEventEmitter, AgentExecutionContext } from '../runtime'
+import db from '../../db'
+import { providerGateway } from '../../providers/provider-gateway'
+import { buildSystemPrompt } from '../../services/system-prompt-service'
+import { agentSessionManager } from '../runtime'
 
 function getGeneralFallbackModelAndProvider(
   selectedModel: string
@@ -197,8 +197,8 @@ export class OrchestratorCoordinator {
 
     // Log the parent orchestrator run to execution_runs table so worker runs can reference it as parent_run_id
     try {
-      const { resolveSearchReadQuota } = await import('./search-read-quota')
-      const { resolveMaxAgentSteps } = await import('./agent-helpers')
+      const { resolveSearchReadQuota } = await import('../runtime')
+      const { resolveMaxAgentSteps } = await import('../runtime')
       const maxSteps = resolveMaxAgentSteps(context.maxSteps)
       const quotaResolution = resolveSearchReadQuota({
         prompt,
@@ -295,7 +295,7 @@ export class OrchestratorCoordinator {
         messageId,
         sessionId
       })
-      const { agentRuntime } = await import('./agent-runtime')
+      const { agentRuntime } = await import('../agent-runtime')
       return agentRuntime.execute(event, {
         agentId: context.agentId,
         prompt,
@@ -421,7 +421,7 @@ export class OrchestratorCoordinator {
       }
     }
 
-    const { agentRuntime } = await import('./agent-runtime')
+    const { agentRuntime } = await import('../agent-runtime')
     const results: string[] = []
     let totalInputTokens = decomposeResponse.usage?.inputTokens || 0
     let totalOutputTokens = decomposeResponse.usage?.outputTokens || 0
@@ -627,7 +627,7 @@ export class OrchestratorCoordinator {
     }
 
     try {
-      const { saveAssistantRunAndEmitEnd } = await import('./agent-response-handler')
+      const { saveAssistantRunAndEmitEnd } = await import('../llm')
       const executionDuration = Date.now() - executionStartTime
       saveAssistantRunAndEmitEnd(context, executionDuration, [])
 

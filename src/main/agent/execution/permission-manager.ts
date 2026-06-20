@@ -1,4 +1,4 @@
-import type { ToolCategory } from '../tools/tool-categories'
+import type { ToolCategory } from '../../tools/tool-categories'
 
 /**
  * Payload sent to the renderer when the agent requests user permission

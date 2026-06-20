@@ -15,8 +15,8 @@ import {
   filterDiscoveredPathsByPromptScope,
   classifyStructuralListingTargets,
   discoverTargetEntries
-} from '../target-coverage'
-import type { TargetCoverageEntry } from '../target-coverage'
+} from '../governor/target-coverage'
+import type { TargetCoverageEntry } from '../governor/target-coverage'
 
 describe('Target Coverage Ledger', () => {
   it('discovery adds entries for new paths and deduplicates by normalization', () => {

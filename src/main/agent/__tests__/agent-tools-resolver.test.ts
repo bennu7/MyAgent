@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { expandConfiguredToolNames } from '../agent-tools-resolver'
+import { expandConfiguredToolNames } from '../execution/tools-resolver'
 
 describe('expandConfiguredToolNames', () => {
   it('maps legacy executor capabilities to current tools', () => {

@@ -1,8 +1,8 @@
-import db from '../db'
-import { conversationService } from '../services/conversation-service'
-import { triggerCompletionNotification } from './agent-runtime-helpers'
-import { createToolGovernorState } from './tool-governor'
-import { extractFocusedRoot } from './focused-root'
+import db from '../../db'
+import { conversationService } from '../../services/conversation-service'
+import { triggerCompletionNotification } from '../runtime'
+import { createToolGovernorState } from '../governor'
+import { extractFocusedRoot } from '../governor'
 
 interface MultiAgentExecutorOptions {
   prompt: string
@@ -50,7 +50,7 @@ export async function runMultiAgentPipelineIfEnabled({
     const isMultiAgentEnabled = multiAgentEnabledRow ? multiAgentEnabledRow.value === 'true' : false
 
     if (isMultiAgentEnabled) {
-      const { isTaskComplex, orchestratorCoordinator } = await import('./orchestrator-coordinator')
+      const { isTaskComplex, orchestratorCoordinator } = await import('./coordinator')
       if (isTaskComplex(prompt)) {
         if (projectId && sessionId) {
           const dbAttachments = images?.map((img) => ({

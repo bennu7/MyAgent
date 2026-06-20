@@ -1,14 +1,14 @@
-import type { AgentEventEmitter } from './agent-executor-context'
-import db from '../db'
-import { conversationService, type ConversationRow } from '../services/conversation-service'
-import { modelService } from '../services/model-service'
-import { OUTPUT_TOKEN_RESERVE, tokenManager } from '../services/token-manager'
+import type { AgentEventEmitter } from '../runtime'
+import db from '../../db'
+import { conversationService, type ConversationRow } from '../../services/conversation-service'
+import { modelService } from '../../services/model-service'
+import { OUTPUT_TOKEN_RESERVE, tokenManager } from '../../services/token-manager'
 import {
   buildCompactSummaryContent,
   extractProjectRootFromSystemPrompt
-} from '../../../packages/shared/src/compact-summary'
-import type { Message } from '../providers/types'
-import { trimMessagesToBudget, pruneOlderToolResults } from './message-budget'
+} from '../../../../packages/shared/src/compact-summary'
+import type { Message } from '../../providers/types'
+import { trimMessagesToBudget, pruneOlderToolResults } from '../budget'
 import { summarizeRows } from './summarizer'
 import * as fs from 'fs'
 import { join } from 'path'

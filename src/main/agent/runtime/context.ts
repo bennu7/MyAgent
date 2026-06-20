@@ -1,9 +1,9 @@
-import type { Message } from '../providers/types'
-import type { WebExecutionBudget } from './web-budget'
-import type { ReasoningDisplayPart } from '../providers/reasoning-utils'
-import type { SearchRecord } from './tool-call-hygiene'
-import type { ToolGovernorState } from './tool-governor'
-import type { TargetCoverageEntry } from './target-coverage'
+import type { Message } from '../../providers/types'
+import type { WebExecutionBudget } from '../budget'
+import type { ReasoningDisplayPart } from '../../providers/reasoning-utils'
+import type { SearchRecord } from '../governor'
+import type { ToolGovernorState } from '../governor'
+import type { TargetCoverageEntry } from '../governor'
 
 /**
  * Interface for emitting agent execution events.

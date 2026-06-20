@@ -2,9 +2,9 @@ import { createHash } from 'crypto'
 import * as fs from 'fs'
 import { join } from 'path'
 import * as os from 'os'
-import db from '../db'
-import { providerGateway } from '../providers/provider-gateway'
-import type { Message } from '../providers/types'
+import db from '../../db'
+
+import type { Message } from '../../providers/types'
 
 /**
  * Helper to determine if a prompt is generic (e.g. asking to describe the image generally)
@@ -156,6 +156,7 @@ export async function executeVisionFallbackChain({
           abortSignal.addEventListener('abort', onParentAbort)
 
           try {
+            const { providerGateway } = await import('../../providers/provider-gateway')
             const fallbackProvider = providerGateway.getProviderForModel(fallbackModel)
             if (!fallbackProvider) {
               throw new Error(`No provider found for fallback model: ${fallbackModel}`)

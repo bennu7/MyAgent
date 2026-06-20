@@ -1,5 +1,5 @@
-import type { TaskType } from './search-read-quota'
-import type { ToolDefinition } from '../providers/types'
+import type { TaskType } from '../runtime/model-routing'
+import type { ToolDefinition } from '../../providers/types'
 
 const WRITE_TOOL_NAMES = new Set(['createFile', 'editFile', 'patchFile'])
 

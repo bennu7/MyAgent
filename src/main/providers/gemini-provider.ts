@@ -11,7 +11,7 @@ import type {
   ToolCall
 } from './types'
 import { toolRegistry } from '../tools/tool-registry'
-import { resolveModelTypeFromCapabilities } from '../agent/model-capabilities'
+import { resolveModelTypeFromCapabilities } from '../agent/model'
 
 const CURATED_MODELS = [
   'gemini-2.5-flash',

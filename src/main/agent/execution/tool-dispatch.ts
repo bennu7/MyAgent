@@ -1,26 +1,30 @@
 import { randomUUID } from 'crypto'
-import db from '../db'
-import { toolRegistry } from '../tools/tool-registry'
-import { trimToolResultForAgentRouter } from '../providers/agentrouter-sanitize'
-import { tokenManager } from '../services/token-manager'
-import { logToolCall, logToolResult } from '../logger'
-import { classifyCommand } from '../terminal/terminal-safety'
+import db from '../../db'
+import { toolRegistry } from '../../tools/tool-registry'
+import { trimToolResultForAgentRouter } from '../../providers/agentrouter-sanitize'
+import { tokenManager } from '../../services/token-manager'
+import { logToolCall, logToolResult } from '../../logger'
+import { classifyCommand } from '../../terminal/terminal-safety'
 import { permissionManager } from './permission-manager'
-import { getToolCategory, requiresPermission, describeToolAction } from '../tools/tool-categories'
+import {
+  getToolCategory,
+  requiresPermission,
+  describeToolAction
+} from '../../tools/tool-categories'
 import {
   normalizeToolArgsForDedup,
   normalizePathValue,
   MAX_TOTAL_TOOL_CALLS_BY_TASK
-} from './search-read-quota'
+} from '../runtime'
 import {
   isWebToolName,
   normalizeWebBudgetQuery,
   normalizeWebBudgetUrl,
   buildWebBudgetResult
-} from './web-budget'
-import { agentSessionManager } from './agent-session'
-import { normalizeSearchDirectory, normalizeSearchPattern } from './tool-call-hygiene'
-import type { SearchResultIntent, SearchScopeIntent } from './tool-call-hygiene'
+} from '../budget'
+import { agentSessionManager } from '../runtime'
+import { normalizeSearchDirectory, normalizeSearchPattern } from '../governor'
+import type { SearchResultIntent, SearchScopeIntent } from '../governor'
 import {
   evaluateToolCall,
   logGovernorMetrics,
@@ -28,10 +32,10 @@ import {
   recordGovernorPerStepDropped,
   recordGovernorRequests,
   recordGovernorResult
-} from './tool-governor'
-import type { ToolGovernorDecision } from './tool-governor'
-import type { AgentExecutionContext } from './agent-executor-context'
-import type { ToolCall } from '../providers/types'
+} from '../governor'
+import type { ToolGovernorDecision } from '../governor'
+import type { AgentExecutionContext } from '../runtime'
+import type { ToolCall } from '../../providers/types'
 import {
   classifyStructuralListingTargets,
   discoverTargets,
@@ -39,8 +43,8 @@ import {
   filterDiscoveredPathsByPromptScope,
   markInspected,
   markModified
-} from './target-coverage'
-import { resolveToolCallFocusedPaths } from './focused-root'
+} from '../governor'
+import { resolveToolCallFocusedPaths } from '../governor'
 
 /**
  * Maximum cumulative duplicate tool calls tolerated within a single run before

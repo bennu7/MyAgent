@@ -1,5 +1,5 @@
 import { describe, expect, it, beforeEach } from 'vitest'
-import { HostHealthTracker } from '../host-health-tracker'
+import { HostHealthTracker } from '../model/host-health-tracker'
 
 describe('HostHealthTracker', () => {
   let tracker: HostHealthTracker

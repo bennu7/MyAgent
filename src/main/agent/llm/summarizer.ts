@@ -1,12 +1,12 @@
-import { type ConversationRow } from '../services/conversation-service'
-import { providerGateway } from '../providers/provider-gateway'
+import { type ConversationRow } from '../../services/conversation-service'
+import { providerGateway } from '../../providers/provider-gateway'
 import {
   AGENTROUTER_SUMMARIZE_INSTRUCTION,
   prepareSourceForAgentRouterSummarize,
   sanitizeForAgentRouter
-} from '../providers/agentrouter-sanitize'
-import type { Message } from '../providers/types'
-import { addProjectRootToSummary } from '../../../packages/shared/src/compact-summary'
+} from '../../providers/agentrouter-sanitize'
+import type { Message } from '../../providers/types'
+import { addProjectRootToSummary } from '../../../../packages/shared/src/compact-summary'
 
 export interface WebSourceEvidence {
   title?: string

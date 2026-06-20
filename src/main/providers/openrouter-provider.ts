@@ -7,7 +7,7 @@ import type {
   Message,
   ToolCall
 } from './types'
-import { resolveModelTypeFromCapabilities } from '../agent/model-capabilities'
+import { resolveModelTypeFromCapabilities } from '../agent/model'
 import { toolRegistry } from '../tools/tool-registry'
 import { firstNonBlank } from './reasoning-utils'
 

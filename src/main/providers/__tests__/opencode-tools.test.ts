@@ -1,4 +1,9 @@
-import { describe, expect, it } from 'vitest'
+import { vi, describe, expect, it } from 'vitest'
+
+vi.mock('../../db', () => ({
+  default: {}
+}))
+
 import { formatOpenCodeTools } from '../opencode-provider'
 
 describe('formatOpenCodeTools', () => {

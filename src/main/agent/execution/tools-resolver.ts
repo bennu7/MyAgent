@@ -1,4 +1,4 @@
-import { toolRegistry } from '../tools/tool-registry'
+import { toolRegistry } from '../../tools/tool-registry'
 
 const LEGACY_TOOL_ALIASES: Record<string, string[]> = {
   writeFile: ['createFile', 'editFile', 'patchFile'],

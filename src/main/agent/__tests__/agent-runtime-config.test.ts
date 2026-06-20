@@ -1,5 +1,13 @@
 import { vi, describe, expect, it, beforeEach } from 'vitest'
 
+const { mockRunPipeline } = vi.hoisted(() => ({
+  mockRunPipeline: vi.fn().mockResolvedValue({
+    success: true,
+    response: 'Mock Orchestrator Response',
+    usage: { inputTokens: 5, outputTokens: 5 }
+  })
+}))
+
 // Mock Electron modules
 const mockShow = vi.fn()
 const mockNotification = vi.fn()
@@ -103,13 +111,7 @@ vi.mock('../../db', () => ({
   }
 }))
 
-const mockRunPipeline = vi.fn().mockResolvedValue({
-  success: true,
-  response: 'Mock Orchestrator Response',
-  usage: { inputTokens: 5, outputTokens: 5 }
-})
-
-vi.mock('../orchestrator-coordinator', () => ({
+vi.mock('../multi-agent/coordinator', () => ({
   isTaskComplex: (p: string) => p.includes('complex') || p.includes('buatkan'),
   orchestratorCoordinator: {
     runPipeline: mockRunPipeline
@@ -161,10 +163,10 @@ vi.mock('../../tools/tool-registry', () => ({
   }
 }))
 
-import { agentRuntime } from '../agent-runtime'
-import { triggerCompletionNotification } from '../agent-runtime-helpers'
+import { agentRuntime } from '../'
+import { triggerCompletionNotification } from '../runtime'
 import { buildSystemPrompt } from '../../services/system-prompt-service'
-import * as messageHelpers from '../message-helpers'
+import * as messageHelpers from '../llm/message-helpers'
 import { requiresPermission } from '../../tools/tool-categories'
 import db from '../../db'
 

@@ -1,12 +1,12 @@
-import { agentSessionManager } from './agent-session'
+import { agentSessionManager } from '../runtime'
 import {
   capReasoningText,
   MAX_REASONING_TOTAL_CHARS,
   type ReasoningDisplayPart
-} from '../providers/reasoning-utils'
-import type { ReasoningKind } from '../providers/types'
-import type { AgentExecutionContext } from './agent-executor-context'
-import { conversationService } from '../services/conversation-service'
+} from '../../providers/reasoning-utils'
+import type { ReasoningKind } from '../../providers/types'
+import type { AgentExecutionContext } from '../runtime'
+import { conversationService } from '../../services/conversation-service'
 
 /**
  * Emits one capped reasoning block or narration block to the renderer.

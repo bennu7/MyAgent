@@ -134,7 +134,7 @@ vi.mock('../../providers/provider-gateway', () => ({
   }
 }))
 
-import { agentRuntime } from '../agent-runtime'
+import { agentRuntime } from '../'
 
 describe('AgentRuntime Worker Isolation & DB Tracking (Phase 1C)', () => {
   it('successfully executes executeWorker and isolates context and logs runs', async () => {

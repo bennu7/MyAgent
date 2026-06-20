@@ -62,7 +62,7 @@ vi.mock('../../tools/tool-registry', () => ({
   }
 }))
 
-import { agentRuntime } from '../agent-runtime'
+import { agentRuntime } from '../'
 
 describe('AgentRuntime Golden Test (Phase 1A: IPC Abstraction)', () => {
   it('produces identical event sequence using AgentEventEmitter', async () => {

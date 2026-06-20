@@ -1,25 +1,21 @@
-import db from '../db'
-import { tokenManager } from '../services/token-manager'
-import { trimMessagesToBudget } from './message-budget'
+import db from '../../db'
+import { tokenManager } from '../../services/token-manager'
+import { trimMessagesToBudget } from '../budget'
 import {
   buildDuplicateLoopWrapUpMessage,
   buildWebLimitWrapUpMessage,
   buildWebSynthesisWrapUpMessage,
   buildMaxStepsWrapUpMessage,
   buildEmptyResponseFallback
-} from './agent-helpers'
-import { buildWebResearchFallbackAnswer } from './summarizer'
-import {
-  emitReasoningPart,
-  streamFinalResponse,
-  saveAssistantRunAndEmitEnd
-} from './agent-response-handler'
-import { logAgentCompletion } from '../logger'
-import { triggerCompletionNotification } from './agent-runtime-helpers'
-import { agentSessionManager } from './agent-session'
-import type { AgentExecutionContext } from './agent-executor-context'
-import { stripDsml } from '../providers/agentrouter-sanitize'
-import { getCoverageSummary, getUnresolvedTargets, formatCoverageNotice } from './target-coverage'
+} from './helpers'
+import { buildWebResearchFallbackAnswer } from '../llm'
+import { emitReasoningPart, streamFinalResponse, saveAssistantRunAndEmitEnd } from '../llm'
+import { logAgentCompletion } from '../../logger'
+import { triggerCompletionNotification } from './helpers'
+import { agentSessionManager } from './session'
+import type { AgentExecutionContext } from './context'
+import { stripDsml } from '../../providers/agentrouter-sanitize'
+import { getCoverageSummary, getUnresolvedTargets, formatCoverageNotice } from '../governor'
 
 export interface FinalizeExecutionInput {
   context: AgentExecutionContext

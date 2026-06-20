@@ -1,5 +1,5 @@
-import { normalizePathValue } from './search-read-quota'
-import type { TaskType } from './search-read-quota'
+import { normalizePathValue } from '../runtime/model-routing'
+import type { TaskType } from '../runtime/model-routing'
 
 export type TargetCoverageStatus = 'discovered' | 'inspected' | 'modified' | 'verified' | 'skipped'
 export type TargetCoverageKind = 'file' | 'directory'

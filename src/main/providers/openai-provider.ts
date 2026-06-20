@@ -9,7 +9,7 @@ import type {
   ToolCall
 } from './types'
 import { toolRegistry } from '../tools/tool-registry'
-import { resolveModelTypeFromCapabilities } from '../agent/model-capabilities'
+import { resolveModelTypeFromCapabilities } from '../agent/model'
 import { firstNonBlank } from './reasoning-utils'
 
 const CURATED_MODELS = ['gpt-4o', 'gpt-4o-mini', 'o3-mini', 'o1-mini']

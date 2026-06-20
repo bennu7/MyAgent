@@ -1,11 +1,11 @@
-import { agentSessionManager } from './agent-session'
-import { isWebToolName, dedupeToolCallsInResponse } from './web-budget'
-import { emitReasoningPart } from './agent-response-handler'
-import { dispatchToolCalls } from './agent-tool-dispatch'
-import { tokenManager } from '../services/token-manager'
-import { trimMessagesToBudget } from './message-budget'
-import { logAIResponse } from '../logger'
-import type { AgentExecutionContext } from './agent-executor-context'
+import { agentSessionManager } from '../runtime'
+import { isWebToolName, dedupeToolCallsInResponse } from '../budget'
+import { emitReasoningPart } from '../llm'
+import { dispatchToolCalls } from './tool-dispatch'
+import { tokenManager } from '../../services/token-manager'
+import { trimMessagesToBudget } from '../budget'
+import { logAIResponse } from '../../logger'
+import type { AgentExecutionContext } from '../runtime'
 
 const WEB_RESEARCH_ROUND_LIMIT = 2
 

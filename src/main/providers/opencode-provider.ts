@@ -7,7 +7,7 @@ import type {
   Message,
   ToolCall
 } from './types'
-import { resolveModelTypeFromCapabilities } from '../agent/model-capabilities'
+import { resolveModelTypeFromCapabilities } from '../agent/model'
 import { firstNonBlank, shouldPreserveReasoningContent } from './reasoning-utils'
 import {
   sanitizeForAgentRouter,

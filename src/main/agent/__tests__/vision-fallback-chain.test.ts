@@ -141,7 +141,7 @@ vi.mock('../../tools/tool-registry', () => ({
 }))
 
 // Mock message-helpers loadAvailableModels and prepareMessagesWithinBudget
-vi.mock('../message-helpers', () => ({
+vi.mock('../llm/message-helpers', () => ({
   loadAvailableModels: vi.fn().mockResolvedValue([
     { id: 'text-model-only', name: 'text-model-only', type: 'text' },
     { id: 'model-vision-1', name: 'model-vision-1', type: 'vision' },
@@ -163,7 +163,7 @@ vi.mock('../message-helpers', () => ({
   })
 }))
 
-import { agentRuntime } from '../agent-runtime'
+import { agentRuntime } from '../'
 
 describe('Vision Fallback Chain', () => {
   beforeEach(() => {

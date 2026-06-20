@@ -1,7 +1,5 @@
 import { ipcMain } from 'electron'
-import { agentRuntime } from '../agent'
-import { permissionManager } from '../agent/permission-manager'
-import { resolveSearchReadQuota } from '../agent/search-read-quota'
+import { agentRuntime, permissionManager, resolveSearchReadQuota } from '../agent'
 import db from '../db'
 
 export function registerAgentIpcHandlers(): void {

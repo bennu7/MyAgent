@@ -1,6 +1,6 @@
 import { isAbsolute, relative } from 'path'
-import type { ToolCall } from '../providers/types'
-import { normalizePathValue } from './search-read-quota'
+import type { ToolCall } from '../../providers/types'
+import { normalizePathValue } from '../runtime/model-routing'
 
 const FOCUSED_PATH_TOOL_ARGS: Record<string, readonly string[]> = {
   readFile: ['path'],

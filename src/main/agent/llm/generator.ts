@@ -1,13 +1,13 @@
-import db from '../db'
-import { hostHealthTracker } from './host-health-tracker'
-import { providerGateway } from '../providers/provider-gateway'
-import type { Message } from '../providers/types'
-import { logProviderAPICall, logProviderAPIResponse } from '../logger'
-import { createStreamChunkHandler } from './agent-response-handler'
-import { capReasoningText, MAX_REASONING_TOTAL_CHARS } from '../providers/reasoning-utils'
-import { buildSystemPrompt } from '../services/system-prompt-service'
-import { isModelVisionCapable } from './model-capabilities'
-import type { AgentExecutionContext } from './agent-executor-context'
+import db from '../../db'
+import { hostHealthTracker } from '../model'
+import { providerGateway } from '../../providers/provider-gateway'
+import type { Message } from '../../providers/types'
+import { logProviderAPICall, logProviderAPIResponse } from '../../logger'
+import { createStreamChunkHandler } from './response-handler'
+import { capReasoningText, MAX_REASONING_TOTAL_CHARS } from '../../providers/reasoning-utils'
+import { buildSystemPrompt } from '../../services/system-prompt-service'
+import { isModelVisionCapable } from '../model'
+import type { AgentExecutionContext } from '../runtime'
 
 export interface GenerateWithFallbackOptions {
   context: AgentExecutionContext

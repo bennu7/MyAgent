@@ -1,4 +1,9 @@
-import { describe, expect, it } from 'vitest'
+import { vi, describe, expect, it } from 'vitest'
+
+vi.mock('../../db', () => ({
+  default: {}
+}))
+
 import { supportsGeminiThoughtSummaries } from '../gemini-provider'
 
 describe('supportsGeminiThoughtSummaries', () => {

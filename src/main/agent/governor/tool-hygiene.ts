@@ -1,4 +1,4 @@
-import { normalizePathValue } from './search-read-quota'
+import { normalizePathValue } from '../runtime/model-routing'
 
 export type ListFilesPurpose = 'structure' | 'existence_check' | 'search_followup'
 export type SearchScopeIntent = 'primary' | 'user_requested_repeat'

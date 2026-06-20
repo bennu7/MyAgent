@@ -1,5 +1,5 @@
-import type { Message, ToolDefinition } from '../providers/types'
-import { tokenManager } from '../services/token-manager'
+import type { Message, ToolDefinition } from '../../providers/types'
+import { tokenManager } from '../../services/token-manager'
 
 /**
  * Trims oldest context while keeping assistant tool calls adjacent to their results.

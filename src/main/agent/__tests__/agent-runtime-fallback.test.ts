@@ -1,5 +1,5 @@
 import { vi, describe, expect, it, beforeEach } from 'vitest'
-import { hostHealthTracker } from '../host-health-tracker'
+import { hostHealthTracker } from '../model'
 
 let mockFallbackModel = 'fallback-model-id'
 let mockAgentRow = { system_prompt: 'mock system prompt', tools: '[]' }
@@ -85,7 +85,7 @@ vi.mock('../../tools/tool-registry', () => ({
   }
 }))
 
-vi.mock('../message-helpers', () => ({
+vi.mock('../llm/message-helpers', () => ({
   loadAvailableModels: vi.fn().mockResolvedValue([
     { id: 'primary-model', name: 'Primary Model', type: 'text' },
     { id: 'fallback-model-id', name: 'Fallback Model', type: 'text' }
@@ -95,7 +95,7 @@ vi.mock('../message-helpers', () => ({
   })
 }))
 
-import { agentRuntime } from '../agent-runtime'
+import { agentRuntime } from '../'
 
 describe('AgentRuntime General Fallback', () => {
   beforeEach(() => {

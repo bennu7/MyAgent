@@ -1204,9 +1204,9 @@ dihitung sebagai hasil terbaru.
 
 ### Cross-Model Retest — MiMo-v2.5 vs DeepSeek-v4-flash
 
-| Model            | Session      | Calls | Completed | Skipped | Failed | Durasi  |
-| ---------------- | ------------ | ----- | --------- | ------- | ------ | ------- |
-| MiMo-v2.5        | `1bbb3b41…`  | 18    | 12        | 6       | 0      | 88,8 dtk |
+| Model             | Session     | Calls | Completed | Skipped | Failed | Durasi   |
+| ----------------- | ----------- | ----- | --------- | ------- | ------ | -------- |
+| MiMo-v2.5         | `1bbb3b41…` | 18    | 12        | 6       | 0      | 88,8 dtk |
 | DeepSeek-v4-flash | `8f5a6be5…` | 38    | 18        | 20      | 0      | 71,7 dtk |
 
 Kedua model menghasilkan output arsitektur lengkap (~2,2 KB), seluruh 7 service +
@@ -1215,11 +1215,11 @@ keluar focused root.
 
 Distribusi skip:
 
-| Reason                          | MiMo | DeepSeek |
-| ------------------------------- | ---- | -------- |
-| `required_targets_first`        | 6    | 6        |
-| `low_priority_supporting_context` | 0  | 13       |
-| `reflection_required`           | 0    | 1        |
+| Reason                            | MiMo | DeepSeek |
+| --------------------------------- | ---- | -------- |
+| `required_targets_first`          | 6    | 6        |
+| `low_priority_supporting_context` | 0    | 13       |
+| `reflection_required`             | 0    | 1        |
 
 **Interpretasi:**
 

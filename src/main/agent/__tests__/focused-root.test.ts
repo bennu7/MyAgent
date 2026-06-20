@@ -4,7 +4,7 @@ import {
   extractFocusedRoot,
   resolvePathAgainstFocusedRoot,
   resolveToolCallFocusedPaths
-} from '../focused-root'
+} from '../governor/focused-root'
 
 describe('focused root resolution', () => {
   const prompt =

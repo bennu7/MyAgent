@@ -1,9 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import {
-  trimMessagesToBudget,
-  pruneOlderToolResults,
-  pruneOlderToolCallArgs
-} from '../message-budget'
+import { trimMessagesToBudget, pruneOlderToolResults, pruneOlderToolCallArgs } from '../budget'
 import type { Message } from '../../providers/types'
 
 describe('trimMessagesToBudget', () => {

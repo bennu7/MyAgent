@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { evaluateCapabilityPreflight } from '../tool-capability'
+import { evaluateCapabilityPreflight } from '../governor/tool-capability'
 import type { ToolDefinition } from '../../providers/types'
 
 const tools = (names: string[]): ToolDefinition[] =>

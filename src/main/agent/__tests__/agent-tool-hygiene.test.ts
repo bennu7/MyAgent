@@ -1,9 +1,9 @@
 import { vi, describe, expect, it, beforeEach } from 'vitest'
-import { dispatchToolCalls } from '../agent-tool-dispatch'
-import { createToolGovernorState } from '../tool-governor'
-import type { AgentExecutionContext } from '../agent-executor-context'
+import { dispatchToolCalls } from '../execution'
+import { createToolGovernorState } from '../governor'
+import type { AgentExecutionContext } from '../runtime'
 import type { ToolCall } from '../../providers/types'
-import { discoverTargetEntries } from '../target-coverage'
+import { discoverTargetEntries } from '../governor'
 
 // Mock database
 vi.mock('../../db', () => ({

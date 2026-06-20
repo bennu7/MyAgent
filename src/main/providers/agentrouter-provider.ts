@@ -8,7 +8,7 @@ import type {
   ToolCall
 } from './types'
 import { toolRegistry } from '../tools/tool-registry'
-import { resolveModelTypeFromCapabilities } from '../agent/model-capabilities'
+import { resolveModelTypeFromCapabilities } from '../agent/model'
 import { tokenManager } from '../services/token-manager'
 import {
   AGENTROUTER_MAX_TOOL_MESSAGE_CHARS,

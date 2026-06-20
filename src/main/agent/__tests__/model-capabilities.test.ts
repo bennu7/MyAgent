@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { isModelVisionCapable, resolveModelTypeFromCapabilities } from '../model-capabilities'
+import { isModelVisionCapable, resolveModelTypeFromCapabilities } from '../model/capabilities'
 
 describe('isModelVisionCapable', () => {
   it('correctly identifies vision models by name substrings', () => {

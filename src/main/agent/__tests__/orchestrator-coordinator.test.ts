@@ -1,5 +1,5 @@
 import { vi, describe, expect, it, beforeEach } from 'vitest'
-import { isTaskComplex, parseSubtasks, OrchestratorCoordinator } from '../orchestrator-coordinator'
+import { isTaskComplex, parseSubtasks, OrchestratorCoordinator } from '../multi-agent'
 
 // Mock database
 vi.mock('../../db', () => ({

@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest'
-import { classifyTaskIntent, resolveSearchReadQuota, stableStringify } from '../search-read-quota'
+import {
+  classifyTaskIntent,
+  resolveSearchReadQuota,
+  stableStringify
+} from '../runtime/model-routing'
 
 describe('classifyTaskIntent', () => {
   it('identifies explicit_audit tasks correctly', () => {

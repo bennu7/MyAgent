@@ -8,7 +8,7 @@ vi.mock('../../db', () => ({
 }))
 
 import { describe, expect, it } from 'vitest'
-import { resolveExecutionModel } from '../agent-runtime-helpers'
+import { resolveExecutionModel } from '../runtime'
 
 describe('resolveExecutionModel', () => {
   it('keeps the user selected model if auto-routing is disabled', () => {

@@ -3,23 +3,20 @@ import { providerGateway } from '../providers/provider-gateway'
 import type { Message } from '../providers/types'
 import { logAgentError } from '../logger'
 
-// Import history and message helpers
-import { loadAvailableModels } from './message-helpers'
-
-// Refactored sub-modules
-import { agentSessionManager } from './agent-session'
-import { ElectronAgentEventEmitter, type AgentEventEmitter } from './agent-executor-context'
-
-// Modularized helper sub-modules
-import { executeSingleAgentStep } from './agent-step-executor'
-import { resolveExecutionModel, triggerCompletionNotification } from './agent-runtime-helpers'
-import { runMultiAgentPipelineIfEnabled } from './multi-agent-executor'
-import { generateWithFallback as generateWithFallbackLLM } from './agent-llm-generator'
-import { prepareAgentExecutionContext } from './agent-runtime-preparer'
-import { finalizeAgentExecution } from './agent-runtime-finalizer'
-import { evaluateCapabilityPreflight } from './tool-capability'
-
-// Helpers moved to './agent-runtime-helpers'
+// Sub-modules imported from reorganized subfolders
+import {
+  agentSessionManager,
+  ElectronAgentEventEmitter,
+  type AgentEventEmitter,
+  resolveExecutionModel,
+  triggerCompletionNotification,
+  prepareAgentExecutionContext,
+  finalizeAgentExecution
+} from './runtime'
+import { executeSingleAgentStep } from './execution'
+import { runMultiAgentPipelineIfEnabled } from './multi-agent'
+import { generateWithFallback as generateWithFallbackLLM, loadAvailableModels } from './llm'
+import { evaluateCapabilityPreflight } from './governor'
 
 /**
  * Orchestrator class managing the agentic loop execution run.
