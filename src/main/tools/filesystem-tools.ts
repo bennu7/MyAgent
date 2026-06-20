@@ -901,6 +901,7 @@ function handleGetProjectTree(
     const lines: string[] = []
     let fileCount = 0
     let dirCount = 0
+    const filePaths: string[] = []
 
     function walk(current: string, depth: number, prefix: string) {
       if (depth > maxDepth) return
@@ -916,11 +917,12 @@ function handleGetProjectTree(
         const isLast = idx === entries.length - 1
         const connector = isLast ? '└── ' : '├── '
         const childPrefix = isLast ? prefix + '    ' : prefix + '│   '
+        const fullPath = join(current, entry.name)
 
         if (entry.isDirectory()) {
           lines.push(`${prefix}${connector}${entry.name}/`)
           dirCount++
-          walk(join(current, entry.name), depth + 1, childPrefix)
+          walk(fullPath, depth + 1, childPrefix)
         } else if (includeFiles) {
           const dotIdx = entry.name.lastIndexOf('.')
           const ext = dotIdx !== -1 ? entry.name.substring(dotIdx).toLowerCase() : ''
@@ -934,6 +936,7 @@ function handleGetProjectTree(
           }
           lines.push(`${prefix}${connector}${entry.name}`)
           fileCount++
+          filePaths.push(fullPath.replace(projectRoot, '').replace(/^\//, ''))
         }
       })
     }
@@ -941,7 +944,7 @@ function handleGetProjectTree(
     lines.push(`${safePath.replace(projectRoot, '').replace(/^\//, '') || '.'}/`)
     walk(safePath, 1, '')
 
-    return { tree: lines.join('\n'), dirs: dirCount, files: fileCount }
+    return { tree: lines.join('\n'), dirs: dirCount, files: fileCount, filePaths }
   } catch (err) {
     return { error: err instanceof Error ? err.message : String(err) }
   }

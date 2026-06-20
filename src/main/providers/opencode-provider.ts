@@ -8,9 +8,12 @@ import type {
   ToolCall
 } from './types'
 import { resolveModelTypeFromCapabilities } from '../agent/model-capabilities'
-import { toolRegistry } from '../tools/tool-registry'
 import { firstNonBlank, shouldPreserveReasoningContent } from './reasoning-utils'
-import { sanitizeForAgentRouter, sanitizeToolsForAgentRouter } from './agentrouter-sanitize'
+import {
+  sanitizeForAgentRouter,
+  sanitizeToolsForAgentRouter,
+  stripDsml
+} from './agentrouter-sanitize'
 
 export function messageToOpenCodeMessage(msg: Message): Record<string, unknown> {
   if (msg.role === 'tool') {
@@ -85,6 +88,18 @@ const OPENCODE_MODEL_REGISTRY: Record<string, { contextWindow: number }> = {
   'mimo-v2.5-free': { contextWindow: 200000 },
   'minimax-m3-free': { contextWindow: 200000 },
   'nemotron-3-ultra-free': { contextWindow: 1000000 }
+}
+
+export function formatOpenCodeTools(tools: GenerateRequest['tools']): any[] | undefined {
+  if (!tools?.length) return undefined
+  return tools.map((tool) => ({
+    type: 'function',
+    function: {
+      name: tool.name,
+      description: tool.description,
+      parameters: tool.parameters
+    }
+  }))
 }
 
 export class OpenCodeProvider implements ModelProvider {
@@ -162,7 +177,7 @@ export class OpenCodeProvider implements ModelProvider {
       )
     }
 
-    const rawTools = req.tools && req.tools.length > 0 ? toolRegistry.toOpenAIFormat() : undefined
+    const rawTools = formatOpenCodeTools(req.tools)
     const tools = rawTools ? sanitizeToolsForAgentRouter(rawTools) : undefined
 
     const requestBodyObj: Record<string, any> = {
@@ -343,7 +358,7 @@ export class OpenCodeProvider implements ModelProvider {
           : undefined
 
       return {
-        text,
+        text: stripDsml(text),
         reasoning: reasoning.trim() ? reasoning : undefined,
         reasoningKind: 'provider_reasoning',
         providerReasoning,
@@ -397,7 +412,7 @@ export class OpenCodeProvider implements ModelProvider {
     }
 
     return {
-      text,
+      text: stripDsml(text),
       reasoning,
       reasoningKind: 'provider_reasoning',
       providerReasoning,

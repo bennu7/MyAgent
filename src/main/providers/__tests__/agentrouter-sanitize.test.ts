@@ -88,6 +88,12 @@ describe('stripDsml', () => {
     expect(stripDsml(input)).toBe('Hello')
   })
 
+  it('should remove full-width DSML tool markup emitted by OpenCode models', () => {
+    const input =
+      'Before <｜｜DSML｜｜tool_calls><｜｜DSML｜｜invoke name="readFile"></｜｜DSML｜｜invoke></｜｜DSML｜｜tool_calls> After'
+    expect(stripDsml(input)).toBe('Before  After')
+  })
+
   it('should remove remaining individual DSML tags', () => {
     const input = 'Hello < | DSML | | tag> World'
     expect(stripDsml(input)).toBe('Hello  World')

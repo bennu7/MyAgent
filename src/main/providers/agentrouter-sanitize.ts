@@ -249,14 +249,19 @@ export function sanitizeToolsForAgentRouter(tools: unknown[]): unknown[] {
  */
 export function stripDsml(text: string): string {
   if (!text) return text
+  const separator = '[|｜]'
+  const dsmlPrefix = `(?:${separator}\\s*){1,2}DSML\\s*(?:${separator}\\s*){2}`
   // Remove full tool_calls blocks
   let cleaned = text.replace(
-    /<\s*\|\s*DSML\s*\|\s*\|\s*tool_calls\b[\s\S]*?<\/\s*\|\s*DSML\s*\|\s*\|\s*tool_calls\s*>/gi,
+    new RegExp(
+      `<\\s*${dsmlPrefix}tool_calls\\b[\\s\\S]*?<\\/\\s*${dsmlPrefix}tool_calls\\s*>`,
+      'gi'
+    ),
     ''
   )
   // Remove unclosed tool_calls blocks at the end
-  cleaned = cleaned.replace(/<\s*\|\s*DSML\s*\|\s*\|\s*tool_calls\b[\s\S]*$/gi, '')
+  cleaned = cleaned.replace(new RegExp(`<\\s*${dsmlPrefix}tool_calls\\b[\\s\\S]*$`, 'gi'), '')
   // Remove any remaining individual DSML tags
-  cleaned = cleaned.replace(/<\/?\s*\|\s*DSML\s*\|\s*\|[\s\S]*?>/gi, '')
+  cleaned = cleaned.replace(new RegExp(`<\\/?\\s*${dsmlPrefix}[\\s\\S]*?>`, 'gi'), '')
   return cleaned.trim()
 }
