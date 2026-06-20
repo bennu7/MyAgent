@@ -37,6 +37,54 @@ export const MAX_TOTAL_TOOL_CALLS_BY_TASK: Record<TaskType, number> = {
   explicit_audit: 30
 }
 
+const ANALYSIS_KEYWORDS = [
+  'explore',
+  'analyze',
+  'analisis',
+  'analisa',
+  'review',
+  'architecture',
+  'arsitektur',
+  'struktur',
+  'codebase',
+  'alur kerja',
+  'kenapa',
+  'mengapa'
+]
+
+const ANALYSIS_WITH_EXPLANATION_KEYWORDS = ['jelaskan', 'dokumentasikan', 'document']
+
+const TARGETED_EDIT_KEYWORDS = [
+  'edit',
+  'modify',
+  'update',
+  'ubah',
+  'perbaiki',
+  'tambah',
+  'tulis',
+  'buat',
+  'create',
+  'build',
+  'generate',
+  'implement',
+  'setup',
+  'init',
+  'add',
+  'write'
+]
+
+function isAnalysisPrompt(prompt: string): boolean {
+  return (
+    ANALYSIS_KEYWORDS.some((keyword) => prompt.includes(keyword)) ||
+    (ANALYSIS_WITH_EXPLANATION_KEYWORDS.some((keyword) => prompt.includes(keyword)) &&
+      (prompt.includes('arsitektur') ||
+        prompt.includes('project') ||
+        prompt.includes('struktur') ||
+        prompt.includes('codebase') ||
+        prompt.includes('alur')))
+  )
+}
+
 export function classifyTaskIntent(prompt: string): TaskType {
   const p = prompt.toLowerCase()
 
@@ -78,47 +126,16 @@ export function classifyTaskIntent(prompt: string): TaskType {
     return 'debugging'
   }
 
-  // 4. targeted_edit
-  if (
-    p.includes('edit') ||
-    p.includes('modify') ||
-    p.includes('update') ||
-    p.includes('ubah') ||
-    p.includes('perbaiki') ||
-    p.includes('tambah') ||
-    p.includes('tulis') ||
-    p.includes('buat') ||
-    p.includes('create') ||
-    p.includes('build') ||
-    p.includes('generate') ||
-    p.includes('implement') ||
-    p.includes('setup') ||
-    p.includes('init') ||
-    p.includes('add') ||
-    p.includes('write')
-  ) {
-    return 'targeted_edit'
+  // 4. codebase_analysis
+  // Analysis prompts can still contain "buatkan visualisasi" or similar output
+  // language without implying a workspace mutation.
+  if (isAnalysisPrompt(p)) {
+    return 'codebase_analysis'
   }
 
-  // 5. codebase_analysis
-  // jelaskan standalone tidak otomatis, harus berpasangan dengan codebase/project/architecture/struktur/alur
-  if (
-    p.includes('explore') ||
-    p.includes('analyze') ||
-    p.includes('analisis') ||
-    p.includes('review') ||
-    p.includes('architecture') ||
-    p.includes('struktur') ||
-    p.includes('codebase') ||
-    p.includes('alur kerja') ||
-    (p.includes('jelaskan') &&
-      (p.includes('arsitektur') ||
-        p.includes('project') ||
-        p.includes('struktur') ||
-        p.includes('codebase') ||
-        p.includes('alur')))
-  ) {
-    return 'codebase_analysis'
+  // 5. targeted_edit
+  if (TARGETED_EDIT_KEYWORDS.some((keyword) => p.includes(keyword)) && !isAnalysisPrompt(p)) {
+    return 'targeted_edit'
   }
 
   // 6. simple_question (default)

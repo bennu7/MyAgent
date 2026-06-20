@@ -40,6 +40,8 @@ const TOOL_CATEGORY_MAP: Record<string, ToolCategory> = {
   gitDiff: 'read',
   gitBranch: 'read',
   gitRemote: 'read',
+  gitShow: 'read',
+  gitCompare: 'read',
 
   // Git — write operations
   gitAdd: 'write',

@@ -126,7 +126,12 @@ export async function triggerCompletionNotification(
   }
 }
 
-export type AgentStoppedReason = 'completed' | 'max_steps' | 'web_limit' | 'duplicate_loop'
+export type AgentStoppedReason =
+  | 'completed'
+  | 'max_steps'
+  | 'web_limit'
+  | 'duplicate_loop'
+  | 'total_tool_limit'
 
 const DEFAULT_MAX_AGENT_STEPS = 50
 const MIN_MAX_AGENT_STEPS = 1
@@ -215,6 +220,23 @@ export function buildDuplicateLoopWrapUpMessage({ useEnglish }: WrapUpMessageInp
   )
 }
 
+/**
+ * Returns localized instruction message when the total tool budget for the run
+ * has been exhausted and the model must synthesize from existing evidence.
+ */
+export function buildTotalToolLimitWrapUpMessage({ useEnglish }: WrapUpMessageInput): string {
+  if (useEnglish) {
+    return (
+      'The total tool-call budget for this run has been exhausted. ' +
+      'Stop calling tools and answer the user directly using the evidence you already collected.'
+    )
+  }
+  return (
+    'Batas total tool call untuk run ini sudah habis. ' +
+    'Hentikan pemanggilan tool dan jawab user langsung memakai bukti yang sudah terkumpul.'
+  )
+}
+
 interface EmptyResponseFallbackInput {
   stoppedReason: AgentStoppedReason
   steps: number
@@ -237,6 +259,9 @@ export function buildEmptyResponseFallback({
   }
   if (stoppedReason === 'duplicate_loop') {
     return 'The agent was stopped after repeated duplicate tool calls and produced no final answer.'
+  }
+  if (stoppedReason === 'total_tool_limit') {
+    return 'The agent exhausted its total tool-call budget before producing a final answer.'
   }
   return 'The agent finished without a text response.'
 }

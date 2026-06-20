@@ -75,6 +75,56 @@ const DB_ARG_TRUNCATE_THRESHOLD = 10_000
 const DB_COMPRESSIBLE_KEYS = ['content', 'new_str', 'old_str', 'anchor_str', 'command']
 const DB_COMPRESSIBLE_TOOLS = new Set(['editFile', 'createFile', 'patchFile', 'terminalExec'])
 
+export type ForcedFinalSynthesisReason = 'duplicate_loop' | 'total_tool_limit'
+
+function isCompareStyleGitDiff(command: string): boolean {
+  const afterDiff =
+    command
+      .replace(/^git\s+diff\s+/i, '')
+      .split(/\s+--\s+/)[0]
+      ?.trim() ?? ''
+  if (!afterDiff) return false
+  if (afterDiff.includes('..')) return true
+
+  const positionalTokens = afterDiff
+    .split(/\s+/)
+    .filter((token) => token.length > 0 && !token.startsWith('-'))
+
+  return positionalTokens.length >= 2
+}
+
+function inferGitToolFromCommand({
+  command,
+  availableToolNames
+}: {
+  command: string
+  availableToolNames: Set<string>
+}): string | null {
+  const trimmed = command.trim().toLowerCase()
+  if (!trimmed.startsWith('git')) return null
+  if (/^git\s+add\b/.test(trimmed)) return 'gitAdd'
+  if (/^git\s+commit\b/.test(trimmed)) return 'gitCommit'
+  if (/^git\s+status\b/.test(trimmed)) return 'gitStatus'
+  if (/^git\s+diff\b/.test(trimmed)) {
+    if (availableToolNames.has('gitCompare') && isCompareStyleGitDiff(trimmed)) {
+      return 'gitCompare'
+    }
+    return 'gitDiff'
+  }
+  if (/^git\s+log\b/.test(trimmed)) return 'gitLog'
+  if (/^git\s+branch\b/.test(trimmed)) return 'gitBranch'
+  if (/^git\s+remote\b/.test(trimmed)) return 'gitRemote'
+  if (/^git\s+show\b/.test(trimmed)) return 'gitShow'
+  return null
+}
+
+function getAvailableToolNames(context: AgentExecutionContext): Set<string> {
+  if (context.availableToolNames && context.availableToolNames.size > 0) {
+    return context.availableToolNames
+  }
+  return new Set(toolRegistry.list().map((tool) => tool.name))
+}
+
 function compressArgsForDB(
   toolName: string,
   args: Record<string, unknown>
@@ -130,6 +180,7 @@ export async function dispatchToolCalls(
   forceWebSynthesis: boolean
   forcedSynthesisByWebResearch: boolean
   forceFinalSynthesis: boolean
+  forcedFinalSynthesisReason?: ForcedFinalSynthesisReason
 }> {
   currentToolCalls = currentToolCalls.map((toolCall) =>
     resolveToolCallFocusedPaths({
@@ -164,10 +215,29 @@ export async function dispatchToolCalls(
           skipped: true
         }
       })),
-      toolCallsToSave: [],
+      toolCallsToSave: context.projectId
+        ? currentToolCalls.map((tc) => ({
+            id: tc.id,
+            projectId: context.projectId,
+            agentId: context.agentId,
+            step: context.steps + 1,
+            toolName: tc.name,
+            toolArgs: compressArgsForDB(tc.name, tc.args as Record<string, unknown>),
+            toolResult: {
+              warning: `Total tool call limit reached (${maxTotalCalls} calls). Stop making tool calls and synthesize your final answer from existing findings.`,
+              skipped: true
+            },
+            status: 'skipped',
+            durationMs: 0,
+            resultSizeBytes: 0,
+            agentTier: context.agentTier,
+            parentRunId: context.parentRunId
+          }))
+        : [],
       forceWebSynthesis: false,
       forcedSynthesisByWebResearch: false,
-      forceFinalSynthesis: true
+      forceFinalSynthesis: true,
+      forcedFinalSynthesisReason: 'total_tool_limit'
     }
   }
 
@@ -187,6 +257,7 @@ export async function dispatchToolCalls(
   let forceWebSynthesis = false
   let forcedSynthesisByWebResearch = false
   let forceFinalSynthesis = false
+  let forcedFinalSynthesisReason: ForcedFinalSynthesisReason | undefined
   const handledWebResearchInRound = { value: false }
 
   // 1. Get agent configuration (cached for this dispatch batch)
@@ -320,6 +391,7 @@ export async function dispatchToolCalls(
       isBlockedOrDenied = true
       if (context.duplicateToolCallCount >= DUPLICATE_TOOL_CALL_STOP_THRESHOLD) {
         forceFinalSynthesis = true
+        forcedFinalSynthesisReason = 'duplicate_loop'
       }
     } else if (!isDedupExempt && !preBlocked) {
       context.executedToolCalls.push({ name: tc.name, args: argsString })
@@ -455,6 +527,32 @@ export async function dispatchToolCalls(
           'Access Denied: Terminal command execution is blocked when Agent safety mode is Safe.'
       }
       isBlockedOrDenied = true
+    }
+
+    if (!isBlockedOrDenied && tc.name === 'terminal_exec') {
+      const command = String((tc.args as Record<string, unknown>).command ?? '')
+      const availableToolNames = getAvailableToolNames(context)
+      if (command.trim().toLowerCase().startsWith('git')) {
+        const inferredGitTool = inferGitToolFromCommand({ command, availableToolNames })
+        if (inferredGitTool && availableToolNames.has(inferredGitTool)) {
+          result = {
+            error: `Use the native ${inferredGitTool} tool instead of terminal_exec for the git command "${command}". Native git tools are faster, scoped, and easier to deduplicate.`,
+            skipped: true,
+            reason: 'use_native_git_tool'
+          }
+        } else {
+          const visibleGitTools = [...availableToolNames].filter((name) => name.startsWith('git'))
+          result = {
+            error:
+              visibleGitTools.length > 0
+                ? `Do not use terminal_exec for git commands. The native git tools visible in this run are: ${visibleGitTools.join(', ')}. If the required git capability is missing, state that limitation explicitly instead of falling back to terminal_exec.`
+                : 'Do not use terminal_exec for git commands. No native git tool is visible in this run, so state the limitation explicitly instead of falling back to terminal_exec.',
+            skipped: true,
+            reason: 'native_git_only'
+          }
+        }
+        isBlockedOrDenied = true
+      }
     }
 
     // 4. Unified permission / approval check for categories that require it
@@ -1101,6 +1199,7 @@ export async function dispatchToolCalls(
     toolCallsToSave,
     forceWebSynthesis,
     forcedSynthesisByWebResearch,
-    forceFinalSynthesis
+    forceFinalSynthesis,
+    forcedFinalSynthesisReason
   }
 }

@@ -254,6 +254,65 @@ describe('Agent Tool Call Hygiene & Redundancy Controls (Phase 3A)', () => {
     })
   })
 
+  describe('Native git tool enforcement', () => {
+    it('redirects terminal git diff commands to native git tools', async () => {
+      context.availableToolNames = new Set(['terminal_exec', 'gitDiff', 'gitStatus'])
+
+      const result = await dispatchToolCalls(context, [
+        {
+          id: 'call-git-terminal',
+          name: 'terminal_exec',
+          args: { command: 'git diff -- src/main/agent' }
+        }
+      ])
+
+      expect(result.toolResults[0].result).toMatchObject({
+        skipped: true,
+        reason: 'use_native_git_tool'
+      })
+      expect(String(result.toolResults[0].result.error)).toContain('gitDiff')
+      expect(mockExecute).not.toHaveBeenCalled()
+    })
+
+    it('redirects terminal git show commands to gitShow when available', async () => {
+      context.availableToolNames = new Set(['terminal_exec', 'gitShow'])
+
+      const result = await dispatchToolCalls(context, [
+        {
+          id: 'call-git-show-terminal',
+          name: 'terminal_exec',
+          args: { command: 'git show HEAD~1 -- src/main/agent' }
+        }
+      ])
+
+      expect(result.toolResults[0].result).toMatchObject({
+        skipped: true,
+        reason: 'use_native_git_tool'
+      })
+      expect(String(result.toolResults[0].result.error)).toContain('gitShow')
+      expect(mockExecute).not.toHaveBeenCalled()
+    })
+
+    it('redirects compare-style git diff commands to gitCompare when available', async () => {
+      context.availableToolNames = new Set(['terminal_exec', 'gitDiff', 'gitCompare'])
+
+      const result = await dispatchToolCalls(context, [
+        {
+          id: 'call-git-compare-terminal',
+          name: 'terminal_exec',
+          args: { command: 'git diff main HEAD -- src/main/agent' }
+        }
+      ])
+
+      expect(result.toolResults[0].result).toMatchObject({
+        skipped: true,
+        reason: 'use_native_git_tool'
+      })
+      expect(String(result.toolResults[0].result.error)).toContain('gitCompare')
+      expect(mockExecute).not.toHaveBeenCalled()
+    })
+  })
+
   describe('Intent-aware listFiles coverage checks', () => {
     it('resolves structural paths against the focused root before execution', async () => {
       context.focusedRoot = 'scratch/tool-calls-test'

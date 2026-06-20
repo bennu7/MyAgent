@@ -1,4 +1,6 @@
 import { toolRegistry } from '../../tools/tool-registry'
+import type { TaskType } from '../runtime/model-routing'
+import { requiresWorkspaceMutation } from '../governor/tool-capability'
 
 const LEGACY_TOOL_ALIASES: Record<string, string[]> = {
   writeFile: ['createFile', 'editFile', 'patchFile'],
@@ -6,6 +8,24 @@ const LEGACY_TOOL_ALIASES: Record<string, string[]> = {
   readMemory: [],
   writeMemory: [],
   createDiagram: []
+}
+
+const GIT_INSPECTION_TOOL_NAMES = [
+  'gitStatus',
+  'gitLog',
+  'gitDiff',
+  'gitBranch',
+  'gitRemote',
+  'gitShow',
+  'gitCompare'
+]
+const GIT_MUTATION_VERIFICATION_TOOL_NAMES = ['gitStatus', 'gitDiff', 'gitCompare']
+
+export interface ResolveAgentToolsInput {
+  agentRowTools: string | null
+  dbInstance: any
+  prompt?: string
+  taskType?: TaskType
 }
 
 /**
@@ -21,11 +41,69 @@ export function expandConfiguredToolNames(names: string[]): string[] {
 }
 
 /**
+ * Returns true when the prompt is explicitly about repository state,
+ * comparisons, history, or other read-only git inspection tasks.
+ */
+export function hasReadOnlyGitIntent(prompt?: string): boolean {
+  if (!prompt) return false
+  const normalized = prompt.toLowerCase()
+  return (
+    normalized.includes('git ') ||
+    normalized.includes('git diff') ||
+    normalized.includes('git status') ||
+    normalized.includes('git log') ||
+    normalized.includes('git branch') ||
+    normalized.includes('git remote') ||
+    normalized.includes('git show') ||
+    normalized.includes('git compare') ||
+    normalized.includes('diff perubahan') ||
+    normalized.includes('perubahan source code') ||
+    normalized.includes('compare changes') ||
+    normalized.includes('bandingkan perubahan') ||
+    normalized.includes('bandingkan refactor') ||
+    normalized.includes('commit history') ||
+    normalized.includes('riwayat commit') ||
+    normalized.includes('status repo') ||
+    normalized.includes('repository state')
+  )
+}
+
+function resolveDynamicGitToolNames({
+  prompt,
+  taskType
+}: {
+  prompt?: string
+  taskType?: TaskType
+}): string[] {
+  const dynamicNames = new Set<string>()
+
+  if (hasReadOnlyGitIntent(prompt)) {
+    for (const toolName of GIT_INSPECTION_TOOL_NAMES) {
+      dynamicNames.add(toolName)
+    }
+  }
+
+  if (taskType && requiresWorkspaceMutation(taskType)) {
+    for (const toolName of GIT_MUTATION_VERIFICATION_TOOL_NAMES) {
+      dynamicNames.add(toolName)
+    }
+  }
+
+  return [...dynamicNames]
+}
+
+/**
  * Resolves allowed tools for an agent based on database configuration
  * and real-time MCP enablement settings.
  */
-export function resolveAgentTools(agentRowTools: string | null, dbInstance: any): any[] {
-  let tools = toolRegistry.list()
+export function resolveAgentTools({
+  agentRowTools,
+  dbInstance,
+  prompt,
+  taskType
+}: ResolveAgentToolsInput): any[] {
+  const allTools = toolRegistry.list()
+  let tools = allTools
 
   // 1. Filter tools configured specifically for this agent
   if (agentRowTools) {
@@ -78,6 +156,18 @@ export function resolveAgentTools(agentRowTools: string | null, dbInstance: any)
     }
   } catch (e) {
     console.error('Failed to read MCP enabled settings from DB:', e)
+  }
+
+  const dynamicGitToolNames = resolveDynamicGitToolNames({ prompt, taskType })
+  if (dynamicGitToolNames.length > 0) {
+    const visibleNames = new Set(tools.map((tool) => tool.name))
+    const dynamicGitTools = allTools.filter((tool) => dynamicGitToolNames.includes(tool.name))
+    for (const tool of dynamicGitTools) {
+      if (!visibleNames.has(tool.name)) {
+        tools.push(tool)
+        visibleNames.add(tool.name)
+      }
+    }
   }
 
   return tools

@@ -124,7 +124,8 @@ export async function executeSingleAgentStep({
     toolCallsToSave: stepToolCalls,
     forceWebSynthesis,
     forcedSynthesisByWebResearch,
-    forceFinalSynthesis
+    forceFinalSynthesis,
+    forcedFinalSynthesisReason
   } = await dispatchToolCalls(context, currentToolCalls)
 
   // 8. Add tool results back to message history
@@ -146,7 +147,7 @@ export async function executeSingleAgentStep({
   // 10. Handle early synthesis breakouts
   if (forceFinalSynthesis) {
     context.steps++
-    context.stoppedReason = 'duplicate_loop'
+    context.stoppedReason = forcedFinalSynthesisReason ?? 'duplicate_loop'
     return {
       response: currentResponse,
       toolCallsToSave: stepToolCalls,

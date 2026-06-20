@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { evaluateCapabilityPreflight } from '../governor/tool-capability'
+import { evaluateCapabilityPreflight, requiresWorkspaceMutation } from '../governor/tool-capability'
 import type { ToolDefinition } from '../../providers/types'
 
 const tools = (names: string[]): ToolDefinition[] =>
@@ -33,5 +33,12 @@ describe('evaluateCapabilityPreflight', () => {
         tools: tools(['readFile'])
       }).allowed
     ).toBe(true)
+  })
+
+  it('requires writes only for mutation task types', () => {
+    expect(requiresWorkspaceMutation('targeted_edit')).toBe(true)
+    expect(requiresWorkspaceMutation('large_refactor')).toBe(true)
+    expect(requiresWorkspaceMutation('codebase_analysis')).toBe(false)
+    expect(requiresWorkspaceMutation('explicit_audit')).toBe(false)
   })
 })

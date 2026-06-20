@@ -121,7 +121,12 @@ export interface IpcApi {
         assistantId?: string
         usage?: { inputTokens: number; outputTokens: number }
         durationMs?: number
-        stoppedReason?: 'completed' | 'max_steps' | 'web_limit'
+        stoppedReason?:
+          | 'completed'
+          | 'max_steps'
+          | 'web_limit'
+          | 'duplicate_loop'
+          | 'total_tool_limit'
         steps?: number
         maxSteps?: number
         sessionId?: string

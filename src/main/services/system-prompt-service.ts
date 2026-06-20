@@ -3,6 +3,12 @@ import { terminalManager } from '../terminal/terminal-manager'
 import { join } from 'path'
 import { existsSync, readFileSync } from 'fs'
 
+export interface BuildResolvedToolGuidanceInput {
+  toolNames: string[]
+  useEnglish: boolean
+  taskType?: string
+}
+
 export function buildSystemPrompt(
   projectId?: string,
   providerId?: string,
@@ -119,7 +125,7 @@ export function buildSystemPrompt(
           "When using grepFile, keep patterns specific and narrow — use the exact constant name or value (e.g., 'PROCESSING_TIMEOUT', 'timeout: 30000') instead of broad regex alternations (e.g., 'DEFAULT_CONFIG\\.timeout|timeout.*60000'). Broad patterns match multiple locations, forcing unnecessary context reads and wasting tool calls. If the user mentions a specific constant or value, grepFile for that exact string.",
           'Use moveFile to rename or relocate files, and deleteFile to remove single files. Only use terminal_exec for these operations if they involve non-empty directories or glob patterns.',
           'For any file or folder analysis — reading a file, listing a directory, or searching code — you MUST use the readFile, listFiles, and searchCode tools, never terminal_exec. These filesystem tools operate on disk directly and are completely independent of the terminal state, so they keep working correctly even when the active terminal is busy inside an interactive session (e.g. an open mysql/psql/sqlite CLI, a running dev server, a REPL, or an SSH session). Never run cat, ls, grep, find, or head/tail through terminal_exec for analysis.',
-          'For ALL git operations — viewing status, log, diff, branches, remotes, staging files (git add), or committing changes (git commit) — you MUST use the native git tools (gitStatus, gitLog, gitDiff, gitBranch, gitRemote, gitAdd, gitCommit). This includes any request to verify, review, or check changes (e.g. "periksa git diff", "apakah sudah sesuai", "cek perubahan file ini") — always use gitDiff, never terminal_exec. Native git tools execute via direct process calls (execFile), which are fast, reliable, and completely independent of the terminal session. Using terminal_exec for git operations is slow, unreliable, and will cause timeouts.',
+          'For ALL git operations, use the native git tools that are available in this session instead of terminal_exec. This includes requests to verify, review, or compare changes (for example "periksa git diff", "apakah sudah sesuai", or "cek perubahan file ini"). Native git tools execute via direct process calls (execFile), which are fast, reliable, and independent from the terminal session.',
           'When committing code changes: first stage files with gitAdd, then commit with gitCommit. The gitCommit tool automatically uses --no-verify to skip hooks. Do not chain git add && git commit in a single terminal_exec command.',
           "Before sending any command via terminal_exec, consider the current terminal prompt state. If the terminal is inside an interactive database CLI (prompt ends with mysql>, =>, =#, or sqlite>), only send SQL statements or that CLI's meta-commands; never send OS shell commands there. To exit each CLI and return to shell: MySQL → terminal_exec('exit;') or terminal_exec('quit;'); PostgreSQL/psql → terminal_exec('\\q'); SQLite → terminal_exec('.quit'). Always use terminal_exec (not terminal_send_input) to send exit commands so Enter is pressed automatically.",
           'Prefer readFile and searchCode over shell commands such as cat or grep.',
@@ -162,7 +168,7 @@ export function buildSystemPrompt(
           "Saat menggunakan grepFile, gunakan pola yang spesifik dan sempit — gunakan nama konstanta atau nilai persis (misal 'PROCESSING_TIMEOUT', 'timeout: 30000') bukan regex alternasi luas (misal 'DEFAULT_CONFIG\\\\.timeout|timeout.*60000'). Pola luas cocok di beberapa lokasi, memaksa baca context yang tidak perlu, dan membuang tool call. Jika user menyebut konstanta atau nilai tertentu, grepFile untuk string persis itu.",
           'Gunakan moveFile untuk memindahkan atau me-rename file, dan deleteFile untuk menghapus file tunggal. Gunakan terminal_exec hanya jika melibatkan direktori non-kosong atau glob pattern.',
           'Untuk semua analisa file atau folder — membaca file, melihat isi direktori, atau mencari kode — Anda WAJIB memakai tool readFile, listFiles, dan searchCode, JANGAN terminal_exec. Tool filesystem ini bekerja langsung di disk dan sepenuhnya independen dari kondisi terminal, sehingga tetap berfungsi benar walau terminal aktif sedang sibuk di dalam sesi interaktif (misalnya CLI mysql/psql/sqlite yang terbuka, dev server yang berjalan, REPL, atau sesi SSH). Jangan pernah menjalankan cat, ls, grep, find, atau head/tail lewat terminal_exec untuk analisa.',
-          'Untuk SEMUA operasi git — melihat status, log, diff, branch, remote, staging file (git add), atau commit — Anda WAJIB menggunakan native git tools (gitStatus, gitLog, gitDiff, gitBranch, gitRemote, gitAdd, gitCommit). Ini termasuk permintaan untuk memverifikasi, memeriksa, atau mengecek perubahan (misalnya "periksa git diff", "apakah sudah sesuai", "cek perubahan file ini") — selalu gunakan gitDiff, JANGAN terminal_exec. Native git tools berjalan via direct process call (execFile) yang cepat, andal, dan sepenuhnya independen dari sesi terminal. Menggunakan terminal_exec untuk operasi git itu lambat, tidak andal, dan akan menyebabkan timeout.',
+          'Untuk SEMUA operasi git, gunakan native git tools yang memang tersedia pada sesi ini, bukan terminal_exec. Ini termasuk permintaan untuk memverifikasi, memeriksa, atau membandingkan perubahan (misalnya "periksa git diff", "apakah sudah sesuai", atau "cek perubahan file ini"). Native git tools berjalan via direct process call (execFile) yang cepat, andal, dan independen dari sesi terminal.',
           'Saat melakukan commit: stage file dulu dengan gitAdd, lalu commit dengan gitCommit. Tool gitCommit otomatis menggunakan --no-verify. Jangan gabungkan git add && git commit dalam satu perintah terminal_exec.',
           'Sebelum mengirim perintah apa pun via terminal_exec, perhatikan kondisi prompt terminal saat ini. Jika terminal sedang di dalam database CLI interaktif (prompt berakhiran mysql>, =>, =#, atau sqlite>), hanya kirim statement SQL atau meta-command CLI tersebut; jangan pernah mengirim perintah shell OS ke sana. Untuk keluar dari masing-masing CLI: MySQL → terminal_exec("exit;") atau terminal_exec("quit;"); PostgreSQL/psql → terminal_exec("\\q"); SQLite → terminal_exec(".quit"). Selalu gunakan terminal_exec (bukan terminal_send_input) untuk mengirim perintah exit agar Enter otomatis ditekan.',
           'Utamakan readFile dan searchCode daripada perintah shell seperti cat atau grep.',
@@ -190,4 +196,91 @@ export function buildSystemPrompt(
   systemPrompt += visualizerGuidance
 
   return { systemPrompt, projectPath }
+}
+
+/**
+ * Builds run-specific tool availability guidance so the model only receives
+ * instructions about native git capabilities that were actually exposed.
+ */
+export function buildResolvedToolGuidance({
+  toolNames,
+  useEnglish,
+  taskType
+}: BuildResolvedToolGuidanceInput): string {
+  const availableGitTools = toolNames.filter((name) => name.startsWith('git'))
+  if (availableGitTools.length === 0) return ''
+  const isMutationTask = taskType === 'targeted_edit' || taskType === 'large_refactor'
+
+  const readOnlyGitTools = availableGitTools.filter(
+    (name) => name !== 'gitAdd' && name !== 'gitCommit'
+  )
+  const writeGitTools = availableGitTools.filter(
+    (name) => name === 'gitAdd' || name === 'gitCommit'
+  )
+
+  if (useEnglish) {
+    const lines = [`Available native git tools in this run: ${availableGitTools.join(', ')}.`]
+    if (readOnlyGitTools.length > 0) {
+      lines.push(
+        `For repository inspection, prefer these native tools over terminal_exec: ${readOnlyGitTools.join(', ')}.`
+      )
+    }
+    if (availableGitTools.includes('gitDiff')) {
+      lines.push(
+        'Use gitDiff for working-tree verification (unstaged, staged, or HEAD-relative) after edits.'
+      )
+    }
+    if (availableGitTools.includes('gitCompare')) {
+      lines.push(
+        'Use gitCompare when you need to compare two refs or verify refactor output against a specific baseline.'
+      )
+    }
+    if (availableGitTools.includes('gitShow')) {
+      lines.push('Use gitShow to inspect a specific commit, revision, or scoped historical patch.')
+    }
+    if (isMutationTask && availableGitTools.includes('gitStatus')) {
+      lines.push(
+        'After workspace edits, verify only the changed scope with gitStatus plus gitDiff or gitCompare. Avoid whole-repo diffs unless the user explicitly asks for a full repository review.'
+      )
+    }
+    if (writeGitTools.length === 0) {
+      lines.push(
+        'Git staging/commit tools are not exposed in this run. Do not promise gitAdd or gitCommit unless they are visible.'
+      )
+    }
+    return `\n${lines.join('\n')}\n`
+  }
+
+  const lines = [`Native git tools yang tersedia pada run ini: ${availableGitTools.join(', ')}.`]
+  if (readOnlyGitTools.length > 0) {
+    lines.push(
+      `Untuk inspeksi repository, utamakan tool native ini dibanding terminal_exec: ${readOnlyGitTools.join(', ')}.`
+    )
+  }
+  if (availableGitTools.includes('gitDiff')) {
+    lines.push(
+      'Gunakan gitDiff untuk verifikasi working tree setelah edit, baik mode unstaged, staged, maupun perbandingan terhadap HEAD.'
+    )
+  }
+  if (availableGitTools.includes('gitCompare')) {
+    lines.push(
+      'Gunakan gitCompare saat perlu membandingkan dua ref atau memverifikasi hasil refactor terhadap baseline tertentu.'
+    )
+  }
+  if (availableGitTools.includes('gitShow')) {
+    lines.push(
+      'Gunakan gitShow untuk memeriksa commit, revision, atau patch historis tertentu dengan scope yang sempit.'
+    )
+  }
+  if (isMutationTask && availableGitTools.includes('gitStatus')) {
+    lines.push(
+      'Setelah edit workspace, verifikasi hanya scope yang berubah memakai gitStatus ditambah gitDiff atau gitCompare. Hindari diff seluruh repo kecuali user memang meminta review repository penuh.'
+    )
+  }
+  if (writeGitTools.length === 0) {
+    lines.push(
+      'Tool staging/commit git tidak diekspos pada run ini. Jangan menjanjikan gitAdd atau gitCommit jika memang tidak terlihat.'
+    )
+  }
+  return `\n${lines.join('\n')}\n`
 }

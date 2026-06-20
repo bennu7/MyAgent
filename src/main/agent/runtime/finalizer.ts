@@ -3,6 +3,7 @@ import { tokenManager } from '../../services/token-manager'
 import { trimMessagesToBudget } from '../budget'
 import {
   buildDuplicateLoopWrapUpMessage,
+  buildTotalToolLimitWrapUpMessage,
   buildWebLimitWrapUpMessage,
   buildWebSynthesisWrapUpMessage,
   buildMaxStepsWrapUpMessage,
@@ -16,6 +17,7 @@ import { agentSessionManager } from './session'
 import type { AgentExecutionContext } from './context'
 import { stripDsml } from '../../providers/agentrouter-sanitize'
 import { getCoverageSummary, getUnresolvedTargets, formatCoverageNotice } from '../governor'
+import { requiresWorkspaceMutation } from '../governor/tool-capability'
 
 export interface FinalizeExecutionInput {
   context: AgentExecutionContext
@@ -61,6 +63,7 @@ export async function finalizeAgentExecution({
     context.stoppedReason === 'max_steps' ||
     context.stoppedReason === 'web_limit' ||
     context.stoppedReason === 'duplicate_loop' ||
+    context.stoppedReason === 'total_tool_limit' ||
     (Boolean(response.toolCalls?.length) && !response.text?.trim())
 
   let finalResponseObj = response
@@ -79,16 +82,18 @@ export async function finalizeAgentExecution({
       content:
         context.stoppedReason === 'duplicate_loop'
           ? buildDuplicateLoopWrapUpMessage({ useEnglish: context.useEnglishPrompt })
-          : context.stoppedReason === 'web_limit'
-            ? buildWebLimitWrapUpMessage({ useEnglish: context.useEnglishPrompt })
-            : Boolean(
-                  context.lastToolResultsForFallback.find((entry) => entry.name === 'webResearch')
-                )
-              ? buildWebSynthesisWrapUpMessage({ useEnglish: context.useEnglishPrompt })
-              : buildMaxStepsWrapUpMessage({
-                  useEnglish: context.useEnglishPrompt,
-                  maxSteps: context.maxSteps
-                })
+          : context.stoppedReason === 'total_tool_limit'
+            ? buildTotalToolLimitWrapUpMessage({ useEnglish: context.useEnglishPrompt })
+            : context.stoppedReason === 'web_limit'
+              ? buildWebLimitWrapUpMessage({ useEnglish: context.useEnglishPrompt })
+              : Boolean(
+                    context.lastToolResultsForFallback.find((entry) => entry.name === 'webResearch')
+                  )
+                ? buildWebSynthesisWrapUpMessage({ useEnglish: context.useEnglishPrompt })
+                : buildMaxStepsWrapUpMessage({
+                    useEnglish: context.useEnglishPrompt,
+                    maxSteps: context.maxSteps
+                  })
     })
 
     const contextLimit = tokenManager.getModelContextLimit(context.selectedModel, availableModels)
@@ -135,11 +140,7 @@ export async function finalizeAgentExecution({
     }
   }
 
-  const isActionTask =
-    context.toolGovernor.taskType === 'targeted_edit' ||
-    context.toolGovernor.taskType === 'large_refactor' ||
-    context.toolGovernor.taskType === 'codebase_analysis' ||
-    context.toolGovernor.taskType === 'explicit_audit'
+  const isActionTask = requiresWorkspaceMutation(context.toolGovernor.taskType)
   if (isActionTask && context.writeHistory.length === 0) {
     const incompleteNotice = context.useEnglishPrompt
       ? 'The requested implementation was not completed because this run ended before any write operation succeeded. If the target file already exists, use editFile to update it. If it does not exist yet, use createFile.'

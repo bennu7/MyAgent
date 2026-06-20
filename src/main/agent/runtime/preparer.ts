@@ -1,6 +1,6 @@
 import db from '../../db'
 import { conversationService } from '../../services/conversation-service'
-import { buildSystemPrompt } from '../../services/system-prompt-service'
+import { buildResolvedToolGuidance, buildSystemPrompt } from '../../services/system-prompt-service'
 import { resolveSearchReadQuota } from './model-routing'
 import { resolveMaxAgentSteps } from './helpers'
 import { prepareMessagesWithinBudget } from '../llm'
@@ -10,7 +10,6 @@ import { resolveAgentTools } from '../execution'
 import type { AgentExecutionContext, AgentEventEmitter } from './context'
 import type { Message } from '../../providers/types'
 import { logAgentRequest } from '../../logger'
-import { toolRegistry } from '../../tools/tool-registry'
 import { createToolGovernorState } from '../governor'
 import { buildFocusedRootGuidance, extractFocusedRoot } from '../governor'
 
@@ -100,6 +99,13 @@ export async function prepareAgentExecutionContext({
     .prepare('SELECT system_prompt, tools FROM agents WHERE id = ?')
     .get(agentId) as { system_prompt: string | null; tools: string | null } | undefined
 
+  const tools = resolveAgentTools({
+    agentRowTools: agentRow?.tools || null,
+    dbInstance: db,
+    prompt: currentPrompt,
+    taskType: quotaResolution.taskType
+  })
+
   // ── 1. Build project-aware system prompt ─────────────────
   const { systemPrompt: baseSystemPrompt, projectPath } = buildSystemPrompt(
     projectId,
@@ -111,12 +117,16 @@ export async function prepareAgentExecutionContext({
   )
   const focusedRoot = extractFocusedRoot(currentPrompt)
   const useEnglishPrompt = providerId === 'agentrouter'
+  const resolvedToolGuidance = buildResolvedToolGuidance({
+    toolNames: tools.map((tool) => tool.name),
+    useEnglish: useEnglishPrompt,
+    taskType: quotaResolution.taskType
+  })
   const systemPrompt = focusedRoot
-    ? `${baseSystemPrompt}${buildFocusedRootGuidance(focusedRoot, useEnglishPrompt)}`
-    : baseSystemPrompt
+    ? `${baseSystemPrompt}${resolvedToolGuidance}${buildFocusedRootGuidance(focusedRoot, useEnglishPrompt)}`
+    : `${baseSystemPrompt}${resolvedToolGuidance}`
 
   // ── 2. Load history and resolve allowed tools ─────────────
-  const tools = resolveAgentTools(agentRow?.tools || null, db)
   const history = sessionId ? conversationService.loadHistory(sessionId, 100) : []
   const messages: Message[] = isWorker
     ? [{ role: 'user' as const, content: currentPrompt }]
@@ -218,10 +228,11 @@ export async function prepareAgentExecutionContext({
     locatedTargets: new Map(),
     searchHistory: [],
     toolGovernor: createToolGovernorState(tools.length, quotaResolution.taskType),
-    targetCoverage: []
+    targetCoverage: [],
+    availableToolNames: new Set(tools.map((tool) => tool.name))
   }
 
-  logAgentRequest(agentId, model, currentPrompt, systemPrompt, toolRegistry.list().length)
+  logAgentRequest(agentId, model, currentPrompt, systemPrompt, tools.length)
 
   return {
     context,

@@ -38,6 +38,11 @@ describe('classifyTaskIntent', () => {
     expect(classifyTaskIntent('jelaskan arsitektur project ini')).toBe('codebase_analysis')
     expect(classifyTaskIntent('analisis alur kerja di main process')).toBe('codebase_analysis')
     expect(classifyTaskIntent('review arsitektur dari DB migrations')).toBe('codebase_analysis')
+    expect(
+      classifyTaskIntent(
+        'analisa struktur folder src/main/agent lalu buatkan visualisasi flow agent ini seperti apa'
+      )
+    ).toBe('codebase_analysis')
   })
 
   it('handles false-positives and defaults to simple_question', () => {
@@ -45,6 +50,8 @@ describe('classifyTaskIntent', () => {
     expect(classifyTaskIntent('jelaskan apa itu React')).toBe('simple_question')
     // standalone "security" settings label is targeted_edit
     expect(classifyTaskIntent('update security settings label')).toBe('targeted_edit')
+    // explicit file creation remains a mutation task
+    expect(classifyTaskIntent('buat file visualisasi-flow.md di src/docs')).toBe('targeted_edit')
     // simple prompt without keywords
     expect(classifyTaskIntent('halo MyAgent')).toBe('simple_question')
   })

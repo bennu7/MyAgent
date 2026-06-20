@@ -75,7 +75,7 @@ export interface AgentExecutionContext {
   /** Current step index. */
   steps: number
   /** The reason why the agent stopped executing. */
-  stoppedReason: 'completed' | 'max_steps' | 'web_limit' | 'duplicate_loop'
+  stoppedReason: 'completed' | 'max_steps' | 'web_limit' | 'duplicate_loop' | 'total_tool_limit'
   /** The final assembled markdown text response. */
   fullResponse: string
   /** The active search and fetch budget trackers for web tools. */
@@ -114,4 +114,6 @@ export interface AgentExecutionContext {
   toolGovernor: ToolGovernorState
   /** Ledger tracking discovered targets through inspection, modification, and verification. */
   targetCoverage: TargetCoverageEntry[]
+  /** Tool names exposed to the model for the active run after dynamic filtering. */
+  availableToolNames?: Set<string>
 }
