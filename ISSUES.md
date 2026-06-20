@@ -1127,6 +1127,133 @@ beserta perannya.
 - ⚠️ 1 failed read (`utils.ts`) — model coba baca file di root yang tidak ada
 - ⚠️ 10 file unresolved — tapi di luar scope prompt (hanya services + middleware yang diminta)
 
+### Audit Dua Session + Fix P1-P3 — 20 Juni 2026
+
+**Session yang diaudit:**
+
+| Session                                | Conversation (turn relevan) | Calls | Completed | Skipped | Failed |
+| -------------------------------------- | --------------------------- | ----- | --------- | ------- | ------ |
+| `391c7741-a457-48f2-9116-cc3a123af7ba` | `143f2e68` (run ke-3)       | 22    | 15        | 7       | 0      |
+| `03eab014-825c-4810-9958-c9860e382d80` | `acca4b83`                  | 31    | 16        | 15      | 0      |
+
+Catatan: turn lama `43e9137c` (28) dan `58310efe` (24) pada session pertama
+berstatus `NULL` di DB (run sebelum fix focused-root/supporting-budget) dan tidak
+dihitung sebagai hasil terbaru.
+
+**Temuan audit:**
+
+- Kedua run fungsional sehat: required coverage lengkap (7 service + 3 middleware),
+  output document dibuat, completion gate jujur (tidak ada false-positive partial),
+  focused root tahan (tidak ada path keluar ke `MyAgent/src`), tidak ada DSML.
+- Perbedaan 22 vs 31 calls bukan dari `per_step_tool_limit` (kedua run tidak punya
+  overflow per-step). Murni karena model session kedua lebih agresif meminta
+  supporting/low-priority reads; governor mem-block dengan benar.
+- **Satu false-positive nyata:** di `acca4b83`, `README.md` di-skip dengan
+  `supporting_context_budget_exhausted`. Budget 5-file terisi lebih dulu oleh
+  `index/config/types/processor/config` (semua high-signal) karena diisi dalam
+  urutan kedatangan tanpa sorting prioritas. README — dokumen arsitektur paling
+  bernilai dan justru disebut dalam pesan skip "Prefer README" — malah ditolak.
+- Session kedua juga menunjukkan model mengulang file low-priority lewat `grepFile`
+  (step 8) setelah `readFile`-nya di-skip (step 7), memboroskan step.
+
+**Fix yang diterapkan:**
+
+#### Priority-aware supporting budget
+
+- `tool-governor.ts` → `evaluateArchitectureSupportingRead()`
+  - File `priority === 'high'` (README, entry point `index`/`main`,
+    `processor`/`orchestrator`/`container`, `config`/`types`) sekarang selalu lolos
+    dan **tidak** mengonsumsi slot budget.
+  - Hanya file `priority === 'normal'` (`package.json`, `tsconfig`,
+    `logger`/`schema`/`model`/`constant`) yang dibatasi budget 5-file.
+  - Low-priority tetap di-skip.
+  - Dampak: README dan file high-signal tidak akan kalah karena urutan kedatangan.
+
+#### Sticky low-priority skip
+
+- `tool-governor.ts`
+  - `ToolGovernorState` menyimpan `skippedSupportingPaths: Set<string>`.
+  - Path yang di-skip `low_priority_supporting_context` diingat; setiap tool
+    inspeksi lain (mis. `grepFile` setelah `readFile`) ke path yang sama langsung
+    di-skip dengan reason sama, tanpa re-evaluasi.
+
+#### Per-step overflow observability
+
+- `tool-governor.ts`
+  - Metric baru `perStepDroppedCalls` + helper `recordGovernorPerStepDropped()`.
+  - `requestedCalls` sudah merekam raw count (sebelum per-step slice); didokumentasikan.
+- `agent-tool-dispatch.ts`
+  - Blok overflow per-step memanggil `recordGovernorPerStepDropped(diff)` sehingga
+    drop `per_step_tool_limit` (yang tidak dipersist ke tabel `tool_calls`) tetap
+    terbaca dari snapshot metrics governor.
+
+**Regression tests** (`agent-tool-hygiene.test.ts`):
+
+- budget cap diuji ulang memakai file `normal`-priority (high kini exempt);
+- README lolos walau budget penuh;
+- 4 read high-signal tidak menambah `supportingReadPaths`;
+- re-request via `grepFile` pada path yang sudah di-skip ditolak;
+- 6 call → `requestedCalls=6`, `perStepDroppedCalls=2`.
+
+**Verifikasi:**
+
+- ✅ `bun run test:run` — 33 test files, 306 tests passed
+- ✅ `bun run typecheck`
+- ✅ `bun run build`
+- ✅ `git diff --check`
+
+### Cross-Model Retest — MiMo-v2.5 vs DeepSeek-v4-flash
+
+| Model            | Session      | Calls | Completed | Skipped | Failed | Durasi  |
+| ---------------- | ------------ | ----- | --------- | ------- | ------ | ------- |
+| MiMo-v2.5        | `1bbb3b41…`  | 18    | 12        | 6       | 0      | 88,8 dtk |
+| DeepSeek-v4-flash | `8f5a6be5…` | 38    | 18        | 20      | 0      | 71,7 dtk |
+
+Kedua model menghasilkan output arsitektur lengkap (~2,2 KB), seluruh 7 service +
+3 middleware diinspeksi, output document dibuat, tidak ada failed, tidak ada path
+keluar focused root.
+
+Distribusi skip:
+
+| Reason                          | MiMo | DeepSeek |
+| ------------------------------- | ---- | -------- |
+| `required_targets_first`        | 6    | 6        |
+| `low_priority_supporting_context` | 0  | 13       |
+| `reflection_required`           | 0    | 1        |
+
+**Interpretasi:**
+
+- MiMo lebih patuh terhadap feedback governor: setelah `required_targets_first`,
+  ia langsung fokus ke target wajib dan berhenti meminta low-signal context, jadi
+  call total rendah (18). DeepSeek lebih "rakus" — terus memprobe `routes`, `auth`,
+  `db`, `utils` sampai 11 step; governor memblok 20 call redundan dengan benar.
+- Perbedaan 18 vs 38 adalah perbedaan kepatuhan model, **bukan** kegagalan governor.
+  Pada DeepSeek, guardrail justru terbukti penting: tanpa governor, 20 read low-signal
+  itu akan termakan token sia-sia.
+- Sticky low-priority skip bekerja: DeepSeek mengulang `auth/jwt` dan `auth/session`
+  (step 6 lalu step 9); keduanya tetap di-skip konsisten.
+- Tidak ada `supporting_context_budget_exhausted` di kedua run — fix budget README
+  tidak lagi memunculkan false-positive.
+
+**Kesimpulan ketahanan lintas-model:**
+
+Governor sudah cukup kuat sebagai safety net: untuk model yang patuh (MiMo) ia nyaris
+tidak ikut campur, dan untuk model boros (DeepSeek) ia menahan pemborosan tanpa merusak
+hasil. Tujuan optimasi tetap terjaga — biaya terkendali, task tetap selesai. Untuk model
+di luar dua ini, behavior terburuk yang mungkin adalah "banyak skip" (seperti DeepSeek),
+yang aman karena read low-signal tidak pernah dieksekusi. Tidak ada bukti kebutuhan
+menaikkan agresivitas governor saat ini; menaikkannya berisiko false-positive pada model
+patuh seperti MiMo. Observasi `requestedCalls` + `perStepDroppedCalls` dipertahankan untuk
+memantau model baru sebelum memutuskan tuning lebih lanjut.
+
+**Manual retest berikutnya:**
+
+- [ ] Jalankan prompt arsitektur pada session baru.
+- [ ] Pastikan README dibaca sebagai supporting walau diminta terakhir.
+- [ ] Pastikan tidak ada `supporting_context_budget_exhausted` untuk README/high-signal.
+- [ ] Pastikan low-priority yang sudah di-skip tidak diulang lewat `grepFile`.
+- [ ] Audit metrics governor: `requestedCalls` dan `perStepDroppedCalls` terisi.
+
 ### Definition of Done
 
 Issue dianggap selesai jika prompt reproduksi:

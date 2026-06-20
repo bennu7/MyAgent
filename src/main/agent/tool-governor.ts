@@ -39,9 +39,20 @@ export interface ToolGovernorDecision {
 
 export interface ToolGovernorMetrics {
   visibleTools: number
+  /**
+   * Raw tool calls requested by the model across all steps, before any per-step
+   * cap or governor skip is applied. Use this together with `perStepDroppedCalls`
+   * to reconstruct request pressure during a DB/log audit.
+   */
   requestedCalls: number
   executedCalls: number
   skippedCalls: number
+  /**
+   * Calls discarded purely by the per-step batch cap (`MAX_TOOL_CALLS_PER_STEP`).
+   * These are not persisted to the `tool_calls` table, so the counter is the
+   * only durable record of per-step overflow pressure.
+   */
+  perStepDroppedCalls: number
   failedCalls: number
   completedCalls: number
   rawResultBytes: number
@@ -61,6 +72,12 @@ export interface ToolGovernorState {
   metrics: ToolGovernorMetrics
   progressKeys: Set<string>
   supportingReadPaths: Set<string>
+  /**
+   * Paths already deferred as low-priority supporting context. Re-requesting the
+   * same path through any inspection tool is rejected without re-evaluation, so a
+   * model cannot bypass the skip by switching from readFile to grepFile.
+   */
+  skippedSupportingPaths: Set<string>
 }
 
 const WRITE_TOOL_NAMES = new Set(['patchFile', 'editFile', 'createFile'])
@@ -78,6 +95,7 @@ export function createToolGovernorState(
       requestedCalls: 0,
       executedCalls: 0,
       skippedCalls: 0,
+      perStepDroppedCalls: 0,
       failedCalls: 0,
       completedCalls: 0,
       rawResultBytes: 0,
@@ -96,7 +114,8 @@ export function createToolGovernorState(
       decisionsByReason: {}
     },
     progressKeys: new Set(),
-    supportingReadPaths: new Set()
+    supportingReadPaths: new Set(),
+    skippedSupportingPaths: new Set()
   }
 }
 
@@ -146,6 +165,18 @@ function evaluateArchitectureSupportingRead({
     return undefined
   }
 
+  // A path already deferred as low-priority cannot re-enter through a different
+  // inspection tool (e.g. grepFile after a skipped readFile). Rejecting it here
+  // keeps a single skip decision authoritative for the rest of the run.
+  if (context.toolGovernor.skippedSupportingPaths.has(path)) {
+    return skipDecision({
+      reason: 'low_priority_supporting_context',
+      message: context.useEnglishPrompt
+        ? `Skipped low-priority architecture context "${path}". This path was already deferred — prefer README, entry points, configuration, shared types, or core orchestrators.`
+        : `Konteks arsitektur berprioritas rendah "${path}" dilewati. Path ini sudah ditunda sebelumnya — prioritaskan README, entry point, konfigurasi, shared types, atau orchestrator inti.`
+    })
+  }
+
   const uninspectedRequired = getUninspectedTargets(context.targetCoverage)
   if (uninspectedRequired.length > 0) {
     return skipDecision({
@@ -158,12 +189,22 @@ function evaluateArchitectureSupportingRead({
 
   const priority = existingTarget?.priority ?? getArchitectureContextPriority(path)
   if (priority === 'low') {
+    // Remember the deferral so the same low-signal path cannot return through a
+    // different inspection tool later in the run.
+    context.toolGovernor.skippedSupportingPaths.add(path)
     return skipDecision({
       reason: 'low_priority_supporting_context',
       message: context.useEnglishPrompt
         ? `Skipped low-priority architecture context "${path}". Prefer README, entry points, configuration, shared types, or core orchestrators.`
         : `Konteks arsitektur berprioritas rendah "${path}" dilewati. Prioritaskan README, entry point, konfigurasi, shared types, atau orchestrator inti.`
     })
+  }
+
+  // High-signal documents (README, entry points, configuration, shared types,
+  // core orchestrators) must not lose to arrival order. The numeric budget only
+  // caps mid-signal `normal` files, so these always pass and never consume a slot.
+  if (priority === 'high') {
+    return undefined
   }
 
   if (
@@ -497,6 +538,18 @@ export function evaluateToolCall({
 
 export function recordGovernorRequests(state: ToolGovernorState, requested: number): void {
   state.metrics.requestedCalls += requested
+}
+
+/**
+ * Records calls dropped by the per-step batch cap.
+ *
+ * These calls never reach the governor's per-call decision path and are not
+ * persisted to the `tool_calls` table, so the metric is incremented directly to
+ * keep raw request pressure auditable from the metrics snapshot.
+ */
+export function recordGovernorPerStepDropped(state: ToolGovernorState, dropped: number): void {
+  if (dropped <= 0) return
+  state.metrics.perStepDroppedCalls += dropped
 }
 
 export function recordGovernorDecision(

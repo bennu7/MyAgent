@@ -534,16 +534,18 @@ describe('Agent Tool Call Hygiene & Redundancy Controls (Phase 3A)', () => {
       expect(mockExecute).not.toHaveBeenCalled()
     })
 
-    it('caps architecture supporting context at five unique high-signal files', async () => {
+    it('caps architecture supporting context at five unique normal-priority files', async () => {
       context.prompt = 'Analisis arsitektur project dan dokumentasikan hasilnya.'
       context.focusedRoot = 'scratch/tool-calls-test'
       context.toolGovernor.taskType = 'codebase_analysis'
+      // Pre-fill the budget with normal-priority files (package.json, tsconfig,
+      // schema/model/constant). High-priority files are exempt from the budget.
       for (const path of [
-        'scratch/tool-calls-test/README.md',
-        'scratch/tool-calls-test/src/index.ts',
-        'scratch/tool-calls-test/src/processor.ts',
-        'scratch/tool-calls-test/src/config.ts',
-        'scratch/tool-calls-test/src/types.ts'
+        'scratch/tool-calls-test/package.json',
+        'scratch/tool-calls-test/tsconfig.json',
+        'scratch/tool-calls-test/src/schema.ts',
+        'scratch/tool-calls-test/src/model.ts',
+        'scratch/tool-calls-test/src/constant.ts'
       ]) {
         context.toolGovernor.supportingReadPaths.add(path)
       }
@@ -552,12 +554,115 @@ describe('Agent Tool Call Hygiene & Redundancy Controls (Phase 3A)', () => {
         {
           id: 'call-support',
           name: 'readFile',
-          args: { path: 'scratch/tool-calls-test/src/container.ts' }
+          args: { path: 'scratch/tool-calls-test/tsconfig.base.json' }
         }
       ])
 
       expect(result.toolResults[0].result.reason).toBe('supporting_context_budget_exhausted')
       expect(mockExecute).not.toHaveBeenCalled()
+    })
+
+    it('allows README even after the supporting budget is full', async () => {
+      context.prompt = 'Analisis arsitektur project dan dokumentasikan hasilnya.'
+      context.focusedRoot = 'scratch/tool-calls-test'
+      context.toolGovernor.taskType = 'codebase_analysis'
+      for (const path of [
+        'scratch/tool-calls-test/package.json',
+        'scratch/tool-calls-test/tsconfig.json',
+        'scratch/tool-calls-test/src/schema.ts',
+        'scratch/tool-calls-test/src/model.ts',
+        'scratch/tool-calls-test/src/constant.ts'
+      ]) {
+        context.toolGovernor.supportingReadPaths.add(path)
+      }
+
+      const result = await dispatchToolCalls(context, [
+        {
+          id: 'call-readme',
+          name: 'readFile',
+          args: { path: 'scratch/tool-calls-test/README.md' }
+        }
+      ])
+
+      // README is high-signal: it must execute and must not be blocked by budget.
+      expect(result.toolResults[0].result.reason).not.toBe('supporting_context_budget_exhausted')
+      expect(mockExecute).toHaveBeenCalledTimes(1)
+    })
+
+    it('does not let high-signal reads consume the normal-priority budget', async () => {
+      context.prompt = 'Analisis arsitektur project dan dokumentasikan hasilnya.'
+      context.focusedRoot = 'scratch/tool-calls-test'
+      context.toolGovernor.taskType = 'codebase_analysis'
+
+      // Five high-priority reads arrive first; none should occupy a budget slot.
+      await dispatchToolCalls(context, [
+        { id: 'h1', name: 'readFile', args: { path: 'scratch/tool-calls-test/src/index.ts' } }
+      ])
+      await dispatchToolCalls(context, [
+        { id: 'h2', name: 'readFile', args: { path: 'scratch/tool-calls-test/src/config.ts' } }
+      ])
+      await dispatchToolCalls(context, [
+        { id: 'h3', name: 'readFile', args: { path: 'scratch/tool-calls-test/types.ts' } }
+      ])
+      await dispatchToolCalls(context, [
+        { id: 'h4', name: 'readFile', args: { path: 'scratch/tool-calls-test/processor.ts' } }
+      ])
+
+      expect(context.toolGovernor.supportingReadPaths.size).toBe(0)
+
+      // A later README still passes because high reads never used the budget.
+      const result = await dispatchToolCalls(context, [
+        { id: 'h5', name: 'readFile', args: { path: 'scratch/tool-calls-test/README.md' } }
+      ])
+      expect(result.toolResults[0].result.reason).not.toBe('supporting_context_budget_exhausted')
+    })
+
+    it('rejects a re-request of an already-deferred low-priority path', async () => {
+      context.prompt = 'Analisis arsitektur project dan dokumentasikan hasilnya.'
+      context.focusedRoot = 'scratch/tool-calls-test'
+      context.toolGovernor.taskType = 'codebase_analysis'
+
+      const firstSkip = await dispatchToolCalls(context, [
+        {
+          id: 'read-low',
+          name: 'readFile',
+          args: { path: 'scratch/tool-calls-test/src/auth/jwt.ts' }
+        }
+      ])
+      expect(firstSkip.toolResults[0].result.reason).toBe('low_priority_supporting_context')
+      expect(
+        context.toolGovernor.skippedSupportingPaths.has('scratch/tool-calls-test/src/auth/jwt.ts')
+      ).toBe(true)
+
+      // The model tries to re-enter through grepFile for the same path.
+      const secondSkip = await dispatchToolCalls(context, [
+        {
+          id: 'grep-low',
+          name: 'grepFile',
+          args: {
+            path: 'scratch/tool-calls-test/src/auth/jwt.ts',
+            pattern: 'export|function|class|interface|import'
+          }
+        }
+      ])
+      expect(secondSkip.toolResults[0].result.reason).toBe('low_priority_supporting_context')
+      expect(mockExecute).not.toHaveBeenCalled()
+    })
+
+    it('records per-step dropped calls beyond the batch cap', async () => {
+      context.toolGovernor.taskType = 'codebase_analysis'
+
+      const overflowCalls: ToolCall[] = Array.from({ length: 6 }, (_, index) => ({
+        id: `call-${index}`,
+        name: 'readFile',
+        args: { path: `scratch/tool-calls-test/src/services/svc-${index}.ts` }
+      }))
+
+      await dispatchToolCalls(context, overflowCalls)
+
+      // 6 requested, cap is 4 → 2 dropped by the per-step limit.
+      expect(context.toolGovernor.metrics.requestedCalls).toBe(6)
+      expect(context.toolGovernor.metrics.perStepDroppedCalls).toBe(2)
     })
 
     it('calculates reflection thresholds from required targets only', async () => {

@@ -25,6 +25,7 @@ import {
   evaluateToolCall,
   logGovernorMetrics,
   recordGovernorDecision,
+  recordGovernorPerStepDropped,
   recordGovernorRequests,
   recordGovernorResult
 } from './tool-governor'
@@ -1067,6 +1068,10 @@ export async function dispatchToolCalls(
 
   // Add warning results for truncated tool calls
   if (currentToolCalls.length > MAX_TOOL_CALLS_PER_STEP) {
+    recordGovernorPerStepDropped(
+      context.toolGovernor,
+      currentToolCalls.length - MAX_TOOL_CALLS_PER_STEP
+    )
     for (let i = MAX_TOOL_CALLS_PER_STEP; i < currentToolCalls.length; i++) {
       const tc = currentToolCalls[i]
       recordGovernorDecision(context.toolGovernor, {
