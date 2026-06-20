@@ -142,6 +142,7 @@ function App(): React.JSX.Element {
               >
                 <ChatPanel
                   onOpenSettings={() => setShowSettings(true)}
+                  isSettingsOpen={showSettings}
                   isSidebarCollapsed={isSidebarCollapsed}
                   onExpandSidebar={() => void toggleSidebar()}
                 />

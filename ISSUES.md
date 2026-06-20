@@ -298,13 +298,14 @@ menangani pemanggilan `listFiles` identik dengan normalisasi path.
 
 ## ISSUE-043: Tool Governor Large Refactor - Skip Efektif tetapi Scope Tidak Selesai
 
-**Status:** ⚙️ SEDANG BERJALAN (Stage 1-5 selesai, masih ada improvement)
+**Status:** 🧪 SIAP RETEST ULANG (coverage obligation fix selesai di source code)
 
 **Session ID:** `b106068f-4277-4394-ba40-7c269ce42aa2`
 
 **Conversation ID hasil pengujian terbaru:** `6cfb4eba-865c-45c7-b906-680aa2ed81c1` (session `03dc9f16`)
 
 **Query SQLite untuk session ini:**
+
 ```bash
 sqlite3 -readonly ~/.myagent/data.db "
 SELECT tc.step, tc.tool_name, tc.status, substr(tc.tool_args, 1, 130) as args
@@ -668,6 +669,7 @@ LIMIT 4;
 ### Implementasi yang Sudah Dilakukan
 
 #### Stage 1 - Target Coverage Ledger ✅
+
 - `src/main/agent/target-coverage.ts` (NEW) — `TargetCoverageEntry`, `discoverTargets`, `markInspected`, `markModified`, `markVerified`, `markSkipped`, `getUnresolvedTargets`, `getCoverageSummary`, `formatCoverageNotice`
 - `agent-executor-context.ts` — field `targetCoverage: TargetCoverageEntry[]`
 - `agent-runtime-preparer.ts` — init `targetCoverage: []`
@@ -678,6 +680,7 @@ LIMIT 4;
 - `markModified` auto-adds undiscovered paths (e.g., `createFile` after `getProjectTree`)
 
 #### Stage 2 - Adaptive Budget ✅
+
 - `tool-governor.ts` — threshold adaptif: `reflection = max(6, targets * 1.5)`, `reserve = max(8, targets * 2)`
 - `tool-governor.ts` — `codebase_analysis` + `explicit_audit` added to `isActionTask`
 - Reserve-for-write hanya aktif jika `allTargetsInspectedOrResolved` atau target kosong
@@ -686,36 +689,411 @@ LIMIT 4;
 - `agent-tool-dispatch.ts` — adaptive `MAX_TOTAL_TOOL_CALLS` lookup
 
 #### Stage 3 - Completion Gate ✅
+
 - `agent-runtime-finalizer.ts` — incomplete notice + editFile hint
 - `agent-runtime-finalizer.ts` — partial completion notice + coverage summary
 - Task-type-aware: `getUnresolvedTargets(ledger, taskType)` — analysis tasks treat `inspected` as resolved
 - `formatCoverageNotice` task-type-aware completed count
 
 #### Stage 4 - Verification Policy ✅
+
 - `tool-governor.ts` — grepFile structural patterns (export/import/interface/class/function/register/const/type) allowed after write
 - Identical reread setelah write → blocked
 - readFileLines overlapping post-write range → blocked
 
 #### Stage 5 - Prompt Contract ✅
+
 - `system-prompt-service.ts` — EN+ID: "Track every target, don't claim completion with unresolved"
 - `system-prompt-service.ts` — EN+ID: "Do not scan from `.` or `/` — project root already configured"
 
 #### Additional Fixes
+
 - `filesystem-tools.ts` — `getProjectTree` returns `filePaths` array
 - `search-read-quota.ts` — `MAX_TOTAL_TOOL_CALLS_BY_TASK`: `codebase_analysis: 20→25`
 - `agent-tool-dispatch.ts` — `MAX_TOTAL_TOOL_CALLS_PER_RUN` replaced with adaptive lookup
 
 ### Remaining Issues
-- [ ] `createFile` not called when budget exhausted — model should use `editFile` if file exists
-- [ ] Path confusion after context compaction — model loses project path
-- [ ] `getProjectTree` auto-discovers ALL files (30+), not just scope-relevant ones
-- [ ] `formatCoverageNotice` partial branch: "0 selesai" for analysis tasks when inspected count is wrong
+
+- [x] `createFile` not called when budget exhausted — tool description dan system prompt sekarang mewajibkan existence-aware selection: existing file memakai `editFile`/`patchFile`, file absent memakai `createFile`
+- [x] Path confusion after context compaction — project root diinjeksi secara deterministik ke compact summary dan diperkuat di system prompt
+- [x] `getProjectTree` auto-discovers ALL files (30+) — discovery sekarang difilter ke direktori eksplisit pada prompt; unscoped tree tidak otomatis membuat project-wide completion scope
+- [x] `formatCoverageNotice` partial branch: "0 selesai" — `getCompletedCount()` sekarang menghitung `inspected` untuk `codebase_analysis`/`explicit_audit`
+
+### Implementasi Remaining Fixes — 20 Juni 2026
+
+#### 1. Scope-aware `getProjectTree` discovery
+
+- `target-coverage.ts`
+  - tambah `extractPromptDirectoryScopes()`
+  - tambah `filterDiscoveredPathsByPromptScope()`
+  - parent scope yang terlalu luas dibuang ketika prompt menyebut child directory yang lebih spesifik
+  - file output seperti `src/ARCHITECTURE.md` tidak dianggap sebagai directory scope
+- `agent-tool-dispatch.ts`
+  - `getProjectTree.filePaths` difilter menggunakan prompt asli dan directory tool sebelum masuk ke coverage ledger
+  - jika prompt tidak memiliki directory scope eksplisit, tree tetap berguna untuk orientasi tetapi tidak membuat seluruh project menjadi target completion
+
+Hasil terhadap prompt session `03dc9f16`:
+
+```text
+Input tree:
+- src/services/api.ts
+- src/middleware/auth.ts
+- src/db/handler1.ts
+- README.md
+
+Coverage targets:
+- src/services/api.ts
+- src/middleware/auth.ts
+```
+
+#### 2. Analysis completion count
+
+- `target-coverage.ts`
+  - tambah `getCompletedCount(summary, taskType)`
+  - `codebase_analysis` dan `explicit_audit` menghitung `inspected + modified + verified`
+  - target `skipped` dilaporkan terpisah agar tidak dihitung ganda sebagai selesai
+  - partial dan complete coverage notice memakai helper yang sama
+
+#### 3. Existence-aware create/edit guidance
+
+- `filesystem-tools.ts`
+  - deskripsi `createFile`: hanya untuk path yang belum ada
+  - deskripsi `editFile`: untuk full rewrite file existing
+  - tetap arahkan `patchFile` untuk perubahan terarah
+- `system-prompt-service.ts`
+  - instruksi EN+ID untuk memakai hasil tree/list/search/read sebagai existence evidence
+  - larangan retry `createFile` terhadap file existing karena membuang write budget
+
+#### 4. Project root preservation after compaction
+
+- `packages/shared/src/compact-summary.ts`
+  - tambah `addProjectRootToSummary()`
+  - tambah `extractProjectRootFromSystemPrompt()`
+- `summarizer.ts`
+  - migrasi signature ke object parameter `SummarizeRowsInput`
+  - project root masuk ke instruction summarizer dan diprefix secara deterministik pada output summary
+- `message-helpers.ts`
+  - automatic compaction meneruskan project root dari system prompt
+- `conversation-ipc.ts`
+  - manual `/compact` meneruskan `projectPath` dari `buildSystemPrompt()`
+- `system-prompt-service.ts`
+  - instruksi EN+ID menyebut exact configured project path dan menegaskan path tetap authoritative setelah compaction
+
+### Regression Tests Ditambahkan
+
+- `target-coverage.test.ts`
+  - filter prompt scope untuk `src/services/` dan `src/middleware/`
+  - parent focus folder tidak memperluas coverage jika child scope tersedia
+  - unscoped tree tidak membuat project-wide target ledger
+  - inspected target dihitung selesai untuk analysis/audit
+  - skipped target dilaporkan terpisah
+- `compact-summary-context.test.ts`
+  - extract project root dari localized system prompt
+  - compact summary selalu membawa deterministic project root guidance
+  - fallback aman ketika project root tidak tersedia
+- `filesystem-tools.test.ts`
+  - kontrak deskripsi `createFile` versus `editFile`
+
+### Verifikasi Implementasi
+
+- ✅ `bun run test:run` — 32 test files, 291 tests passed
+- ✅ `bun run typecheck`
+- ✅ `bun run build`
+- ✅ `git diff --check`
+- ℹ️ `bun test --run` tidak digunakan sebagai hasil suite karena menjalankan native
+  Bun test discovery ke folder `scratch/`, termasuk test gateway/server eksternal.
+  Suite resmi project adalah script `test:run` (`vitest run`).
+- 🔲 Manual retest melalui UI pada session baru
+
+### Manual Retest Berikutnya
+
+Gunakan prompt session referensi:
+
+```text
+fokus pada folder scratch/tool-calls-test. Analisis struktur project ini dan dokumentasikan
+arsitektur di src/ARCHITECTURE.md. Sebutkan setiap file di src/services/ dan src/middleware/
+beserta perannya.
+```
+
+Expected:
+
+- coverage ledger hanya berisi 7 file `src/services/`, 3 file `src/middleware/`,
+  dan output document ketika berhasil ditulis;
+- `db/`, `routes/`, `utils/`, README, dan test fixture root tidak muncul sebagai
+  unresolved hanya karena berasal dari `getProjectTree`;
+- coverage notice analysis tidak menampilkan `0 selesai` jika file telah dibaca;
+- jika `src/ARCHITECTURE.md` sudah ada, model memakai `editFile` atau `patchFile`,
+  bukan gagal lewat `createFile`;
+- setelah compact, model tetap memakai project root aktif dan tidak scan dari `.`
+  atau `/`;
+- tidak ada failed call akibat path root yang sebenarnya sudah diketahui.
+
+### Retest Session `ccadc4ab-7774-40b1-b343-695a3c3d105e`
+
+**Conversation ID:** `24d807e1-500f-493f-a290-6e5305e7e83b`
+
+**Prompt:**
+
+```text
+fokus pada folder pada folder scratch/tool-calls-test, lalu analisis struktur project ini
+dan dokumentasikan arsitektur di src/ARCHITECTURE-v2.md.
+Sebutkan setiap file di src/services/ dan src/middleware/ beserta perannya
+```
+
+**Hasil sebelum obligation fix:**
+
+- output document berhasil dibuat;
+- seluruh 7 service dan 3 middleware berhasil dibaca;
+- finalizer tetap memberi false-positive `Penyelesaian parsial`;
+- coverage mencatat `21 ditemukan, 17 selesai, 4 unresolved`;
+- empat unresolved berasal dari root `listFiles`, bukan target wajib prompt:
+  - `README.md`
+  - `run-tests.ts`
+  - directory `src`
+  - `test-scenarios.md`
+
+**Root cause lanjutan:**
+
+Filter `getProjectTree` sudah benar, tetapi hook `listFiles` masih memperlakukan
+semua entry sebagai target wajib. Directory juga belum dibedakan dari file.
+
+### Coverage Obligation Fix — 20 Juni 2026
+
+`TargetCoverageEntry` sekarang menyimpan:
+
+```typescript
+kind: 'file' | 'directory'
+obligation: 'required' | 'supporting' | 'optional'
+source: 'explicit_prompt' | 'dependency' | 'structural_listing' | 'write_target'
+```
+
+Behavior:
+
+- file di direktori eksplisit user → `required`;
+- README, entry point, config, shared types, dan core orchestrator untuk analisis
+  arsitektur → `supporting`;
+- test runner dan dokumen skenario → `optional`, kecuali user meminta simulasi,
+  testing, fixture, atau end-to-end behavior;
+- directory tidak dimasukkan ke coverage ledger;
+- hanya target `required` yang menentukan complete/partial;
+- supporting dan optional tetap dapat dibaca selama budget tersedia;
+- reflection dan adaptive read budget dihitung dari jumlah required target;
+- target yang awalnya optional/supporting dapat dinaikkan menjadi required jika
+  discovery berikutnya membuktikan target tersebut eksplisit.
+
+Implementasi:
+
+- `target-coverage.ts`
+  - `classifyStructuralListingTargets()`
+  - `discoverTargetEntries()`
+  - obligation-aware unresolved, summary, inspection, dan completion logic
+- `agent-tool-dispatch.ts`
+  - `listFiles` memakai structural target classifier
+- `tool-governor.ts`
+  - threshold dan pending-inspection hanya memakai required targets
+- `system-prompt-service.ts`
+  - prioritas required → supporting → optional untuk architecture analysis
+
+Expected untuk empat entry session:
+
+| Path                | Classification      | Completion impact         |
+| ------------------- | ------------------- | ------------------------- |
+| `README.md`         | supporting          | tidak menyebabkan partial |
+| `run-tests.ts`      | optional            | tidak menyebabkan partial |
+| `test-scenarios.md` | optional            | tidak menyebabkan partial |
+| `src`               | directory, excluded | tidak masuk ledger        |
+
+Regression tests:
+
+- structural listing tidak memasukkan directory;
+- root architecture files diklasifikasikan supporting/optional;
+- hanya required targets masuk unresolved completion gate;
+- supporting targets tidak memperbesar governor threshold;
+- obligation dapat dinaikkan saat target menjadi eksplisit;
+- dispatch `listFiles` menyimpan metadata obligation dan provenance yang benar.
+
+Verifikasi setelah coverage obligation fix:
+
+- ✅ `bun run test:run` — 32 test files, 291 tests passed
+- ✅ `bun run typecheck`
+- ✅ `bun run build`
+- ✅ `git diff --check`
+
+Manual retest ulang:
+
+- [ ] Jalankan prompt yang sama pada session baru.
+- [ ] Pastikan tidak ada false-positive partial untuk README/test docs yang belum dibaca.
+- [ ] Pastikan 7 service + 3 middleware tetap menjadi required targets.
+- [ ] Pastikan output `ARCHITECTURE-v2.md` menjadi required write target.
+- [ ] Pastikan README/entry point boleh dibaca sebagai supporting context jika budget tersedia.
+- [ ] Pastikan test runner/scenario hanya diprioritaskan jika prompt meminta simulasi/testing.
+
+### Retest Session `391c7741-a457-48f2-9116-cc3a123af7ba`
+
+**Conversation ID:** `43e9137c-a6ff-44c5-b731-c9904f8ccd0b`
+
+**Hasil:**
+
+- 28 tool calls tersimpan: 21 completed, 6 skipped, 1 failed;
+- coverage obligation fix berhasil: tidak ada false-positive partial completion;
+- 7 service dan 3 middleware selesai dibaca;
+- `src/ARCHITECTURE-v4.md` berhasil dibuat;
+- governor mencatat model sebenarnya mengusulkan 91 calls, dengan 63 calls dibuang
+  oleh `per_step_tool_limit`;
+- total tool result sekitar 132 KB.
+
+**Enam skipped:**
+
+- 1 `reflection_required`;
+- 5 `read_budget_reserved_for_write` untuk supporting files setelah seluruh
+  required targets selesai.
+
+**Satu failed:**
+
+```text
+listFiles("scratch/tool-calls-test/src", purpose="existence_check")
+```
+
+Call terjadi setelah `createFile` berhasil dan gagal karena search/read quota
+sudah habis. Write result seharusnya sudah cukup sebagai bukti existence.
+
+**Focused-root bug:**
+
+Model memanggil dua structural calls:
+
+```text
+getProjectTree("scratch/tool-calls-test")
+getProjectTree("src")
+```
+
+Call kedua di-resolve terhadap repository root dan membaca `MyAgent/src` sebanyak
+sekitar 253 file, bukan `scratch/tool-calls-test/src`. Output salah scope ini
+berukuran sekitar 25 KB dan memboroskan context.
+
+### Focused Root Improvement — 20 Juni 2026
+
+Runtime sekarang membedakan:
+
+```text
+projectRoot = /Users/.../MyAgent
+focusedRoot = scratch/tool-calls-test
+```
+
+Implementasi:
+
+- `focused-root.ts`
+  - `extractFocusedRoot()` membaca instruksi `fokus/focus ... folder/directory`;
+  - `resolvePathAgainstFocusedRoot()` me-resolve relative filesystem path;
+  - `resolveToolCallFocusedPaths()` menormalisasi args sebelum dedup, governor,
+    logging, permission check, database persistence, dan execution;
+  - `buildFocusedRootGuidance()` menambahkan exact turn scope ke system prompt.
+- `agent-executor-context.ts`
+  - tambah `focusedRoot?: string`.
+- `agent-runtime-preparer.ts`
+  - extract focused root dari prompt;
+  - inject prompt guidance;
+  - simpan focused root pada execution context.
+- `agent-tool-dispatch.ts`
+  - semua filesystem path dinormalisasi sebelum enforcement.
+- `tool-governor.ts`
+  - `listFiles(..., purpose="existence_check")` setelah successful child write
+    di-skip dengan reason `write_result_sufficient`.
+
+Contoh resolution:
+
+```text
+getProjectTree("src")
+→ getProjectTree("scratch/tool-calls-test/src")
+
+createFile("src/ARCHITECTURE-v4.md")
+→ createFile("scratch/tool-calls-test/src/ARCHITECTURE-v4.md")
+```
+
+Path yang sudah lengkap seperti
+`scratch/tool-calls-test/src/services/api.ts` tidak diprefix ulang.
+
+Regression tests:
+
+- extract focused root dari prompt session;
+- resolve `src` dan output document terhadap focused root;
+- preserve path yang sudah focused;
+- redirect accidental absolute project-root path;
+- dispatch menjalankan structural tool dengan normalized scope;
+- post-write parent existence check menjadi `write_result_sufficient`.
+
+Verifikasi focused-root improvement:
+
+- ✅ `bun run test:run` — 33 test files, 299 tests passed
+- ✅ `bun run typecheck`
+- ✅ `bun run build`
+- ✅ `git diff --check`
+
+Manual retest berikutnya:
+
+- [ ] Gunakan output baru seperti `src/ARCHITECTURE-v5.md`.
+- [ ] Pastikan tidak ada `getProjectTree("src")` yang membaca `MyAgent/src`.
+- [ ] Pastikan tool args tersimpan sebagai `scratch/tool-calls-test/src`.
+- [ ] Pastikan post-write existence check tidak failed karena quota.
+- [ ] Audit raw requested calls dan `per_step_tool_limit` untuk improvement planning berikutnya.
+
+### Supporting Context Budget — 20 Juni 2026
+
+Audit ulang session `391c7741-a457-48f2-9116-cc3a123af7ba` setelah focused-root
+fix pada conversation `58310efe-53e4-4bc7-a7eb-bf95a66a3760` menghasilkan 24
+persisted calls: 21 completed, 3 skipped, 0 failed. Governor menerima 32 raw
+requests; 8 request tambahan dibuang oleh per-step limit. Scope sudah benar dan
+durasi turun dari sekitar 108 detik menjadi 53,5 detik, tetapi agent masih
+membaca konteks pendukung bersinyal rendah seperti auth, session, JWT, token
+utilities, dan generic helpers setelah 7 service + 3 middleware selesai.
+
+Improvement:
+
+- `TargetCoverageEntry` menyimpan `priority: high | normal | low`;
+- file arsitektur high-signal meliputi README, entry point, config, shared
+  types, processor/orchestrator, dan container;
+- architecture analysis wajib menyelesaikan seluruh required targets sebelum
+  supporting reads;
+- supporting context dibatasi maksimal 5 unique files per run;
+- low-priority auth/session/token/generic utility internals dilewati kecuali
+  menjadi explicit required target;
+- system prompt menjelaskan urutan dan batas yang sama agar model mengurangi
+  invalid requests sebelum governor perlu memblokir.
+
+Governor reason baru:
+
+- `required_targets_first`;
+- `low_priority_supporting_context`;
+- `supporting_context_budget_exhausted`.
+
+Regression tests:
+
+- supporting read ditunda selama required target belum selesai;
+- low-signal architecture read dilewati;
+- supporting read keenam dilewati setelah lima high-signal files;
+- structural listing menyimpan priority yang benar.
+
+Verifikasi:
+
+- ✅ `bun run test:run` — 33 test files, 302 tests passed
+- ✅ `bun run typecheck`
+- ✅ `bun run build`
+- ✅ `git diff --check`
+
+Target manual retest:
+
+- [ ] Required coverage tetap 7 services + 3 middleware.
+- [ ] Supporting reads maksimal 5 unique files.
+- [ ] Prioritas ideal: README, index/entry point, processor, config, dan types.
+- [ ] Tidak membaca auth/session/JWT/token/utils kecuali dibutuhkan eksplisit.
+- [ ] Output architecture tetap berhasil dibuat.
+- [ ] Persisted calls diharapkan turun dari 24 ke sekitar 15–18.
 
 ### Session Test Terbaru: `03dc9f16-d4f6-44db-b66d-90fc803a61ff`
 
 **Waktu:** 20 Juni 2026, 05:48 WIB
 
 **Prompt:**
+
 ```
 fokus pada folder scratch/tool-calls-test. Analisis struktur project ini dan dokumentasikan
 arsitektur di src/ARCHITECTURE.md. Sebutkan setiap file di src/services/ dan src/middleware/
@@ -723,6 +1101,7 @@ beserta perannya.
 ```
 
 **Hasil:**
+
 - **22 tool calls:** 21 completed, 1 failed
 - **1x `getProjectTree`** (step 1) — discovery 30 files
 - **19x `readFile`** (steps 2-6) — 7 services + 3 middleware + 9 file lain (auth, config, index, processor, types, logger)
@@ -732,6 +1111,7 @@ beserta perannya.
 - **Completion gate:** "30 ditemukan, 20 selesai, 10 belum diselesaikan"
 
 **10 file unresolved (discovered only, tidak dibaca):**
+
 - `src/db/handler1.ts`, `src/db/handler2.ts`
 - `src/routes/profile.ts`, `src/routes/user.ts`
 - `src/utils/helpers.ts`
@@ -739,6 +1119,7 @@ beserta perannya.
 - `README.md`, `run-tests.ts`, `test-scenarios.md`, `utils.ts` (root)
 
 **Analisis:**
+
 - ✅ Completion gate benar: 20 file diproses (19 inspected + 1 modified), 10 discovered
 - ✅ `codebase_analysis` task: `inspected` = resolved → 20 selesai benar
 - ✅ Tidak ada scan ulang dari `.` — model langsung ke `scratch/tool-calls-test`

@@ -32,18 +32,26 @@ import { ImagePreviewDialog } from './ImagePreviewDialog'
 
 interface Props {
   onOpenSettings: () => void
+  isSettingsOpen?: boolean
   isSidebarCollapsed: boolean
   onExpandSidebar: () => void
 }
 
 export default function ChatPanel({
   onOpenSettings,
+  isSettingsOpen = false,
   isSidebarCollapsed,
   onExpandSidebar
 }: Props): React.JSX.Element {
   const [isScrolled, setIsScrolled] = useState(false)
   const isNearBottomRef = React.useRef(true)
   const prevIsLoadingRef = React.useRef(false)
+  const isSettingsOpenRef = React.useRef(isSettingsOpen)
+  const lastScrollTopRef = React.useRef<number>(0)
+
+  React.useEffect(() => {
+    isSettingsOpenRef.current = isSettingsOpen
+  }, [isSettingsOpen])
 
   const { activePermission, handleResolvePermission } = usePermissionDialog()
 
@@ -179,6 +187,30 @@ export default function ChatPanel({
     clearAttachments()
   }, [activeSessionId, clearAttachments])
 
+  // Preserve scroll position when settings modal opens/closes
+  useLayoutEffect(() => {
+    const el = scrollContainerRef.current
+    if (!el) return
+
+    if (!isSettingsOpen) {
+      const savedScroll = lastScrollTopRef.current
+      if (savedScroll > 0) {
+        // Immediate restore to prevent visual flicker
+        el.scrollTop = savedScroll
+
+        // Delayed fallback restore to handle async layout/focus shifts
+        const timer = setTimeout(() => {
+          if (scrollContainerRef.current) {
+            scrollContainerRef.current.scrollTop = savedScroll
+          }
+        }, 0)
+
+        return () => clearTimeout(timer)
+      }
+    }
+    return undefined
+  }, [isSettingsOpen, scrollContainerRef])
+
   // Consolidated Scroll Management Effect
   useLayoutEffect(() => {
     if (!activeSessionId) return
@@ -264,6 +296,9 @@ export default function ChatPanel({
     if (el) {
       setIsScrolled(el.scrollTop > 10)
       isNearBottomRef.current = isNearBottom(el, 80)
+      if (!isSettingsOpenRef.current) {
+        lastScrollTopRef.current = el.scrollTop
+      }
     }
   }, [handleMessageListScroll, scrollContainerRef])
 
