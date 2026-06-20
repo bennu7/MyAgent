@@ -57,11 +57,11 @@
   --card-foreground: hsl(30 15% 12%);
 
   --sidebar: hsl(37 20% 93%);
-  --sidebar-foreground: hsl(30 15% 12%);
+  --sidebar-foreground: hsl(0 0% 0%);
   --sidebar-primary: hsl(37 53% 50%);
   --sidebar-primary-foreground: hsl(0 0% 100%);
   --sidebar-accent: hsl(37 12% 92%);
-  --sidebar-accent-foreground: hsl(30 8% 42%);
+  --sidebar-accent-foreground: hsl(0 0% 15%);
   --sidebar-border: hsl(37 10% 87%);
   --sidebar-ring: hsl(37 53% 50%);
 

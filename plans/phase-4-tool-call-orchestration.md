@@ -1,5 +1,9 @@
 # PLAN-4: Tool Call Orchestration
 
+> Runtime integration now uses the Tool Governor boundary documented in
+> [`tool-governor.md`](./tool-governor.md). PLAN-4 remains the orchestration
+> stage built on top of that boundary.
+
 Dokumen ini mencatat fase orchestration untuk tool calls. Fase ini sengaja ditempatkan setelah PLAN-3A, PLAN-3B, dan PLAN-3C agar runtime sudah memiliki fondasi basic redundancy control, tool memory, policy guards, token compaction, dan KV-style cache sebelum workflow mulai diatur lebih ketat.
 
 ---

@@ -99,6 +99,12 @@
   body.mac-os {
     background-color: transparent !important;
   }
+
+  aside {
+    --foreground: var(--sidebar-foreground);
+    --muted-foreground: var(--sidebar-accent-foreground);
+    --border: var(--sidebar-border);
+  }
 }
 
 /* Animate outer [data-panel] flex size (library sets flexGrow inline on this node, not the inner className wrapper). */
