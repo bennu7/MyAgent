@@ -17,6 +17,7 @@ import { runMultiAgentPipelineIfEnabled } from './multi-agent-executor'
 import { generateWithFallback as generateWithFallbackLLM } from './agent-llm-generator'
 import { prepareAgentExecutionContext } from './agent-runtime-preparer'
 import { finalizeAgentExecution } from './agent-runtime-finalizer'
+import { evaluateCapabilityPreflight } from './tool-capability'
 
 // Helpers moved to './agent-runtime-helpers'
 
@@ -130,6 +131,14 @@ class AgentRuntime {
         availableModels,
         providerId: provider.id
       })
+
+      const capabilityPreflight = evaluateCapabilityPreflight({
+        taskType: context.toolGovernor.taskType,
+        tools
+      })
+      if (!capabilityPreflight.allowed) {
+        throw new Error(`Agent capability preflight failed: ${capabilityPreflight.reason}`)
+      }
 
       if (agentSessionManager.isCancelled(messageId)) {
         throw new Error('Agent execution cancelled by user')

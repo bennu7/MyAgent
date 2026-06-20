@@ -1,5 +1,25 @@
 import { toolRegistry } from '../tools/tool-registry'
 
+const LEGACY_TOOL_ALIASES: Record<string, string[]> = {
+  writeFile: ['createFile', 'editFile', 'patchFile'],
+  executeCommand: ['terminal_exec'],
+  readMemory: [],
+  writeMemory: [],
+  createDiagram: []
+}
+
+/**
+ * Expands historical tool names into currently registered capabilities.
+ *
+ * Existing user databases may still contain names from the original seed
+ * configuration. Keeping aliases here prevents those agents from silently
+ * losing write or terminal capabilities after tool APIs are renamed.
+ */
+export function expandConfiguredToolNames(names: string[]): string[] {
+  const expanded = names.flatMap((name) => LEGACY_TOOL_ALIASES[name] ?? [name])
+  return [...new Set(expanded)]
+}
+
 /**
  * Resolves allowed tools for an agent based on database configuration
  * and real-time MCP enablement settings.
@@ -12,7 +32,8 @@ export function resolveAgentTools(agentRowTools: string | null, dbInstance: any)
     try {
       const allowedNames = JSON.parse(agentRowTools) as string[]
       if (Array.isArray(allowedNames)) {
-        tools = tools.filter((t) => allowedNames.includes(t.name))
+        const expandedNames = expandConfiguredToolNames(allowedNames)
+        tools = tools.filter((t) => expandedNames.includes(t.name))
       }
     } catch (err) {
       console.error('Failed to parse agent tools from DB:', err)

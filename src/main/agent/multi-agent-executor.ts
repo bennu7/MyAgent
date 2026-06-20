@@ -1,6 +1,7 @@
 import db from '../db'
 import { conversationService } from '../services/conversation-service'
 import { triggerCompletionNotification } from './agent-runtime-helpers'
+import { createToolGovernorState } from './tool-governor'
 
 interface MultiAgentExecutorOptions {
   prompt: string
@@ -101,9 +102,11 @@ export async function runMultiAgentPipelineIfEnabled({
           totalUsage: { inputTokens: 0, outputTokens: 0 },
           messages: [],
           readRangeHistory: [],
+          fullReadHistory: new Set(),
           writeHistory: [],
           locatedTargets: new Map(),
-          searchHistory: []
+          searchHistory: [],
+          toolGovernor: createToolGovernorState(0)
         }
         const result = await orchestratorCoordinator.runPipeline(
           coordinatorContext,

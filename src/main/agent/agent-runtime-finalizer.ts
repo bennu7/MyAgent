@@ -18,6 +18,8 @@ import { logAgentCompletion } from '../logger'
 import { triggerCompletionNotification } from './agent-runtime-helpers'
 import { agentSessionManager } from './agent-session'
 import type { AgentExecutionContext } from './agent-executor-context'
+import { stripDsml } from '../providers/agentrouter-sanitize'
+import { getCoverageSummary, getUnresolvedTargets, formatCoverageNotice } from './target-coverage'
 
 export interface FinalizeExecutionInput {
   context: AgentExecutionContext
@@ -118,21 +120,53 @@ export async function finalizeAgentExecution({
     throw new Error('Agent execution cancelled by user')
   }
 
+  const cleanedFinalText = stripDsml(finalResponseObj.text || '').trim()
   context.fullResponse =
-    finalResponseObj.text?.trim() ||
+    cleanedFinalText ||
     buildEmptyResponseFallback({
       stoppedReason: context.stoppedReason,
       steps: context.steps,
       maxSteps: context.maxSteps
     })
 
-  if (!finalResponseObj.text?.trim()) {
+  if (!cleanedFinalText) {
     const fallbackFromResearch = buildWebResearchFallbackAnswer({
       toolResults: context.lastToolResultsForFallback,
       useEnglish: context.useEnglishPrompt
     })
     if (fallbackFromResearch) {
       context.fullResponse = fallbackFromResearch
+    }
+  }
+
+  const isActionTask =
+    context.toolGovernor.taskType === 'targeted_edit' ||
+    context.toolGovernor.taskType === 'large_refactor' ||
+    context.toolGovernor.taskType === 'codebase_analysis' ||
+    context.toolGovernor.taskType === 'explicit_audit'
+  if (isActionTask && context.writeHistory.length === 0) {
+    const incompleteNotice = context.useEnglishPrompt
+      ? 'The requested implementation was not completed because this run ended before any write operation succeeded. If the target file already exists, use editFile to update it. If it does not exist yet, use createFile.'
+      : 'Implementasi yang diminta belum selesai karena run berakhir sebelum ada operasi write yang berhasil. Jika file target sudah ada, gunakan editFile untuk mengubahnya. Jika belum ada, gunakan createFile.'
+    context.fullResponse = `${incompleteNotice}${
+      context.fullResponse ? `\n\n${context.fullResponse}` : ''
+    }`
+  }
+
+  if (isActionTask && context.targetCoverage.length > 0 && context.writeHistory.length > 0) {
+    const summary = getCoverageSummary(context.targetCoverage, context.toolGovernor.taskType)
+    const unresolved = getUnresolvedTargets(context.targetCoverage, context.toolGovernor.taskType)
+    if (unresolved.length > 0) {
+      const coverageNotice = formatCoverageNotice(
+        summary,
+        unresolved,
+        context.useEnglishPrompt,
+        context.toolGovernor.taskType
+      )
+      const partialPrefix = context.useEnglishPrompt
+        ? '⚠️ **Partial completion** — some targets were not processed:\n'
+        : '⚠️ **Penyelesaian parsial** — beberapa target belum diproses:\n'
+      context.fullResponse = `${partialPrefix}${coverageNotice}\n\n---\n\n${context.fullResponse}`
     }
   }
 
@@ -153,6 +187,13 @@ export async function finalizeAgentExecution({
   // ── 6. Stream response via delegated helper ──────────────
   if (!(finalResponseObj as any).wasStreamed) {
     await streamFinalResponse(context)
+  } else {
+    context.event.emit('agent:stream', {
+      chunk: context.fullResponse,
+      isReplace: true,
+      messageId: context.messageId,
+      sessionId: context.sessionId
+    })
   }
 
   if (agentSessionManager.isCancelled(messageId)) {

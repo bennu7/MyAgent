@@ -1,5 +1,6 @@
 import { vi, describe, expect, it, beforeEach } from 'vitest'
 import { dispatchToolCalls } from '../agent-tool-dispatch'
+import { createToolGovernorState } from '../tool-governor'
 import type { AgentExecutionContext } from '../agent-executor-context'
 import type { ToolCall } from '../../providers/types'
 
@@ -30,7 +31,8 @@ vi.mock('../../db', () => ({
 // Mock logger
 vi.mock('../../logger', () => ({
   logToolCall: vi.fn(),
-  logToolResult: vi.fn()
+  logToolResult: vi.fn(),
+  logToolGovernorMetrics: vi.fn()
 }))
 
 // Mock terminal safety
@@ -88,9 +90,12 @@ describe('Agent Tool Call Hygiene & Redundancy Controls (Phase 3A)', () => {
       totalUsage: { inputTokens: 0, outputTokens: 0 },
       messages: [],
       readRangeHistory: [],
+      fullReadHistory: new Set(),
       writeHistory: [],
       locatedTargets: new Map(),
       searchHistory: [],
+      toolGovernor: createToolGovernorState(12),
+      targetCoverage: [],
       ...overrides
     }
   }
@@ -399,7 +404,82 @@ describe('Agent Tool Call Hygiene & Redundancy Controls (Phase 3A)', () => {
     })
   })
 
+  describe('Task-aware reflection and write budget reservation', () => {
+    it('defers the seventh read in an action task for one reflection', async () => {
+      context.toolGovernor.taskType = 'large_refactor'
+      context.searchToolCount = 6
+
+      const result = await dispatchToolCalls(context, [
+        { id: 'call-1', name: 'readFile', args: { path: 'src/service.ts' } }
+      ])
+
+      expect(result.toolResults[0].result).toMatchObject({
+        skipped: true,
+        reason: 'reflection_required'
+      })
+      expect(context.toolGovernor.reflectionTriggered).toBe(true)
+      expect(mockExecute).not.toHaveBeenCalled()
+    })
+
+    it('allows one additional read batch after reflection', async () => {
+      context.toolGovernor.taskType = 'large_refactor'
+      context.toolGovernor.reflectionTriggered = true
+      context.searchToolCount = 6
+
+      await dispatchToolCalls(context, [
+        { id: 'call-1', name: 'readFile', args: { path: 'src/service.ts' } }
+      ])
+
+      expect(mockExecute).toHaveBeenCalledTimes(1)
+    })
+
+    it('blocks further reads at the hard ceiling before the first write', async () => {
+      context.toolGovernor.taskType = 'large_refactor'
+      context.toolGovernor.reflectionTriggered = true
+      context.searchToolCount = 8
+
+      const result = await dispatchToolCalls(context, [
+        { id: 'call-1', name: 'readFile', args: { path: 'src/service.ts' } }
+      ])
+
+      expect(result.toolResults[0].result.reason).toBe('read_budget_reserved_for_write')
+      expect(mockExecute).not.toHaveBeenCalled()
+    })
+
+    it('does not restrict reads after a successful write', async () => {
+      context.toolGovernor.taskType = 'large_refactor'
+      context.searchToolCount = 8
+      context.toolGovernor.metrics.progressEvents.write_applied = 1
+
+      await dispatchToolCalls(context, [
+        { id: 'call-1', name: 'readFile', args: { path: 'src/other-service.ts' } }
+      ])
+
+      expect(mockExecute).toHaveBeenCalledTimes(1)
+    })
+  })
+
   describe('Overlapping readFileLines range checks', () => {
+    it('skips readFileLines after the full file was already read', async () => {
+      context.fullReadHistory.add('src/main.ts')
+
+      const result = await dispatchToolCalls(context, [
+        {
+          id: 'call-1',
+          name: 'readFileLines',
+          args: { path: 'src/main.ts', startLine: 20, endLine: 40 }
+        }
+      ])
+
+      expect(result.toolResults[0].result).toMatchObject({
+        skipped: true,
+        cached: true,
+        reason: 'full_file_already_read'
+      })
+      expect(context.toolGovernor.metrics.cacheHits).toBe(1)
+      expect(mockExecute).not.toHaveBeenCalled()
+    })
+
     it('blocks readFileLines if the requested range is fully contained in a range already read', async () => {
       context.readRangeHistory.push({
         path: 'src/main.ts',
@@ -583,6 +663,19 @@ describe('Agent Tool Call Hygiene & Redundancy Controls (Phase 3A)', () => {
   })
 
   describe('Recording tool call successes in history', () => {
+    it('records a successful full-file read in read coverage memory', async () => {
+      mockExecute.mockResolvedValue({
+        content: 'export const value = 1',
+        path: '/mock/project/src/main.ts'
+      })
+
+      await dispatchToolCalls(context, [
+        { id: 'call-1', name: 'readFile', args: { path: 'src/main.ts' } }
+      ])
+
+      expect(context.fullReadHistory.has('src/main.ts')).toBe(true)
+    })
+
     it('records successfully located targets in locatedTargets Map for grepFile', async () => {
       mockExecute.mockResolvedValue({
         matches: [{ line: 15, is_match: true }],
@@ -647,6 +740,64 @@ describe('Agent Tool Call Hygiene & Redundancy Controls (Phase 3A)', () => {
         success: true,
         step: 2
       })
+    })
+
+    it('records governor metrics and progress without changing execution behavior', async () => {
+      mockExecute.mockResolvedValue({
+        files: ['src/main.ts'],
+        pattern: 'API_KEY',
+        count: 1
+      })
+
+      await dispatchToolCalls(context, [
+        {
+          id: 'call-1',
+          name: 'searchCode',
+          args: {
+            pattern: 'API_KEY',
+            directory: 'src',
+            scopeIntent: 'primary',
+            resultIntent: 'files_only'
+          }
+        }
+      ])
+
+      expect(context.toolGovernor.metrics).toMatchObject({
+        visibleTools: 12,
+        requestedCalls: 1,
+        executedCalls: 1,
+        completedCalls: 1,
+        skippedCalls: 0,
+        failedCalls: 0,
+        consecutiveCallsWithoutProgress: 0
+      })
+      expect(context.toolGovernor.metrics.progressEvents.target_located).toBe(1)
+      expect(context.toolGovernor.metrics.decisionsByReason.policy_allow).toBe(1)
+    })
+
+    it('tracks skipped decisions as no-progress without executing the tool', async () => {
+      context.searchHistory.push({
+        directory: 'src',
+        pattern: 'api_key',
+        matchedFiles: ['src/main.ts'],
+        step: 1,
+        scopeIntent: 'primary',
+        resultIntent: 'files_only'
+      })
+
+      await dispatchToolCalls(context, [
+        {
+          id: 'call-1',
+          name: 'grepFile',
+          args: { pattern: 'API_KEY', path: 'src/main.ts' }
+        }
+      ])
+
+      expect(mockExecute).not.toHaveBeenCalled()
+      expect(context.toolGovernor.metrics.skippedCalls).toBe(1)
+      expect(context.toolGovernor.metrics.executedCalls).toBe(0)
+      expect(context.toolGovernor.metrics.consecutiveCallsWithoutProgress).toBe(1)
+      expect(context.toolGovernor.metrics.decisionsByReason.search_result_sufficient).toBe(1)
     })
   })
 

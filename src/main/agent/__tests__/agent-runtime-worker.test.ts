@@ -44,7 +44,7 @@ vi.mock('../../db', () => ({
         return {
           get: vi.fn().mockReturnValue({
             system_prompt: 'Worker prompt',
-            tools: JSON.stringify(['readFile'])
+            tools: JSON.stringify(['readFile', 'patchFile'])
           })
         }
       }
@@ -59,6 +59,18 @@ vi.mock('../../db', () => ({
 
 vi.mock('../../safe-storage', () => ({
   getApiKey: vi.fn().mockReturnValue('mock-api-key')
+}))
+
+vi.mock('../../logger', () => ({
+  logAgentRequest: vi.fn(),
+  logAgentError: vi.fn(),
+  logAgentCompletion: vi.fn(),
+  logAIResponse: vi.fn(),
+  logToolCall: vi.fn(),
+  logToolResult: vi.fn(),
+  logToolGovernorMetrics: vi.fn(),
+  logProviderAPICall: vi.fn(),
+  logProviderAPIResponse: vi.fn()
 }))
 
 vi.mock('../../services/conversation-service', () => ({
@@ -80,6 +92,23 @@ vi.mock('../../services/conversation-service', () => ({
       })
       return 'mock-assistant-id'
     })
+  }
+}))
+
+vi.mock('../../tools/tool-registry', () => ({
+  toolRegistry: {
+    list: vi.fn().mockReturnValue([
+      {
+        name: 'readFile',
+        description: 'Read a file',
+        parameters: { type: 'object', properties: {} }
+      },
+      {
+        name: 'patchFile',
+        description: 'Apply a targeted file patch',
+        parameters: { type: 'object', properties: {} }
+      }
+    ])
   }
 }))
 
@@ -126,7 +155,10 @@ describe('AgentRuntime Worker Isolation & DB Tracking (Phase 1C)', () => {
     })
 
     expect(result.success).toBe(true)
-    expect(result.response).toBe('Worker output')
+    expect(result.response).toContain(
+      'Implementasi yang diminta belum selesai karena run berakhir sebelum ada operasi write yang berhasil.'
+    )
+    expect(result.response).toContain('Worker output')
 
     // 1. Verify execution run registration in DB
     expect(mockRuns.length).toBe(1)

@@ -11,6 +11,7 @@ import type { AgentExecutionContext, AgentEventEmitter } from './agent-executor-
 import type { Message } from '../providers/types'
 import { logAgentRequest } from '../logger'
 import { toolRegistry } from '../tools/tool-registry'
+import { createToolGovernorState } from './tool-governor'
 
 export interface PrepareExecutionContextInput {
   agentId: string
@@ -207,9 +208,12 @@ export async function prepareAgentExecutionContext({
     totalUsage: { inputTokens: 0, outputTokens: 0 },
     messages,
     readRangeHistory: [],
+    fullReadHistory: new Set(),
     writeHistory: [],
     locatedTargets: new Map(),
-    searchHistory: []
+    searchHistory: [],
+    toolGovernor: createToolGovernorState(tools.length, quotaResolution.taskType),
+    targetCoverage: []
   }
 
   logAgentRequest(agentId, model, currentPrompt, systemPrompt, toolRegistry.list().length)

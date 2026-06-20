@@ -28,6 +28,15 @@ export const MODEL_TIER_BY_TASK: Record<TaskType, ModelTier> = {
 
 export const MAX_SEARCH_READ_HARD_CAP = 30
 
+export const MAX_TOTAL_TOOL_CALLS_BY_TASK: Record<TaskType, number> = {
+  simple_question: 8,
+  targeted_edit: 12,
+  debugging: 18,
+  codebase_analysis: 25,
+  large_refactor: 25,
+  explicit_audit: 30
+}
+
 export function classifyTaskIntent(prompt: string): TaskType {
   const p = prompt.toLowerCase()
 

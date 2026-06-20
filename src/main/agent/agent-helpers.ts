@@ -74,12 +74,16 @@ export function buildDuplicateLoopWrapUpMessage({ useEnglish }: WrapUpMessageInp
   if (useEnglish) {
     return (
       'You repeatedly requested duplicate tool calls with no new information. ' +
-      'Stop calling tools now and answer the user directly using the findings you already have.'
+      'Stop calling tools now and answer the user directly using the findings you already have. ' +
+      'Do not emit tool-call markup, XML, DSML, JSON tool requests, or promises to perform future edits. ' +
+      'If no write succeeded, clearly state that the requested implementation was not completed.'
     )
   }
   return (
     'Anda berulang kali meminta tool call duplikat tanpa informasi baru. ' +
-    'Hentikan pemanggilan tool dan jawab user secara langsung memakai temuan yang sudah ada.'
+    'Hentikan pemanggilan tool dan jawab user secara langsung memakai temuan yang sudah ada. ' +
+    'Jangan keluarkan markup tool-call, XML, DSML, JSON permintaan tool, atau janji akan mengedit nanti. ' +
+    'Jika belum ada write yang berhasil, nyatakan dengan jelas bahwa implementasi belum selesai.'
   )
 }
 

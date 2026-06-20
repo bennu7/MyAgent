@@ -196,6 +196,17 @@ export function logToolResult(
   console.log(`[TOOL_RESULT] Step ${step}: ${toolName} - ${duration}ms - Result: ${preview}`)
 }
 
+export function logToolGovernorMetrics(agentId: string, messageId: string, metrics: unknown): void {
+  const entry: LogEntry = {
+    timestamp: new Date().toISOString(),
+    level: LogLevel.INFO,
+    category: 'TOOL_GOVERNOR',
+    message: 'Tool governor metrics snapshot',
+    data: { agentId, messageId, metrics }
+  }
+  appendFileSync(LOG_FILE, formatLogEntry(entry))
+}
+
 export function logAIResponse(
   agentId: string,
   step: number,

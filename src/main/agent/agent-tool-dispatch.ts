@@ -7,7 +7,11 @@ import { logToolCall, logToolResult } from '../logger'
 import { classifyCommand } from '../terminal/terminal-safety'
 import { permissionManager } from './permission-manager'
 import { getToolCategory, requiresPermission, describeToolAction } from '../tools/tool-categories'
-import { normalizeToolArgsForDedup, normalizePathValue } from './search-read-quota'
+import {
+  normalizeToolArgsForDedup,
+  normalizePathValue,
+  MAX_TOTAL_TOOL_CALLS_BY_TASK
+} from './search-read-quota'
 import {
   isWebToolName,
   normalizeWebBudgetQuery,
@@ -15,16 +19,19 @@ import {
   buildWebBudgetResult
 } from './web-budget'
 import { agentSessionManager } from './agent-session'
-import {
-  evaluateListFilesCoverage,
-  findRedundantSearch,
-  findSufficientFileSearch,
-  normalizeSearchDirectory,
-  normalizeSearchPattern
-} from './tool-call-hygiene'
+import { normalizeSearchDirectory, normalizeSearchPattern } from './tool-call-hygiene'
 import type { SearchResultIntent, SearchScopeIntent } from './tool-call-hygiene'
+import {
+  evaluateToolCall,
+  logGovernorMetrics,
+  recordGovernorDecision,
+  recordGovernorRequests,
+  recordGovernorResult
+} from './tool-governor'
+import type { ToolGovernorDecision } from './tool-governor'
 import type { AgentExecutionContext } from './agent-executor-context'
 import type { ToolCall } from '../providers/types'
+import { discoverTargets, markInspected, markModified } from './target-coverage'
 
 /**
  * Maximum cumulative duplicate tool calls tolerated within a single run before
@@ -41,12 +48,8 @@ const MAX_CONCURRENT_WEB = 3
 const WRITE_OPS_PER_FILE_LIMIT = 2
 /** Write tool names that count toward the per-file budget. */
 const WRITE_TOOL_NAMES = new Set(['patchFile', 'editFile', 'createFile'])
-/** Maximum tool calls allowed per step (per model response). Prevents runaway tool usage. */
+/** Maximum tool calls per step (per model response). Prevents runaway tool usage. */
 const MAX_TOOL_CALLS_PER_STEP = 4
-/** Maximum total tool calls across all steps in a single run. Prevents runaway loops
- *  while allowing multi-file edits (2 files may need ~10 calls: search×2 + read×2 + edit×2
- *  + buffer for ambiguous matches or verification). */
-const MAX_TOTAL_TOOL_CALLS_PER_RUN = 12
 
 /**
  * Truncates large content-like fields in tool args before persisting to SQLite.
@@ -95,189 +98,6 @@ async function runConcurrentCapped<T>(
 }
 
 /**
- * Performs hygiene and redundancy checks for a tool call.
- */
-function checkHygiene(
-  tc: ToolCall,
-  context: AgentExecutionContext,
-  argsString: string
-): { blocked: boolean; result?: Record<string, unknown> } {
-  const tcArgs = tc.args as Record<string, unknown>
-
-  // 1. Cross-tool listFiles coverage check
-  if (tc.name === 'listFiles') {
-    const directory = normalizePathValue(String(tcArgs?.directory || ''))
-    const purpose = String(tcArgs?.purpose || '')
-    const coverageDecision = evaluateListFilesCoverage({
-      directory,
-      purpose,
-      searchCoverageHistory: context.searchHistory
-    })
-
-    if (coverageDecision.blocked && coverageDecision.coverage) {
-      const coverage = coverageDecision.coverage
-      console.warn(
-        `[HYGIENE-BLOCKED] listFiles search follow-up already covered by searchCode scope "${coverage.directory}".`
-      )
-      return {
-        blocked: true,
-        result: {
-          skipped: true,
-          reason: 'covered_by_search',
-          message: context.useEnglishPrompt
-            ? `listFiles was skipped because searchCode already searched "${coverage.directory}" recursively for "${coverage.pattern}" and found ${coverage.matchedFiles.length} matching file(s). Use those matched files directly. Use purpose "structure" only when you genuinely need directory shape, or "existence_check" to verify a specific path.`
-            : `listFiles dilewati karena searchCode sudah mencari pola "${coverage.pattern}" secara rekursif dalam "${coverage.directory}" dan menemukan ${coverage.matchedFiles.length} berkas. Gunakan langsung hasil tersebut. Gunakan purpose "structure" hanya jika benar-benar membutuhkan bentuk direktori, atau "existence_check" untuk memeriksa path tertentu.`,
-          coveredDirectory: coverage.directory,
-          matchedFiles: coverage.matchedFiles
-        }
-      }
-    }
-  }
-
-  // 2. Scope-aware recursive search checks
-  if (tc.name === 'searchCode') {
-    const pattern = normalizeSearchPattern(tcArgs.pattern)
-    const directory = normalizeSearchDirectory(tcArgs.directory)
-    const scopeIntent =
-      tcArgs.scopeIntent === 'user_requested_repeat' ? 'user_requested_repeat' : 'primary'
-    const redundantSearch = findRedundantSearch({
-      directory,
-      pattern,
-      scopeIntent,
-      searchHistory: context.searchHistory
-    })
-
-    if (redundantSearch) {
-      console.warn(
-        `[HYGIENE-SKIPPED] searchCode scope "${directory}" already covered by "${redundantSearch.directory}".`
-      )
-      return {
-        blocked: true,
-        result: {
-          skipped: true,
-          reason: 'covered_by_search',
-          message: context.useEnglishPrompt
-            ? `This search was skipped because the pattern "${pattern}" was already searched in the equal or broader scope "${redundantSearch.directory}". Use the existing matching file list. If the user explicitly requested this second scope, call searchCode with scopeIntent "user_requested_repeat".`
-            : `Pencarian ini dilewati karena pola "${pattern}" sudah dicari pada scope yang sama atau lebih luas, yaitu "${redundantSearch.directory}". Gunakan daftar berkas yang sudah ditemukan. Jika user secara eksplisit meminta scope kedua ini, gunakan scopeIntent "user_requested_repeat".`
-        }
-      }
-    }
-  }
-
-  // 3. A file-only search already answered which files match. Per-file grep adds
-  // no value unless the original search declared that line context is required.
-  if (tc.name === 'grepFile') {
-    const pattern = normalizeSearchPattern(tcArgs.pattern)
-    const targetPath = normalizePathValue(String(tcArgs.path || ''))
-    const sufficientSearch = findSufficientFileSearch({
-      path: targetPath,
-      pattern,
-      searchHistory: context.searchHistory
-    })
-
-    if (sufficientSearch) {
-      console.warn(
-        `[HYGIENE-SKIPPED] grepFile on "${targetPath}" is unnecessary after files-only search.`
-      )
-      return {
-        blocked: true,
-        result: {
-          skipped: true,
-          reason: 'search_result_sufficient',
-          message: context.useEnglishPrompt
-            ? `grepFile was skipped because searchCode already confirmed that "${targetPath}" matches "${pattern}", and the requested result was file names only. Answer from the existing file list.`
-            : `grepFile dilewati karena searchCode sudah memastikan "${targetPath}" cocok dengan pola "${pattern}", sedangkan hasil yang diminta hanya daftar nama berkas. Jawab menggunakan daftar yang sudah ada.`
-        }
-      }
-    }
-  }
-
-  // 4. Similar grepFile check on the same file
-  if (tc.name === 'grepFile') {
-    const pattern = normalizeSearchPattern(tcArgs.pattern)
-    const targetPath = normalizePathValue(String(tcArgs.path || ''))
-    const isRedundantGrep = context.executedToolCalls.some((past) => {
-      if (past.name !== 'grepFile' || past.args === argsString) return false
-      try {
-        const pastArgs = JSON.parse(past.args) as Record<string, unknown>
-        return (
-          normalizeSearchPattern(pastArgs.pattern) === pattern &&
-          normalizePathValue(String(pastArgs.path || '')) === targetPath
-        )
-      } catch {
-        return false
-      }
-    })
-
-    if (isRedundantGrep) {
-      return {
-        blocked: true,
-        result: {
-          skipped: true,
-          reason: 'duplicate_search',
-          message: context.useEnglishPrompt
-            ? `grepFile was skipped because this pattern was already searched in "${targetPath}". Use the existing matches.`
-            : `grepFile dilewati karena pola ini sudah dicari dalam "${targetPath}". Gunakan hasil yang sudah ada.`
-        }
-      }
-    }
-  }
-
-  // 5. Overlapping readFileLines check
-  if (tc.name === 'readFileLines') {
-    const targetPath = normalizePathValue(String(tcArgs?.path || ''))
-    const startLine = Number(tcArgs?.startLine || 1)
-    const endLine = Number(tcArgs?.endLine || startLine)
-
-    const fullyContainedRecord = context.readRangeHistory.find(
-      (past) => past.path === targetPath && startLine >= past.startLine && endLine <= past.endLine
-    )
-
-    if (fullyContainedRecord) {
-      console.warn(
-        `[HYGIENE-BLOCKED] readFileLines range [${startLine}:${endLine}] fully contained in past range [${fullyContainedRecord.startLine}:${fullyContainedRecord.endLine}] (step ${fullyContainedRecord.step})`
-      )
-      return {
-        blocked: true,
-        result: {
-          skipped: true,
-          reason: 'overlapping_read',
-          message: context.useEnglishPrompt
-            ? `The requested line range [${startLine}:${endLine}] is fully contained within a range already read in step ${fullyContainedRecord.step} ([${fullyContainedRecord.startLine}:${fullyContainedRecord.endLine}]). Do not read it again. Use the existing content or proceed with your next action.`
-            : `Rentang baris yang diminta [${startLine}:${endLine}] sudah sepenuhnya dibaca pada langkah ${fullyContainedRecord.step} ([${fullyContainedRecord.startLine}:${fullyContainedRecord.endLine}]). Jangan membaca ulang. Gunakan konten yang sudah ada atau lanjutkan ke tindakan berikutnya.`
-        }
-      }
-    }
-  }
-
-  // 6. Post-patch Verification check
-  if (['readFile', 'readFileLines', 'grepFile'].includes(tc.name)) {
-    const targetPath = normalizePathValue(String(tcArgs?.path || ''))
-    const currentStep = context.steps + 1
-    const writtenRecord = context.writeHistory.find(
-      (past) => past.path === targetPath && past.success && currentStep - past.step <= 2
-    )
-    if (writtenRecord) {
-      console.warn(
-        `[HYGIENE-BLOCKED] Read/verify blocked on successfully edited file: ${targetPath}`
-      )
-      return {
-        blocked: true,
-        result: {
-          skipped: true,
-          reason: 'post_write_verification',
-          message: context.useEnglishPrompt
-            ? `The file "${targetPath}" was successfully modified in step ${writtenRecord.step} using ${writtenRecord.toolName}. Do not read or verify the file again. Trust the success status returned by the tool, summarize your changes, and proceed to the next task.`
-            : `Berkas "${targetPath}" telah berhasil dimodifikasi pada langkah ${writtenRecord.step} menggunakan ${writtenRecord.toolName}. Jangan membaca atau memverifikasi berkas itu lagi. Percayai status sukses yang dikembalikan oleh tool, rangkum perubahan Anda, dan lanjutkan ke tugas berikutnya.`
-        }
-      }
-    }
-  }
-
-  return { blocked: false }
-}
-
-/**
  * Dispatches and executes a set of tool calls for a single agentic loop step.
  *
  * Implements security checks, cross-step duplicate detection, search quotas,
@@ -298,18 +118,29 @@ export async function dispatchToolCalls(
   forcedSynthesisByWebResearch: boolean
   forceFinalSynthesis: boolean
 }> {
+  recordGovernorRequests(context.toolGovernor, currentToolCalls.length)
+
   // D. Cumulative tool call budget: prevent multi-batch workaround (e.g., 2 batches
   // of 4 calls = 8 total). If the run already used too many calls, force synthesis.
-  if (context.executedToolCalls.length >= MAX_TOTAL_TOOL_CALLS_PER_RUN) {
+  const maxTotalCalls = MAX_TOTAL_TOOL_CALLS_BY_TASK[context.toolGovernor.taskType] || 12
+  if (context.executedToolCalls.length >= maxTotalCalls) {
     console.warn(
-      `Cumulative tool call limit reached: ${context.executedToolCalls.length}/${MAX_TOTAL_TOOL_CALLS_PER_RUN}. Forcing synthesis.`
+      `Cumulative tool call limit reached: ${context.executedToolCalls.length}/${maxTotalCalls}. Forcing synthesis.`
     )
+    for (let i = 0; i < currentToolCalls.length; i++) {
+      recordGovernorDecision(context.toolGovernor, {
+        action: 'force_synthesis',
+        reason: 'total_tool_limit',
+        result: { skipped: true }
+      })
+    }
+    logGovernorMetrics(context)
     return {
       toolResults: currentToolCalls.map((tc) => ({
         callId: tc.id,
         name: tc.name,
         result: {
-          warning: `Total tool call limit reached (${MAX_TOTAL_TOOL_CALLS_PER_RUN} calls). Stop making tool calls and synthesize your final answer from existing findings.`,
+          warning: `Total tool call limit reached (${maxTotalCalls} calls). Stop making tool calls and synthesize your final answer from existing findings.`,
           skipped: true
         }
       })),
@@ -373,6 +204,7 @@ export async function dispatchToolCalls(
       argsString: string
       webBlocked: boolean
       quotaBlocked: boolean
+      governorDecision: ToolGovernorDecision
     }
   ) => {
     if (agentSessionManager.isCancelled(context.messageId)) {
@@ -446,16 +278,25 @@ export async function dispatchToolCalls(
       }
     }
 
+    let governorDecision: ToolGovernorDecision
+    if (preBlocked) {
+      governorDecision = preBlocked.governorDecision
+    } else {
+      governorDecision = evaluateToolCall({
+        toolCall: tc,
+        context,
+        canonicalArgs: argsString,
+        isDuplicate
+      })
+      recordGovernorDecision(context.toolGovernor, governorDecision)
+    }
+
     if (isDuplicate) {
       context.duplicateToolCallCount++
       console.warn(
         `[DEDUP-BLOCKED] ${tc.name} blocked as duplicate (total duplicates: ${context.duplicateToolCallCount})`
       )
-      result = {
-        skipped: true,
-        reason: 'duplicate_tool_call',
-        message: `Duplicate tool call skipped. You have already executed the tool "${tc.name}" with the exact same arguments in a previous step. Do not repeat the same query. Proceed to synthesize your answer from existing findings.`
-      }
+      result = governorDecision.result
       isBlockedOrDenied = true
       if (context.duplicateToolCallCount >= DUPLICATE_TOOL_CALL_STOP_THRESHOLD) {
         forceFinalSynthesis = true
@@ -464,36 +305,24 @@ export async function dispatchToolCalls(
       context.executedToolCalls.push({ name: tc.name, args: argsString })
     }
 
-    // PLAN-3A: Hygiene checks (use pre-computed state if available, otherwise run checks)
-    if (!isBlockedOrDenied) {
-      const preBlockedHygiene = preBlocked as any
-      if (preBlockedHygiene?.hygieneBlocked) {
-        result = preBlockedHygiene.hygieneResult
-        isBlockedOrDenied = true
-      } else {
-        const hygieneRes = checkHygiene(tc, context, argsString)
-        if (hygieneRes.blocked) {
-          result = hygieneRes.result
-          isBlockedOrDenied = true
-          context.executedToolCalls = context.executedToolCalls.filter(
-            (past) => !(past.name === tc.name && past.args === argsString)
-          )
-        } else {
-          // Reserve range for sequential tool executions
-          if (tc.name === 'readFileLines') {
-            const tcArgs = tc.args as Record<string, unknown>
-            const targetPath = normalizePathValue(String(tcArgs.path || ''))
-            const startLine = Number(tcArgs.startLine || 1)
-            const endLine = Number(tcArgs.endLine || startLine)
-            context.readRangeHistory.push({
-              path: targetPath,
-              startLine,
-              endLine,
-              step: context.steps + 1
-            })
-          }
-        }
-      }
+    if (!isBlockedOrDenied && governorDecision.action !== 'allow') {
+      result = governorDecision.result
+      isBlockedOrDenied = true
+      context.executedToolCalls = context.executedToolCalls.filter(
+        (past) => !(past.name === tc.name && past.args === argsString)
+      )
+    } else if (!isBlockedOrDenied && tc.name === 'readFileLines') {
+      // Reserve ranges before execution so parallel calls cannot race.
+      const tcArgs = tc.args as Record<string, unknown>
+      const targetPath = normalizePathValue(String(tcArgs.path || ''))
+      const startLine = Number(tcArgs.startLine || 1)
+      const endLine = Number(tcArgs.endLine || startLine)
+      context.readRangeHistory.push({
+        path: targetPath,
+        startLine,
+        endLine,
+        step: context.steps + 1
+      })
     }
 
     // B. Search/read Quota limit check (use pre-computed state if available)
@@ -774,6 +603,14 @@ export async function dispatchToolCalls(
       if (result && !result.error) {
         const tcArgs = tc.args as Record<string, unknown>
 
+        if (tc.name === 'readFile') {
+          context.fullReadHistory.add(normalizePathValue(String(tcArgs.path || '')))
+          const relativePath = String(tcArgs.path || '')
+            .replace(context.projectPath, '')
+            .replace(/^\//, '')
+          markInspected(context.targetCoverage, relativePath, context.steps + 1)
+        }
+
         // Record located targets
         if (tc.name === 'grepFile') {
           const grepRes = result as {
@@ -802,6 +639,13 @@ export async function dispatchToolCalls(
         } else if (tc.name === 'searchCode') {
           const searchRes = result as { files?: string[] }
           if (Array.isArray(searchRes.files)) {
+            discoverTargets(
+              context.targetCoverage,
+              searchRes.files.map((file) =>
+                file.replace(context.projectPath, '').replace(/^\//, '')
+              ),
+              context.steps + 1
+            )
             const pattern = normalizeSearchPattern(tcArgs.pattern)
             if (pattern) {
               context.searchHistory.push({
@@ -850,6 +694,28 @@ export async function dispatchToolCalls(
             success: true,
             step: context.steps + 1
           })
+          markModified(
+            context.targetCoverage,
+            String(tcArgs.path || '')
+              .replace(context.projectPath, '')
+              .replace(/^\//, ''),
+            context.steps + 1
+          )
+        }
+
+        // Discover targets from listFiles and getProjectTree results
+        if (tc.name === 'listFiles' && Array.isArray(result.entries)) {
+          discoverTargets(
+            context.targetCoverage,
+            result.entries.map((e: any) => {
+              const p = typeof e.path === 'string' ? e.path : e.name || ''
+              return p.replace(context.projectPath, '').replace(/^\//, '')
+            }),
+            context.steps + 1
+          )
+        }
+        if (tc.name === 'getProjectTree' && Array.isArray(result.filePaths)) {
+          discoverTargets(context.targetCoverage, result.filePaths as string[], context.steps + 1)
         }
       }
     }
@@ -938,6 +804,23 @@ export async function dispatchToolCalls(
           ? 'failed'
           : 'completed'
     const resultSizeBytes = Buffer.byteLength(JSON.stringify(result ?? null), 'utf8')
+    const contextResultSizeBytes = Buffer.byteLength(
+      JSON.stringify(finalResultForContext ?? null),
+      'utf8'
+    )
+    const progressEvents = recordGovernorResult({
+      state: context.toolGovernor,
+      toolCall: tc,
+      result: (result || {}) as Record<string, unknown>,
+      status: toolStatus,
+      rawResultBytes: resultSizeBytes,
+      contextResultBytes: contextResultSizeBytes
+    })
+    if (progressEvents.length > 0) {
+      console.log(
+        `[TOOL_GOVERNOR_PROGRESS] step=${context.steps + 1} tool=${tc.name} events=${progressEvents.join(',')}`
+      )
+    }
     logToolResult(context.agentId, context.steps + 1, tc.name, result, toolDuration)
 
     context.event.emit('agent:tool-call-complete', {
@@ -1007,8 +890,7 @@ export async function dispatchToolCalls(
         argsString: string
         webBlocked: boolean
         quotaBlocked: boolean
-        hygieneBlocked: boolean
-        hygieneResult?: Record<string, unknown>
+        governorDecision: ToolGovernorDecision
       }
     >()
 
@@ -1018,8 +900,6 @@ export async function dispatchToolCalls(
       let argsString = ''
       let webBlocked = false
       let quotaBlocked = false
-      let hygieneBlocked = false
-      let hygieneResult: Record<string, unknown> | undefined
 
       // Dedup check
       if (!isDedupExempt) {
@@ -1032,36 +912,36 @@ export async function dispatchToolCalls(
         }
       }
 
-      // Hygiene precheck & range reservation (prevents intra-batch races)
-      if (!isDuplicate) {
-        const hygieneRes = checkHygiene(tc, context, argsString)
-        if (hygieneRes.blocked) {
-          hygieneBlocked = true
-          hygieneResult = hygieneRes.result
-          context.executedToolCalls = context.executedToolCalls.filter(
-            (past) => !(past.name === tc.name && past.args === argsString)
-          )
-        } else {
-          // Reserve the range immediately so subsequent calls in the same parallel batch see it
-          if (tc.name === 'readFileLines') {
-            const tcArgs = tc.args as Record<string, unknown>
-            const targetPath = normalizePathValue(String(tcArgs.path || ''))
-            const startLine = Number(tcArgs.startLine || 1)
-            const endLine = Number(tcArgs.endLine || startLine)
-            context.readRangeHistory.push({
-              path: targetPath,
-              startLine,
-              endLine,
-              step: context.steps + 1
-            })
-          }
-        }
+      const governorDecision = evaluateToolCall({
+        toolCall: tc,
+        context,
+        canonicalArgs: argsString,
+        isDuplicate
+      })
+      recordGovernorDecision(context.toolGovernor, governorDecision)
+      const governorBlocked = governorDecision.action !== 'allow'
+      if (governorBlocked) {
+        context.executedToolCalls = context.executedToolCalls.filter(
+          (past) => !(past.name === tc.name && past.args === argsString)
+        )
+      } else if (tc.name === 'readFileLines') {
+        // Reserve immediately so later calls in this parallel batch see it.
+        const tcArgs = tc.args as Record<string, unknown>
+        const targetPath = normalizePathValue(String(tcArgs.path || ''))
+        const startLine = Number(tcArgs.startLine || 1)
+        const endLine = Number(tcArgs.endLine || startLine)
+        context.readRangeHistory.push({
+          path: targetPath,
+          startLine,
+          endLine,
+          step: context.steps + 1
+        })
       }
 
       // Search quota pre-check
       if (
         !isDuplicate &&
-        !hygieneBlocked &&
+        !governorBlocked &&
         [
           'searchCode',
           'readFile',
@@ -1079,7 +959,7 @@ export async function dispatchToolCalls(
       }
 
       // Web budget pre-check & reservation
-      if (!isDuplicate && !hygieneBlocked && isWebToolName(tc.name)) {
+      if (!isDuplicate && !governorBlocked && isWebToolName(tc.name)) {
         if (tc.name === 'webResearch' && handledWebResearchInRound.value) {
           webBlocked = true
         }
@@ -1109,8 +989,7 @@ export async function dispatchToolCalls(
         argsString,
         webBlocked,
         quotaBlocked,
-        hygieneBlocked,
-        hygieneResult
+        governorDecision
       })
     }
 
@@ -1163,6 +1042,11 @@ export async function dispatchToolCalls(
   if (currentToolCalls.length > MAX_TOOL_CALLS_PER_STEP) {
     for (let i = MAX_TOOL_CALLS_PER_STEP; i < currentToolCalls.length; i++) {
       const tc = currentToolCalls[i]
+      recordGovernorDecision(context.toolGovernor, {
+        action: 'skip_redundant',
+        reason: 'per_step_tool_limit',
+        result: { skipped: true }
+      })
       toolResults.push({
         callId: tc.id,
         name: tc.name,
@@ -1173,6 +1057,8 @@ export async function dispatchToolCalls(
       })
     }
   }
+
+  logGovernorMetrics(context)
 
   return {
     toolResults,

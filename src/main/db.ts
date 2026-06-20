@@ -113,7 +113,7 @@ export function initDb(): void {
            '{"terminal":false,"write":true,"delete":false}', 'approval'),
           ('executor-agent', 'Executor', 'gemini-3-flash', 'executor',
            'You are a fast code executor. Write code, run commands, and generate files efficiently.',
-           '["readFile","writeFile","executeCommand","searchCode","listFiles"]',
+           '["readFile","readFileLines","searchCode","grepFile","getProjectTree","listFiles","createFile","editFile","patchFile","terminal_exec"]',
            '{"terminal":true,"write":true,"delete":false}', 'approval'),
           ('reviewer-agent', 'Reviewer', 'gemini-3.1-pro', 'reviewer',
            'You are a code reviewer. Audit code quality, find bugs, and suggest improvements.',
@@ -345,6 +345,18 @@ export function initDb(): void {
            'You are a coder worker agent. Implement code edits, create files, and write code efficiently.',
            '["readFile","createFile","editFile","patchFile"]',
            '{"terminal":false,"write":true,"delete":false,"web":false,"mcp":false}', 'autonomous');
+      `
+    },
+    {
+      name: '023_migrate_legacy_executor_tools',
+      sql: `
+        UPDATE agents
+        SET tools = '["readFile","readFileLines","searchCode","grepFile","getProjectTree","listFiles","createFile","editFile","patchFile","terminal_exec"]'
+        WHERE id = 'executor-agent'
+          AND (
+            tools LIKE '%"writeFile"%'
+            OR tools LIKE '%"executeCommand"%'
+          );
       `
     }
   ]

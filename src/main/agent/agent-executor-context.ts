@@ -2,6 +2,8 @@ import type { Message } from '../providers/types'
 import type { WebExecutionBudget } from './web-budget'
 import type { ReasoningDisplayPart } from '../providers/reasoning-utils'
 import type { SearchRecord } from './tool-call-hygiene'
+import type { ToolGovernorState } from './tool-governor'
+import type { TargetCoverageEntry } from './target-coverage'
 
 /**
  * Interface for emitting agent execution events.
@@ -98,10 +100,16 @@ export interface AgentExecutionContext {
   messages: Message[]
   /** History of read line ranges for readFileLines tool redundancy checks. */
   readRangeHistory: Array<{ path: string; startLine: number; endLine: number; step: number }>
+  /** Paths whose complete contents were already returned by readFile. */
+  fullReadHistory: Set<string>
   /** History of successful file write operations to block redundant verification reads. */
   writeHistory: Array<{ path: string; toolName: string; success: boolean; step: number }>
   /** Targets located by grepFile (normalized pattern -> match coordinates). */
   locatedTargets: Map<string, Array<{ path: string; line: number; step: number }>>
   /** Successful recursive searches including their scope and requested output intent. */
   searchHistory: SearchRecord[]
+  /** Run-local tool governance decisions, progress markers, and efficiency metrics. */
+  toolGovernor: ToolGovernorState
+  /** Ledger tracking discovered targets through inspection, modification, and verification. */
+  targetCoverage: TargetCoverageEntry[]
 }
