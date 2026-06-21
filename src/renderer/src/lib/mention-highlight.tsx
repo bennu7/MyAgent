@@ -1,5 +1,5 @@
 import React from 'react'
-import { File, Folder } from 'lucide-react'
+import { renderFileIcon } from './file-icons'
 
 const MENTION_REGEX = /@\[([^\]]+)\]/g
 
@@ -72,11 +72,11 @@ export function renderMentionHighlightOverlayText(text: string): React.ReactNode
         <span className="relative inline-flex items-center pointer-events-none">
           <span className="opacity-0">@[</span>
           <span className="absolute left-0 top-1/2 -translate-y-1/2 flex items-center pointer-events-none">
-            {isFolder ? (
-              <Folder className="w-3.5 h-3.5 text-accent" />
-            ) : (
-              <File className="w-3.5 h-3.5 text-muted-foreground" />
-            )}
+            {renderFileIcon({
+              path,
+              isFolder,
+              className: 'w-3.5 h-3.5'
+            })}
           </span>
         </span>
         <span>{path}</span>

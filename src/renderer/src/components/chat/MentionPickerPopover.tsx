@@ -1,7 +1,8 @@
 import React, { useRef, useEffect } from 'react'
 import { createPortal } from 'react-dom'
-import { File, Folder, Loader2 } from 'lucide-react'
+import { Loader2 } from 'lucide-react'
 import { MentionItem } from '@renderer/hooks/chat/useMentionPicker'
+import { renderFileIcon } from '@renderer/lib/file-icons'
 
 interface MentionPickerPopoverProps {
   isOpen: boolean
@@ -120,19 +121,12 @@ export function MentionPickerPopover({
                 }`}
               >
                 <span className="shrink-0 opacity-80 flex items-center">
-                  {item.type === 'directory' ? (
-                    <Folder
-                      className={`w-3.5 h-3.5 ${
-                        isSelected ? 'text-accent-foreground' : 'text-accent'
-                      }`}
-                    />
-                  ) : (
-                    <File
-                      className={`w-3.5 h-3.5 ${
-                        isSelected ? 'text-accent-foreground' : 'text-muted-foreground'
-                      }`}
-                    />
-                  )}
+                  {renderFileIcon({
+                    path: item.relativePath,
+                    isFolder: item.type === 'directory',
+                    isSelected,
+                    className: 'w-3.5 h-3.5'
+                  })}
                 </span>
                 <div className="flex-1 min-w-0 flex items-baseline justify-between gap-3">
                   <span className="font-semibold font-mono truncate text-[11px]">{item.name}</span>

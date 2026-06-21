@@ -4,7 +4,8 @@ import MarkdownResponse from '../MarkdownResponse'
 import { highlightReactNode } from '@renderer/lib/highlight'
 import { formatDeviceTime, formatResponseDuration } from './message-item-utils'
 import { useChatSearchStore } from '@renderer/stores/chat-search-store'
-import { ChevronDown, ChevronUp, Paperclip, X, AlertCircle, File, Folder } from 'lucide-react'
+import { ChevronDown, ChevronUp, Paperclip, X, AlertCircle } from 'lucide-react'
+import { renderFileIcon } from '@renderer/lib/file-icons'
 import { compressAndResizeImage } from '@renderer/hooks/chat/useImageAttachments'
 
 interface ContentBlockProps {
@@ -52,11 +53,11 @@ function renderTextWithMentions(text: string, activeKeyword: string): React.Reac
         title={path}
         className="inline-flex items-center gap-1.5 px-2 py-0.5 mx-0.5 rounded bg-accent/10 border border-accent/20 text-foreground font-mono text-[12px] select-none align-middle font-medium"
       >
-        {isFolder ? (
-          <Folder className="w-3.5 h-3.5 shrink-0 text-accent" />
-        ) : (
-          <File className="w-3.5 h-3.5 shrink-0 text-muted-foreground" />
-        )}
+        {renderFileIcon({
+          path,
+          isFolder,
+          className: 'w-3.5 h-3.5 shrink-0'
+        })}
         <span>{basename}</span>
       </span>
     )

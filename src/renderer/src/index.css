@@ -1,3 +1,4 @@
+@import 'devicon/devicon.min.css';
 @import 'tailwindcss';
 @plugin 'tailwindcss-animate';
 @import './styles/themes.css';

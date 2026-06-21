@@ -7,7 +7,7 @@ import 'highlight.js/styles/atom-one-dark.css'
 import { StandardCodeBlock } from './StandardCodeBlock'
 import { RichFenceBlock } from './RichFenceBlock'
 import { extractRichFenceStates } from '../../lib/rich-preview/rich-fence-state'
-import { File, Folder } from 'lucide-react'
+import { renderFileIcon } from '../../lib/file-icons'
 
 export interface MarkdownRendererProps {
   content: string
@@ -143,11 +143,11 @@ function MarkdownLink({ href, children }: any): React.JSX.Element {
         title={path}
         className="inline-flex items-center gap-1.5 px-2 py-0.5 mx-0.5 rounded bg-accent/10 border border-accent/20 text-foreground font-mono text-[12px] select-none align-middle font-medium"
       >
-        {isFolder ? (
-          <Folder className="w-3.5 h-3.5 shrink-0 text-accent" />
-        ) : (
-          <File className="w-3.5 h-3.5 shrink-0 text-muted-foreground" />
-        )}
+        {renderFileIcon({
+          path,
+          isFolder,
+          className: 'w-3.5 h-3.5 shrink-0'
+        })}
         <span>{children}</span>
       </span>
     )
