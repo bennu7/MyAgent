@@ -171,20 +171,17 @@ import { requiresPermission } from '../../tools/tool-categories'
 import db from '../../db'
 
 // Mock buildSystemPrompt to inspect what prompt is built
-vi.mock('../../services/system-prompt-service', () => {
-  const original = vi.importActual('../../services/system-prompt-service')
-  return {
-    ...original,
-    buildSystemPrompt: vi
-      .fn()
-      .mockImplementation((_projectId, _providerId, _sessionId, customSystemPrompt) => {
-        return {
-          systemPrompt: customSystemPrompt ? `CUSTOM: ${customSystemPrompt}` : 'DEFAULT PROMPT',
-          projectPath: '/mock/project'
-        }
-      })
-  }
-})
+vi.mock('../../services/system-prompt-service', () => ({
+  buildResolvedToolGuidance: vi.fn().mockReturnValue(''),
+  buildSystemPrompt: vi
+    .fn()
+    .mockImplementation((_projectId, _providerId, _sessionId, customSystemPrompt) => {
+      return {
+        systemPrompt: customSystemPrompt ? `CUSTOM: ${customSystemPrompt}` : 'DEFAULT PROMPT',
+        projectPath: '/mock/project'
+      }
+    })
+}))
 
 describe('AgentRuntime Config Activation (Phase 1B)', () => {
   it('filters tools based on agents.tools JSON config', async () => {

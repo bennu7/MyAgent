@@ -22,8 +22,14 @@ export default function TerminalToolbar({
   const isMac = typeof window !== 'undefined' && navigator.userAgent.toLowerCase().includes('mac')
 
   return (
-    <div className="flex items-center justify-between px-4 py-2 border-b border-border bg-panel shrink-0 h-[53px]">
-      <div className={`flex items-center gap-2 ${isMac && isSidebarCollapsed ? 'pl-[75px]' : ''}`}>
+    <div
+      className="flex items-center justify-between px-4 py-2 border-b border-border bg-panel shrink-0 h-[53px] select-none"
+      style={{ WebkitAppRegion: 'drag' } as any}
+    >
+      <div
+        className={`flex items-center gap-2 ${isMac && isSidebarCollapsed ? 'pl-[75px]' : ''}`}
+        style={{ WebkitAppRegion: 'no-drag' } as any}
+      >
         {isSidebarCollapsed && (
           <button
             onClick={onExpandSidebar}

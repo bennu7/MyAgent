@@ -26,6 +26,7 @@ vi.mock('../../services/conversation-service', () => ({
 }))
 
 vi.mock('../../services/system-prompt-service', () => ({
+  buildResolvedToolGuidance: vi.fn().mockReturnValue(''),
   buildSystemPrompt: vi.fn().mockReturnValue({
     systemPrompt: 'System Prompt Test',
     projectPath: '/mock/project'

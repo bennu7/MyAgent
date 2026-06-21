@@ -59,7 +59,10 @@ export default function ChatTopBar({
   const isMac = typeof window !== 'undefined' && navigator.userAgent.toLowerCase().includes('mac')
 
   return (
-    <div className="flex items-center justify-between px-4 py-2.5 border-b border-border bg-panel/30 shrink-0 h-[53px]">
+    <div
+      className="flex items-center justify-between px-4 py-2.5 border-b border-border bg-panel/30 shrink-0 h-[53px] select-none"
+      style={{ WebkitAppRegion: 'drag' } as any}
+    >
       {/* Left: session name + subtitle */}
       <div
         className={`flex items-center gap-2.5 min-w-0 ${
@@ -71,6 +74,7 @@ export default function ChatTopBar({
             <TooltipTrigger asChild>
               <button
                 onClick={onExpandSidebar}
+                style={{ WebkitAppRegion: 'no-drag' } as any}
                 className="flex items-center justify-center size-7 rounded-lg border border-border/80 text-muted-foreground hover:text-foreground hover:bg-muted/80 hover:border-border transition-all cursor-pointer shrink-0 animate-in fade-in duration-200"
               >
                 <svg
@@ -105,7 +109,7 @@ export default function ChatTopBar({
       </div>
 
       {/* Right: Clear + Download + Maximize icon buttons */}
-      <div className="flex items-center gap-1.5">
+      <div className="flex items-center gap-1.5" style={{ WebkitAppRegion: 'no-drag' } as any}>
         {/* Toggle Terminal Sidebar */}
         <Tooltip>
           <TooltipTrigger asChild>

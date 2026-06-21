@@ -32,6 +32,7 @@ vi.mock('../../providers/provider-gateway', () => ({
 }))
 
 vi.mock('../../services/system-prompt-service', () => ({
+  buildResolvedToolGuidance: vi.fn().mockReturnValue(''),
   buildSystemPrompt: vi.fn().mockReturnValue({ systemPrompt: 'Mock System Prompt' })
 }))
 
