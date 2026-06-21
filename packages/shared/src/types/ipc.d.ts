@@ -450,6 +450,13 @@ export interface IpcApi {
     remove: (modelId: string) => Promise<{ success: boolean }>
     list: () => Promise<{ success: boolean; models: unknown[] }>
   }
+  workspace: {
+    listFiles: (params: { projectPath: string; maxDepth?: number; limit?: number }) => Promise<{
+      success: boolean
+      items: Array<{ name: string; relativePath: string; type: 'file' | 'directory' }>
+      error?: string
+    }>
+  }
 }
 
 declare global {

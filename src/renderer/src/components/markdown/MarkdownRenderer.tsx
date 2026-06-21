@@ -7,6 +7,7 @@ import 'highlight.js/styles/atom-one-dark.css'
 import { StandardCodeBlock } from './StandardCodeBlock'
 import { RichFenceBlock } from './RichFenceBlock'
 import { extractRichFenceStates } from '../../lib/rich-preview/rich-fence-state'
+import { File, Folder } from 'lucide-react'
 
 export interface MarkdownRendererProps {
   content: string
@@ -134,6 +135,24 @@ function MarkdownListItem({ children }: any): React.JSX.Element {
 
 function MarkdownLink({ href, children }: any): React.JSX.Element {
   const { highlight } = useContext(MarkdownRenderContext)
+  if (href && href.startsWith('mention://')) {
+    const path = href.replace('mention://', '')
+    const isFolder = !path.includes('.') || path.endsWith('/')
+    return (
+      <span
+        title={path}
+        className="inline-flex items-center gap-1.5 px-2 py-0.5 mx-0.5 rounded bg-accent/10 border border-accent/20 text-foreground font-mono text-[12px] select-none align-middle font-medium"
+      >
+        {isFolder ? (
+          <Folder className="w-3.5 h-3.5 shrink-0 text-accent" />
+        ) : (
+          <File className="w-3.5 h-3.5 shrink-0 text-muted-foreground" />
+        )}
+        <span>{children}</span>
+      </span>
+    )
+  }
+
   return (
     <a
       href={href}
@@ -222,7 +241,13 @@ export const MarkdownRenderer = memo(function MarkdownRenderer({
   searchKeyword = '',
   isStreaming = false
 }: MarkdownRendererProps) {
-  const normalizedContent = useMemo(() => normalizeShortPathFences(content), [content])
+  const normalizedContent = useMemo(() => {
+    const withShortFences = normalizeShortPathFences(content)
+    return withShortFences.replace(/@\[([^\]]+)\]/g, (_, path) => {
+      const basename = path.split(/[/\\]/).pop() || path
+      return `[${basename}](mention://${path})`
+    })
+  }, [content])
   const richFenceStates = useMemo(
     () => extractRichFenceStates(normalizedContent),
     [normalizedContent]

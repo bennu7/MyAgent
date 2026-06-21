@@ -21,6 +21,7 @@ interface Props {
   onOpenSettings: () => void
   onEditMessage: (messageId: string, newContent: string, attachments?: ImageAttachment[]) => void
   isFetchingMore?: boolean
+  projectPath?: string
 }
 
 const ChatMessageList = memo(function ChatMessageList({
@@ -37,7 +38,8 @@ const ChatMessageList = memo(function ChatMessageList({
   onScroll,
   onOpenSettings,
   onEditMessage,
-  isFetchingMore = false
+  isFetchingMore = false,
+  projectPath
 }: Props): React.JSX.Element {
   const [previewImage, setPreviewImage] = useState<{ src: string; alt?: string } | null>(null)
 
@@ -171,6 +173,7 @@ const ChatMessageList = memo(function ChatMessageList({
           isStreaming={msg.id === streamingAssistantId}
           onEditMessage={onEditMessage}
           onPreviewImage={handlePreviewImage}
+          projectPath={projectPath}
         />
       ))}
 

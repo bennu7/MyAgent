@@ -1,7 +1,8 @@
-import React, { useEffect, useRef, useCallback } from 'react'
 import { Loader2 } from 'lucide-react'
-import { useChatSearchStore } from '../../stores/chat-search-store'
-import type { Message } from '../../types/chat'
+import React, { useEffect, useRef, useCallback } from 'react'
+
+import type { Message } from '@renderer/types/chat'
+import { useChatSearchStore } from '@renderer/stores/chat-search-store'
 
 interface ChatSearchBoxProps {
   activeSessionId: string | null
@@ -56,6 +57,8 @@ export function ChatSearchBox({
 
   // Listen for Escape key to close search when active
   useEffect(() => {
+    if (!isSearchActive) return
+
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.preventDefault()
@@ -67,7 +70,7 @@ export function ChatSearchBox({
     return () => {
       window.removeEventListener('keydown', handleKeyDown)
     }
-  }, [handleClose])
+  }, [isSearchActive, handleClose])
 
   // Debounce SQLite search so long sessions do not need to be loaded into the DOM.
   useEffect(() => {

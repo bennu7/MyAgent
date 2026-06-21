@@ -1,11 +1,11 @@
 import React, { useMemo, useState, useRef } from 'react'
-import { Message, ImageAttachment } from '../../types/chat'
+import { Message, ImageAttachment } from '@renderer/types/chat'
 import MarkdownResponse from '../MarkdownResponse'
-import { highlightReactNode } from '../../lib/highlight'
+import { highlightReactNode } from '@renderer/lib/highlight'
 import { formatDeviceTime, formatResponseDuration } from './message-item-utils'
-import { useChatSearchStore } from '../../stores/chat-search-store'
-import { ChevronDown, ChevronUp, Paperclip, X, AlertCircle } from 'lucide-react'
-import { compressAndResizeImage } from '../../hooks/chat/useImageAttachments'
+import { useChatSearchStore } from '@renderer/stores/chat-search-store'
+import { ChevronDown, ChevronUp, Paperclip, X, AlertCircle, File, Folder } from 'lucide-react'
+import { compressAndResizeImage } from '@renderer/hooks/chat/useImageAttachments'
 
 interface ContentBlockProps {
   msg: Message
@@ -19,6 +19,55 @@ interface ContentBlockProps {
   handleCancelEdit: () => void
   handleSaveEdit: () => void
   onPreviewImage?: (src: string, alt?: string) => void
+  projectPath?: string
+}
+
+import { useMentionPicker } from '../../hooks/chat/useMentionPicker'
+import { MentionPickerPopover } from './MentionPickerPopover'
+import { renderMentionHighlightOverlayText } from '../../lib/mention-highlight'
+
+function renderTextWithMentions(text: string, activeKeyword: string): React.ReactNode {
+  const regex = /@\[([^\]]+)\]/g
+  const parts: React.ReactNode[] = []
+  let lastIndex = 0
+  let match
+
+  while ((match = regex.exec(text)) !== null) {
+    const matchIndex = match.index
+    const path = match[1]
+
+    if (matchIndex > lastIndex) {
+      const segment = text.substring(lastIndex, matchIndex)
+      parts.push(activeKeyword ? highlightReactNode(segment, activeKeyword) : segment)
+    }
+
+    const isFolder = !path.includes('.') || path.endsWith('/')
+    const basename = path.split(/[/\\]/).pop() || path
+
+    parts.push(
+      <span
+        key={matchIndex}
+        title={path}
+        className="inline-flex items-center gap-1.5 px-2 py-0.5 mx-0.5 rounded bg-accent/10 border border-accent/20 text-foreground font-mono text-[12px] select-none align-middle font-medium"
+      >
+        {isFolder ? (
+          <Folder className="w-3.5 h-3.5 shrink-0 text-accent" />
+        ) : (
+          <File className="w-3.5 h-3.5 shrink-0 text-muted-foreground" />
+        )}
+        <span>{basename}</span>
+      </span>
+    )
+
+    lastIndex = regex.lastIndex
+  }
+
+  if (lastIndex < text.length) {
+    const segment = text.substring(lastIndex)
+    parts.push(activeKeyword ? highlightReactNode(segment, activeKeyword) : segment)
+  }
+
+  return parts.length > 0 ? <React.Fragment>{parts}</React.Fragment> : text
 }
 
 export const MessageContentBlock = React.memo(
@@ -33,8 +82,26 @@ export const MessageContentBlock = React.memo(
     setEditAttachments,
     handleCancelEdit,
     handleSaveEdit,
-    onPreviewImage
+    onPreviewImage,
+    projectPath
   }: ContentBlockProps): React.JSX.Element {
+    const textareaRef = useRef<HTMLTextAreaElement>(null)
+    const overlayRef = useRef<HTMLDivElement>(null)
+
+    // Sync overlay scroll with edit textarea
+    React.useEffect(() => {
+      if (overlayRef.current && textareaRef.current) {
+        overlayRef.current.scrollTop = textareaRef.current.scrollTop
+      }
+    }, [editText])
+
+    const mentionPicker = useMentionPicker({
+      textareaRef,
+      value: editText,
+      onChange: setEditText,
+      projectPath
+    })
+
     const searchKeyword = useChatSearchStore((s) => (s.isSearchActive ? s.searchKeyword : ''))
     const [isExpanded, setIsExpanded] = useState(false)
 
@@ -150,25 +217,63 @@ export const MessageContentBlock = React.memo(
     if (msg.role === 'user' && isEditing) {
       const hasAttachments = editAttachments && editAttachments.length > 0
       return (
-        <div className="flex flex-col gap-2 w-full max-w-3xl ml-auto bg-panel p-3.5 rounded-2xl border border-border shadow-sm">
-          <textarea
-            value={editText}
-            onChange={(e) => setEditText(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' && !e.shiftKey) {
-                e.preventDefault()
-                handleSaveEdit()
-              } else if (e.key === 'Escape') {
-                e.preventDefault()
-                handleCancelEdit()
-              }
-            }}
-            onPaste={handlePasteImage}
-            disabled={isLoading}
-            className="w-full min-h-[80px] px-3 py-2 text-sm leading-relaxed bg-background text-foreground border border-border rounded-lg resize-y focus:outline-none focus:ring-1 focus:ring-accent/50"
-            autoFocus
-            placeholder="Edit your message..."
-          />
+        <div className="flex flex-col gap-2 w-full max-w-3xl ml-auto bg-panel p-3.5 rounded-2xl border border-border shadow-sm relative">
+          {/* Textarea — edit with custom overlay highlighting */}
+          <div className="relative w-full">
+            <MentionPickerPopover
+              isOpen={mentionPicker.isOpen}
+              items={mentionPicker.items}
+              selectedIndex={mentionPicker.selectedIndex}
+              isLoading={mentionPicker.isLoading}
+              caretCoords={mentionPicker.caretCoords}
+              onSelectItem={mentionPicker.selectItem}
+              textareaRef={textareaRef}
+            />
+            <div className="relative w-full rounded-lg border border-border bg-background focus-within:ring-1 focus-within:ring-accent/50 transition-shadow overflow-hidden">
+              {/* Visual highlight overlay */}
+              <div
+                ref={overlayRef}
+                className="absolute inset-0 pointer-events-none w-full px-3 py-2 text-sm leading-relaxed text-foreground whitespace-pre-wrap wrap-break-words overflow-y-auto overflow-x-hidden min-h-20"
+                aria-hidden="true"
+              >
+                {renderMentionHighlightOverlayText(editText)}
+                {!editText && (
+                  <span className="text-muted-foreground/60 select-none pointer-events-none">
+                    Edit your message...
+                  </span>
+                )}
+              </div>
+
+              <textarea
+                ref={textareaRef}
+                value={editText}
+                onChange={(e) => setEditText(e.target.value)}
+                onKeyDown={(e) => {
+                  if (mentionPicker.handleKeyDown(e)) {
+                    return
+                  }
+                  if (e.key === 'Enter' && !e.shiftKey) {
+                    e.preventDefault()
+                    handleSaveEdit()
+                  } else if (e.key === 'Escape') {
+                    e.preventDefault()
+                    handleCancelEdit()
+                  }
+                }}
+                onPaste={handlePasteImage}
+                onScroll={(e) => {
+                  if (overlayRef.current) {
+                    overlayRef.current.scrollTop = e.currentTarget.scrollTop
+                  }
+                }}
+                placeholder=""
+                disabled={isLoading}
+                style={{ color: 'transparent', caretColor: 'var(--foreground)' }}
+                className="w-full bg-transparent border-0 px-3 py-2 text-transparent text-sm leading-relaxed resize-none focus:outline-none min-h-20 overflow-y-auto relative z-10"
+                autoFocus
+              />
+            </div>
+          </div>
 
           {editError && (
             <div className="text-xs text-destructive bg-destructive/10 border border-destructive/20 rounded-md px-3 py-1.5 flex items-center gap-1.5">
@@ -245,7 +350,7 @@ export const MessageContentBlock = React.memo(
 
     return (
       <div
-        className={`text-sm leading-relaxed break-words [word-break:break-word] ${
+        className={`text-sm leading-relaxed warp-break-words [word-break:break-word] ${
           msg.role === 'user'
             ? 'w-full px-4 py-3 rounded-2xl rounded-br-md bg-foreground/[0.05] text-foreground border border-border/60'
             : 'w-full text-foreground'
@@ -269,7 +374,7 @@ export const MessageContentBlock = React.memo(
         ) : (
           <div>
             <p className="whitespace-pre-wrap">
-              {activeKeyword ? highlightReactNode(displayText, activeKeyword) : displayText}
+              {renderTextWithMentions(displayText, activeKeyword)}
               {hasMoreThan10Lines && !isExpanded && '...'}
             </p>
             {hasMoreThan10Lines && (

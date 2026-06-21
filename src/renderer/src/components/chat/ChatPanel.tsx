@@ -377,6 +377,7 @@ export default function ChatPanel({
                   onOpenSettings={onOpenSettings}
                   onEditMessage={handleEditMessage}
                   isFetchingMore={isFetchingMore}
+                  projectPath={activeProject?.path}
                 />
                 <StickyUserMessage
                   userMessage={stickyUserMessage}
@@ -426,6 +427,7 @@ export default function ChatPanel({
                 onPasteImage={pasteHandler}
                 onAddFiles={addFiles}
                 attachmentError={attachmentError}
+                projectPath={activeProject?.path}
               />
             </div>
           </ResizablePanel>

@@ -236,6 +236,10 @@ const api = {
       ipcRenderer.invoke('custom-model:update', params),
     remove: (modelId: string) => ipcRenderer.invoke('custom-model:remove', { modelId }),
     list: () => ipcRenderer.invoke('custom-model:list')
+  },
+  workspace: {
+    listFiles: (params: { projectPath: string; maxDepth?: number; limit?: number }) =>
+      ipcRenderer.invoke('workspace:list-files', params)
   }
 }
 

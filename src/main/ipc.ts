@@ -17,6 +17,7 @@ import { registerModelIpcHandlers } from './ipc/model-ipc'
 import { registerConversationIpcHandlers } from './ipc/conversation-ipc'
 import { registerAgentIpcHandlers } from './ipc/agent-ipc'
 import { registerExportIpcHandlers } from './ipc/export-ipc'
+import { registerWorkspaceIpcHandlers } from './ipc/workspace-ipc'
 
 import { buildSystemPrompt } from './services/system-prompt-service'
 import { rehydrateHistory, loadAvailableModels, summarizeRows } from './agent'
@@ -59,4 +60,5 @@ export function registerIpcHandlers(): void {
     summarizeRows
   })
   registerAgentIpcHandlers()
+  registerWorkspaceIpcHandlers()
 }

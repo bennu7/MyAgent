@@ -40,10 +40,14 @@ interface Props {
   onPasteImage: (e: React.ClipboardEvent<HTMLTextAreaElement>) => void
   onAddFiles: (files: File[]) => void
   attachmentError?: string | null
+  projectPath?: string
 }
 
 import { useState, useEffect, useRef, useCallback } from 'react'
 import { SLASH_COMMANDS } from '../../constants/slash-commands'
+import { useMentionPicker } from '../../hooks/chat/useMentionPicker'
+import { MentionPickerPopover } from './MentionPickerPopover'
+import { renderMentionHighlightOverlayText } from '../../lib/mention-highlight'
 
 export default function ChatInputBar({
   input,
@@ -66,12 +70,28 @@ export default function ChatInputBar({
   onPreviewAttachment,
   onPasteImage,
   onAddFiles,
-  attachmentError
+  attachmentError,
+  projectPath
 }: Props): React.JSX.Element {
   const textareaRef = useRef<HTMLTextAreaElement>(null)
+  const overlayRef = useRef<HTMLDivElement>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
   const { agents, activeAgent, setActiveAgent } = useAgents()
   const [announcement, setAnnouncement] = useState('')
+
+  // Sync overlay scroll with textarea
+  useEffect(() => {
+    if (overlayRef.current && textareaRef.current) {
+      overlayRef.current.scrollTop = textareaRef.current.scrollTop
+    }
+  }, [input])
+
+  const mentionPicker = useMentionPicker({
+    textareaRef,
+    value: input,
+    onChange: onInputChange,
+    projectPath
+  })
 
   const queuedMessagesBySession = useChatSessionStore((s) => s.queuedMessagesBySession)
   const queuedMessage = activeSessionId ? queuedMessagesBySession[activeSessionId] : undefined
@@ -124,7 +144,11 @@ export default function ChatInputBar({
   )
 
   const showSlashMenu =
-    input.startsWith('/') && !input.includes(' ') && filteredCommands.length > 0 && !menuDismissed
+    input.startsWith('/') &&
+    !input.includes(' ') &&
+    filteredCommands.length > 0 &&
+    !menuDismissed &&
+    !mentionPicker.isOpen
 
   // Reset menuDismissed when input changes back to empty
   useEffect(() => {
@@ -149,6 +173,10 @@ export default function ChatInputBar({
   }
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    if (mentionPicker.handleKeyDown(e)) {
+      return
+    }
+
     if (showSlashMenu) {
       if (e.key === 'ArrowDown') {
         e.preventDefault()
@@ -265,25 +293,56 @@ export default function ChatInputBar({
         onPreview={onPreviewAttachment}
       />
 
-      {/* Textarea — auto-grow */}
-      <textarea
-        ref={textareaRef}
-        value={input}
-        onChange={(e) => onInputChange(e.target.value)}
-        onKeyDown={handleKeyDown}
-        onPaste={onPasteImage}
-        placeholder={
-          isQueueFull
-            ? 'Queue is full. Please wait for the current task to finish...'
-            : isLoading
-              ? 'Add next command to queue...'
-              : 'Give command to the agent...'
-        }
-        disabled={isQueueFull}
-        rows={1}
-        aria-keyshortcuts="Shift+Tab"
-        className="w-full bg-background border border-border/50 rounded-lg p-2.5 text-foreground text-[13px] resize-none outline-none font-inherit leading-relaxed box-border focus:border-muted-foreground transition-colors min-h-[80px] max-h-[200px] overflow-y-auto"
-      />
+      {/* Textarea — auto-grow with custom overlay highlighting */}
+      <div className="relative w-full">
+        <MentionPickerPopover
+          isOpen={mentionPicker.isOpen}
+          items={mentionPicker.items}
+          selectedIndex={mentionPicker.selectedIndex}
+          isLoading={mentionPicker.isLoading}
+          caretCoords={mentionPicker.caretCoords}
+          onSelectItem={mentionPicker.selectItem}
+          textareaRef={textareaRef}
+        />
+        <div className="relative w-full rounded-lg border border-border/50 bg-background focus-within:border-muted-foreground transition-colors overflow-hidden">
+          {/* Visual highlight overlay */}
+          <div
+            ref={overlayRef}
+            className="absolute inset-0 pointer-events-none w-full p-2.5 text-foreground text-[13px] font-inherit leading-relaxed box-border whitespace-pre-wrap break-words overflow-y-auto overflow-x-hidden min-h-[80px] max-h-[200px]"
+            aria-hidden="true"
+          >
+            {renderMentionHighlightOverlayText(input)}
+            {!input && (
+              <span className="text-muted-foreground/60 select-none pointer-events-none">
+                {isQueueFull
+                  ? 'Queue is full. Please wait for the current task to finish...'
+                  : isLoading
+                    ? 'Add next command to queue...'
+                    : 'Give command to the agent...'}
+              </span>
+            )}
+          </div>
+
+          <textarea
+            ref={textareaRef}
+            value={input}
+            onChange={(e) => onInputChange(e.target.value)}
+            onKeyDown={handleKeyDown}
+            onPaste={onPasteImage}
+            onScroll={(e) => {
+              if (overlayRef.current) {
+                overlayRef.current.scrollTop = e.currentTarget.scrollTop
+              }
+            }}
+            placeholder=""
+            disabled={isQueueFull}
+            rows={1}
+            aria-keyshortcuts="Shift+Tab"
+            style={{ color: 'transparent', caretColor: 'var(--foreground)' }}
+            className="w-full bg-transparent border-0 p-2.5 text-transparent text-[13px] resize-none outline-none font-inherit leading-relaxed box-border min-h-[80px] max-h-[200px] overflow-y-auto relative z-10"
+          />
+        </div>
+      </div>
 
       {/* Accessibility Announcement for Agent Switch */}
       <div

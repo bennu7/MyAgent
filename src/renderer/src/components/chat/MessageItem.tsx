@@ -1,5 +1,5 @@
 import React, { memo, useState, useCallback, useMemo } from 'react'
-import { Message, ToolCall, ImageAttachment } from '../../types/chat'
+import { Message, ToolCall, ImageAttachment } from '@renderer/types/chat'
 import ToolCallsAccordion from '../ToolCallsAccordion'
 import SubtaskProgress from './SubtaskProgress'
 import { MessageSummaryBlock } from './MessageSummaryBlock'
@@ -14,6 +14,7 @@ interface Props {
   isStreaming?: boolean
   onEditMessage?: (messageId: string, newContent: string, attachments?: ImageAttachment[]) => void
   onPreviewImage?: (src: string, alt?: string) => void
+  projectPath?: string
 }
 
 const MessageItem = memo(
@@ -23,7 +24,8 @@ const MessageItem = memo(
     isLoading = false,
     isStreaming = false,
     onEditMessage,
-    onPreviewImage
+    onPreviewImage,
+    projectPath
   }: Props): React.JSX.Element {
     const [isEditing, setIsEditing] = useState(false)
     const [editText, setEditText] = useState(msg.content)
@@ -78,7 +80,7 @@ const MessageItem = memo(
       <div
         id={`msg-${msg.id}`}
         data-role={msg.role}
-        className={`flex max-w-[72rem] mx-auto min-w-0 ${msg.role === 'user' ? 'justify-end' : 'justify-start'} w-full`}
+        className={`flex max-w-6xl mx-auto min-w-0 ${msg.role === 'user' ? 'justify-end' : 'justify-start'} w-full`}
       >
         {msg.role === 'tool' ? (
           <div className="max-w-[80%] rounded-lg border border-border/60 bg-foreground/[0.03] px-3 py-2 text-xs">
@@ -161,6 +163,7 @@ const MessageItem = memo(
                   handleCancelEdit={handleCancelEdit}
                   handleSaveEdit={handleSaveEdit}
                   onPreviewImage={onPreviewImage}
+                  projectPath={projectPath}
                 />
                 {!isEditing && (
                   <MessageActions
@@ -185,6 +188,7 @@ const MessageItem = memo(
                   handleCancelEdit={handleCancelEdit}
                   handleSaveEdit={handleSaveEdit}
                   onPreviewImage={onPreviewImage}
+                  projectPath={projectPath}
                 />
                 {!isEditing && (
                   <MessageActions
