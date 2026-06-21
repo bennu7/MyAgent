@@ -93,6 +93,12 @@ export default function ChatInputBar({
     projectPath
   })
 
+  useEffect(() => {
+    if (mentionPicker.isOpen) {
+      window.scrollTo(0, 0)
+    }
+  }, [mentionPicker.isOpen])
+
   const queuedMessagesBySession = useChatSessionStore((s) => s.queuedMessagesBySession)
   const queuedMessage = activeSessionId ? queuedMessagesBySession[activeSessionId] : undefined
   const isQueueFull = queuedMessage !== undefined
@@ -227,7 +233,7 @@ export default function ChatInputBar({
 
   return (
     <div
-      className={`px-4 py-3 border-t shrink-0 relative transition-shadow duration-200 ${
+      className={`shrink-0 px-4 py-3 border-t relative transition-shadow duration-200 ${
         isScrolled
           ? 'border-border/80 bg-panel/90 shadow-[0_-4px_12px_rgba(0,0,0,0.06)]'
           : 'border-border bg-panel/40'

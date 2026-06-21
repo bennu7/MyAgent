@@ -20,12 +20,12 @@ describe('Workspace IPC Gitignore & Filtering Logic', () => {
   })
 
   describe('parseGitignore', () => {
-    it('should return empty rules if .gitignore does not exist', () => {
-      const rules = parseGitignore(testRoot)
+    it('should return empty rules if .gitignore does not exist', async () => {
+      const rules = await parseGitignore(testRoot)
       expect(rules).toEqual([])
     })
 
-    it('should parse simple ignore rules correctly', () => {
+    it('should parse simple ignore rules correctly', async () => {
       writeFileSync(
         join(testRoot, '.gitignore'),
         `
@@ -37,7 +37,7 @@ describe('Workspace IPC Gitignore & Filtering Logic', () => {
         `
       )
 
-      const rules = parseGitignore(testRoot)
+      const rules = await parseGitignore(testRoot)
       expect(rules.length).toBe(4)
 
       // Test node_modules
@@ -67,7 +67,7 @@ describe('Workspace IPC Gitignore & Filtering Logic', () => {
   })
 
   describe('isIgnored', () => {
-    it('should correctly filter based on parsed rules', () => {
+    it('should correctly filter based on parsed rules', async () => {
       writeFileSync(
         join(testRoot, '.gitignore'),
         `
@@ -82,7 +82,7 @@ describe('Workspace IPC Gitignore & Filtering Logic', () => {
         `
       )
 
-      const rules = parseGitignore(testRoot)
+      const rules = await parseGitignore(testRoot)
 
       // node_modules (any level)
       expect(isIgnored('node_modules', true, rules)).toBe(true)

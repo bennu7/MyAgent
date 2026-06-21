@@ -107,7 +107,7 @@ const ChatMessageList = memo(function ChatMessageList({
       key={activeProjectId ?? 'no-project'}
       ref={scrollContainerRef}
       onScroll={onScroll}
-      className="flex-1 space-y-5 overflow-y-auto px-3 py-4 sm:px-5 lg:px-6"
+      className="flex-1 space-y-5 overflow-y-auto px-3 pt-4 sm:px-5 lg:px-6"
       style={{ willChange: 'transform' }}
     >
       {messages.length === 0 && !isSearchActive && (
@@ -233,6 +233,8 @@ const ChatMessageList = memo(function ChatMessageList({
         </div>
       )}
       <div ref={messagesEndRef} />
+      {/* Bottom spacer: small gap so last message doesn't touch input bar */}
+      <div className="h-2 shrink-0" aria-hidden />
 
       {previewImage && (
         <ImagePreviewDialog

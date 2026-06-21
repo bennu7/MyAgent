@@ -1,4 +1,5 @@
 import React, { useRef, useEffect } from 'react'
+import { createPortal } from 'react-dom'
 import { File, Folder, Loader2 } from 'lucide-react'
 import { MentionItem } from '@renderer/hooks/chat/useMentionPicker'
 
@@ -22,19 +23,26 @@ export function MentionPickerPopover({
   textareaRef
 }: MentionPickerPopoverProps): React.JSX.Element | null {
   const containerRef = useRef<HTMLDivElement>(null)
+  const scrollContainerRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
-    if (!isOpen || selectedIndex === -1 || !containerRef.current) return
+    if (!isOpen || selectedIndex === -1 || !scrollContainerRef.current) return
 
-    const container = containerRef.current
-    const selectedElement = container.querySelector(
+    const scrollContainer = scrollContainerRef.current
+    const selectedElement = scrollContainer.querySelector(
       `[data-index="${selectedIndex}"]`
     ) as HTMLElement
     if (selectedElement) {
-      selectedElement.scrollIntoView({
-        block: 'nearest',
-        behavior: 'auto'
-      })
+      const containerRect = scrollContainer.getBoundingClientRect()
+      const elemRect = selectedElement.getBoundingClientRect()
+
+      if (elemRect.top < containerRect.top) {
+        // Scroll up
+        scrollContainer.scrollTop -= containerRect.top - elemRect.top
+      } else if (elemRect.bottom > containerRect.bottom) {
+        // Scroll down
+        scrollContainer.scrollTop += elemRect.bottom - containerRect.bottom
+      }
     }
   }, [selectedIndex, isOpen])
 
@@ -56,21 +64,21 @@ export function MentionPickerPopover({
   const showBelow = spaceAbove < 230
 
   const popoverStyle: React.CSSProperties = {
-    position: 'absolute',
-    left: `${Math.max(8, Math.min(caretCoords.left, textarea.clientWidth - 380))}px`,
+    position: 'fixed',
+    left: `${textareaRect.left + Math.max(8, Math.min(caretCoords.left, textarea.clientWidth - 380))}px`,
     width: '380px',
     maxHeight: '220px'
   }
 
   if (showBelow) {
     // Position it below the cursor
-    popoverStyle.top = `${caretCoords.top + caretCoords.height + 6}px`
+    popoverStyle.top = `${textareaRect.top + caretCoords.top + caretCoords.height + 6}px`
   } else {
     // Position it above the cursor
-    popoverStyle.bottom = `${textarea.clientHeight - caretCoords.top + 6}px`
+    popoverStyle.bottom = `${window.innerHeight - (textareaRect.top + caretCoords.top) + 6}px`
   }
 
-  return (
+  return createPortal(
     <div
       ref={containerRef}
       style={popoverStyle}
@@ -84,6 +92,7 @@ export function MentionPickerPopover({
       </div>
 
       <div
+        ref={scrollContainerRef}
         style={{ scrollPadding: '6px' }}
         className="overflow-y-auto flex-1 flex flex-col gap-0.5 p-1.5"
       >
@@ -142,7 +151,8 @@ export function MentionPickerPopover({
           })
         )}
       </div>
-    </div>
+    </div>,
+    document.body
   )
 }
 export default MentionPickerPopover

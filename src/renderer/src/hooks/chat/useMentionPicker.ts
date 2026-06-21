@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useCallback } from 'react'
+import { useState, useEffect, useMemo, useRef, useCallback } from 'react'
 import { getCaretCoordinates } from '../../lib/caret-position'
 
 export interface MentionItem {
@@ -12,18 +12,20 @@ interface UseMentionPickerInput {
   value: string
   onChange: (newValue: string) => void
   projectPath: string | undefined
+  /** When false, all effects are skipped — use this to avoid running the hook for non-editing messages. */
+  enabled?: boolean
 }
 
 export function useMentionPicker({
   textareaRef,
   value,
   onChange,
-  projectPath
+  projectPath,
+  enabled = true
 }: UseMentionPickerInput) {
   const [isOpen, setIsOpen] = useState(false)
   const [query, setQuery] = useState('')
   const [allItems, setAllItems] = useState<MentionItem[]>([])
-  const [filteredItems, setFilteredItems] = useState<MentionItem[]>([])
   const [selectedIndex, setSelectedIndex] = useState(0)
   const [isLoading, setIsLoading] = useState(false)
   const [caretCoords, setCaretCoords] = useState({ top: 0, left: 0, height: 16 })
@@ -58,13 +60,15 @@ export function useMentionPicker({
 
   // Trigger file loading on focus/open
   useEffect(() => {
+    if (!enabled) return
     if (isOpen && projectPath && lastLoadedPath.current !== projectPath) {
       loadFiles()
     }
-  }, [isOpen, projectPath, loadFiles])
+  }, [enabled, isOpen, projectPath, loadFiles])
 
   // Monitor cursor position & input changes to detect "@" trigger
   const checkMentionTrigger = useCallback(() => {
+    if (!enabled) return
     const el = textareaRef.current
     if (!el || !projectPath) {
       setIsOpen(false)
@@ -104,30 +108,24 @@ export function useMentionPicker({
     } else {
       setIsOpen(false)
     }
-  }, [textareaRef, projectPath])
+  }, [enabled, textareaRef, projectPath])
 
   // Run trigger check on value or selection change
   useEffect(() => {
     checkMentionTrigger()
   }, [value, checkMentionTrigger])
 
-  // Filter items based on query
-  useEffect(() => {
-    if (!isOpen) {
-      setFilteredItems([])
-      return
-    }
+  // Filter items based on query — computed inline, no useEffect needed
+  const filteredItems = useMemo(() => {
+    if (!enabled || !isOpen) return []
 
     const lowerQuery = query.toLowerCase()
     if (!lowerQuery) {
-      // Return top level files/directories first, limited to 50
-      setFilteredItems(allItems.slice(0, 50))
-      setSelectedIndex(0)
-      return
+      return allItems.slice(0, 50)
     }
 
     // Score and filter
-    const scored = allItems
+    return allItems
       .map((item) => {
         const pathLower = item.relativePath.toLowerCase()
         const nameLower = item.name.toLowerCase()
@@ -146,10 +144,13 @@ export function useMentionPicker({
       .filter((x) => x.score > 0)
       .sort((a, b) => b.score - a.score || a.item.relativePath.localeCompare(b.item.relativePath))
       .map((x) => x.item)
+      .slice(0, 50)
+  }, [enabled, isOpen, query, allItems])
 
-    setFilteredItems(scored.slice(0, 50))
+  // Reset selectedIndex when filteredItems change
+  useEffect(() => {
     setSelectedIndex(0)
-  }, [isOpen, query, allItems])
+  }, [filteredItems])
 
   // Selection insertion helper
   const selectItem = useCallback(

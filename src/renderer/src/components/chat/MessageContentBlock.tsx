@@ -24,10 +24,12 @@ interface ContentBlockProps {
 
 import { useMentionPicker } from '../../hooks/chat/useMentionPicker'
 import { MentionPickerPopover } from './MentionPickerPopover'
-import { renderMentionHighlightOverlayText } from '../../lib/mention-highlight'
+import { renderMentionHighlightOverlayText, isMentionFolder } from '../../lib/mention-highlight'
+
+const MENTION_REGEX = /@\[([^\]]+)\]/g
 
 function renderTextWithMentions(text: string, activeKeyword: string): React.ReactNode {
-  const regex = /@\[([^\]]+)\]/g
+  const regex = new RegExp(MENTION_REGEX.source, 'g')
   const parts: React.ReactNode[] = []
   let lastIndex = 0
   let match
@@ -41,7 +43,7 @@ function renderTextWithMentions(text: string, activeKeyword: string): React.Reac
       parts.push(activeKeyword ? highlightReactNode(segment, activeKeyword) : segment)
     }
 
-    const isFolder = !path.includes('.') || path.endsWith('/')
+    const isFolder = isMentionFolder(path)
     const basename = path.split(/[/\\]/).pop() || path
 
     parts.push(
@@ -99,7 +101,8 @@ export const MessageContentBlock = React.memo(
       textareaRef,
       value: editText,
       onChange: setEditText,
-      projectPath
+      projectPath,
+      enabled: isEditing
     })
 
     const searchKeyword = useChatSearchStore((s) => (s.isSearchActive ? s.searchKeyword : ''))
@@ -467,7 +470,8 @@ export const MessageContentBlock = React.memo(
       prev.isLoading === next.isLoading &&
       prev.isEditing === next.isEditing &&
       prev.editText === next.editText &&
-      prev.editAttachments === next.editAttachments
+      prev.editAttachments === next.editAttachments &&
+      prev.projectPath === next.projectPath
     )
   }
 )
