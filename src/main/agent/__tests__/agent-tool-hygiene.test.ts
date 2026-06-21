@@ -255,8 +255,14 @@ describe('Agent Tool Call Hygiene & Redundancy Controls (Phase 3A)', () => {
   })
 
   describe('Native git tool enforcement', () => {
-    it('redirects terminal git diff commands to native git tools', async () => {
+    it('translates terminal git diff commands into native gitDiff execution', async () => {
       context.availableToolNames = new Set(['terminal_exec', 'gitDiff', 'gitStatus'])
+      mockExecute.mockResolvedValueOnce({
+        diff: 'M\tsrc/main/agent/runtime.ts\n',
+        scope: 'unstaged',
+        format: 'patch',
+        paths: ['src/main/agent']
+      })
 
       const result = await dispatchToolCalls(context, [
         {
@@ -266,16 +272,26 @@ describe('Agent Tool Call Hygiene & Redundancy Controls (Phase 3A)', () => {
         }
       ])
 
+      expect(mockExecute).toHaveBeenCalledWith(
+        'gitDiff',
+        { paths: ['src/main/agent'] },
+        expect.anything()
+      )
+      expect(result.toolResults[0].name).toBe('gitDiff')
       expect(result.toolResults[0].result).toMatchObject({
-        skipped: true,
-        reason: 'use_native_git_tool'
+        diff: 'M\tsrc/main/agent/runtime.ts\n',
+        paths: ['src/main/agent']
       })
-      expect(String(result.toolResults[0].result.error)).toContain('gitDiff')
-      expect(mockExecute).not.toHaveBeenCalled()
     })
 
-    it('redirects terminal git show commands to gitShow when available', async () => {
+    it('translates terminal git show commands into native gitShow execution', async () => {
       context.availableToolNames = new Set(['terminal_exec', 'gitShow'])
+      mockExecute.mockResolvedValueOnce({
+        show: 'commit content',
+        ref: 'HEAD~1',
+        format: 'patch',
+        paths: ['src/main/agent']
+      })
 
       const result = await dispatchToolCalls(context, [
         {
@@ -285,16 +301,28 @@ describe('Agent Tool Call Hygiene & Redundancy Controls (Phase 3A)', () => {
         }
       ])
 
+      expect(mockExecute).toHaveBeenCalledWith(
+        'gitShow',
+        { ref: 'HEAD~1', paths: ['src/main/agent'] },
+        expect.anything()
+      )
+      expect(result.toolResults[0].name).toBe('gitShow')
       expect(result.toolResults[0].result).toMatchObject({
-        skipped: true,
-        reason: 'use_native_git_tool'
+        show: 'commit content',
+        ref: 'HEAD~1'
       })
-      expect(String(result.toolResults[0].result.error)).toContain('gitShow')
-      expect(mockExecute).not.toHaveBeenCalled()
     })
 
-    it('redirects compare-style git diff commands to gitCompare when available', async () => {
+    it('translates compare-style git diff commands into native gitCompare execution', async () => {
       context.availableToolNames = new Set(['terminal_exec', 'gitDiff', 'gitCompare'])
+      mockExecute.mockResolvedValueOnce({
+        diff: 'M\tsrc/main/agent/runtime.ts\n',
+        base: 'main',
+        target: 'HEAD',
+        comparisonMode: 'direct',
+        format: 'patch',
+        paths: ['src/main/agent']
+      })
 
       const result = await dispatchToolCalls(context, [
         {
@@ -304,11 +332,39 @@ describe('Agent Tool Call Hygiene & Redundancy Controls (Phase 3A)', () => {
         }
       ])
 
+      expect(mockExecute).toHaveBeenCalledWith(
+        'gitCompare',
+        {
+          base: 'main',
+          target: 'HEAD',
+          comparisonMode: 'direct',
+          paths: ['src/main/agent']
+        },
+        expect.anything()
+      )
+      expect(result.toolResults[0].name).toBe('gitCompare')
+      expect(result.toolResults[0].result).toMatchObject({
+        diff: 'M\tsrc/main/agent/runtime.ts\n',
+        base: 'main',
+        target: 'HEAD'
+      })
+    })
+
+    it('keeps blocking unsupported git terminal commands when native translation is not possible', async () => {
+      context.availableToolNames = new Set(['terminal_exec', 'gitDiff'])
+
+      const result = await dispatchToolCalls(context, [
+        {
+          id: 'call-git-unsupported',
+          name: 'terminal_exec',
+          args: { command: 'git diff --color=always -- src/main/agent' }
+        }
+      ])
+
       expect(result.toolResults[0].result).toMatchObject({
         skipped: true,
         reason: 'use_native_git_tool'
       })
-      expect(String(result.toolResults[0].result.error)).toContain('gitCompare')
       expect(mockExecute).not.toHaveBeenCalled()
     })
   })
