@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { AgentExecutionContext } from '../runtime/context'
+import { RawResultStore } from '../compaction/raw-result-store'
 
 const mockDispatchToolCalls = vi.fn()
 
@@ -74,7 +75,8 @@ function createContext(): AgentExecutionContext {
       metrics: { progressEvents: {} }
     } as any,
     targetCoverage: [],
-    availableToolNames: new Set(['gitStatus', 'gitDiff'])
+    availableToolNames: new Set(['gitStatus', 'gitDiff']),
+    rawResults: new RawResultStore()
   }
 }
 

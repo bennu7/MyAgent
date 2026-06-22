@@ -1,6 +1,7 @@
 import { vi, describe, expect, it, beforeEach } from 'vitest'
 import { dispatchToolCalls } from '../execution'
 import { createToolGovernorState } from '../governor'
+import { RawResultStore } from '../compaction/raw-result-store'
 import type { AgentExecutionContext } from '../runtime'
 import type { ToolCall } from '../../providers/types'
 import { discoverTargetEntries } from '../governor'
@@ -97,6 +98,7 @@ describe('Agent Tool Call Hygiene & Redundancy Controls (Phase 3A)', () => {
       searchHistory: [],
       toolGovernor: createToolGovernorState(12),
       targetCoverage: [],
+      rawResults: new RawResultStore(),
       ...overrides
     }
   }

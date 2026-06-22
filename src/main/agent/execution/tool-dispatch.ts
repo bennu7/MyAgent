@@ -3,6 +3,7 @@ import db from '../../db'
 import { toolRegistry } from '../../tools/tool-registry'
 import { trimToolResultForAgentRouter } from '../../providers/agentrouter-sanitize'
 import { tokenManager } from '../../services/token-manager'
+import { compactToolResult, hasCompactor } from '../compaction'
 import { logToolCall, logToolResult } from '../../logger'
 import { classifyCommand } from '../../terminal/terminal-safety'
 import { permissionManager } from './permission-manager'
@@ -1305,10 +1306,28 @@ export async function dispatchToolCalls(
       }
     }
 
-    const resultForContext =
-      context.providerId === 'agentrouter'
-        ? trimToolResultForAgentRouter(result)
-        : tokenManager.trimToolResult(result)
+    // Phase 3C-A: Store raw result in-memory for potential rehydration.
+    // The raw result is preserved here; only the compact form goes to the LLM.
+    if (result && !isBlockedOrDenied) {
+      context.rawResults.store(tc.id, tc.name, result)
+    }
+
+    // Phase 3C-A: Build compact result for LLM context.
+    // Tools with a registered compactor get deterministic compression;
+    // others fall back to the existing generic trim.
+    let resultForContext: unknown
+    if (hasCompactor(tc.name)) {
+      const { compact } = compactToolResult(tc.name, result, tc.args as Record<string, unknown>)
+      resultForContext =
+        context.providerId === 'agentrouter'
+          ? trimToolResultForAgentRouter(compact)
+          : tokenManager.trimToolResult(compact)
+    } else {
+      resultForContext =
+        context.providerId === 'agentrouter'
+          ? trimToolResultForAgentRouter(result)
+          : tokenManager.trimToolResult(result)
+    }
 
     let finalResultForContext = resultForContext
     if (

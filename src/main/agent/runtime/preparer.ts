@@ -11,6 +11,7 @@ import type { AgentExecutionContext, AgentEventEmitter } from './context'
 import type { Message } from '../../providers/types'
 import { logAgentRequest } from '../../logger'
 import { createToolGovernorState } from '../governor'
+import { RawResultStore } from '../compaction/raw-result-store'
 import { buildFocusedRootGuidance, extractFocusedRoot } from '../governor'
 
 export interface PrepareExecutionContextInput {
@@ -229,7 +230,8 @@ export async function prepareAgentExecutionContext({
     searchHistory: [],
     toolGovernor: createToolGovernorState(tools.length, quotaResolution.taskType),
     targetCoverage: [],
-    availableToolNames: new Set(tools.map((tool) => tool.name))
+    availableToolNames: new Set(tools.map((tool) => tool.name)),
+    rawResults: new RawResultStore()
   }
 
   logAgentRequest(agentId, model, currentPrompt, systemPrompt, tools.length)

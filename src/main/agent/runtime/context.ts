@@ -4,6 +4,7 @@ import type { ReasoningDisplayPart } from '../../providers/reasoning-utils'
 import type { SearchRecord } from '../governor'
 import type { ToolGovernorState } from '../governor'
 import type { TargetCoverageEntry } from '../governor'
+import type { RawResultStore } from '../compaction/raw-result-store'
 
 /**
  * Interface for emitting agent execution events.
@@ -116,4 +117,6 @@ export interface AgentExecutionContext {
   targetCoverage: TargetCoverageEntry[]
   /** Tool names exposed to the model for the active run after dynamic filtering. */
   availableToolNames?: Set<string>
+  /** In-memory store for raw tool results, used by the compaction layer (Phase 3C-A). */
+  rawResults: RawResultStore
 }

@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { AgentExecutionContext } from '../runtime'
+import { RawResultStore } from '../compaction/raw-result-store'
 
 vi.mock('../../db', () => ({
   default: {
@@ -102,7 +103,8 @@ function createContext(
       supportingReadPaths: new Set(),
       skippedSupportingPaths: new Set()
     } as any,
-    targetCoverage: []
+    targetCoverage: [],
+    rawResults: new RawResultStore()
   }
 }
 
