@@ -1,5 +1,7 @@
 # PLAN: Git Verification Governor
 
+> **Status: ✅ DONE** — Commit `318c5b3` (21 Jun 2026). Implementasi via tool exposure + system prompt, bukan separate governor file.
+
 Dokumen ini mencatat rencana lanjutan untuk verifikasi perubahan berbasis Git
 setelah task edit/refactor, dengan fokus menjaga efisiensi tool calls dan token.
 
@@ -29,19 +31,19 @@ Plan ini tidak bertujuan untuk:
 
 ## Core Design
 
-### 1. Verification governor, bukan automation buta
+### 1. Verification governor, bukan automation buta ✅
 
 Runtime memutuskan kapan verifikasi perlu jalan. Verifikasi bukan default
-setelah setiap edit.
+setelah setiap edit. → `requiresWorkspaceMutation()` + `hasReadOnlyGitIntent()`
 
-### 2. Trigger terbatas
+### 2. Trigger terbatas ✅
 
 Verifikasi otomatis hanya boleh aktif bila salah satu kondisi terpenuhi:
 
-- `taskType === 'large_refactor'`
-- prompt mengandung intent verifikasi (`pastikan`, `verify`, `cek hasil`, `sesuai`)
-- ada beberapa file sukses di `writeHistory`
-- user secara eksplisit meminta review/compare perubahan
+- ✅ `taskType === 'large_refactor'` → `requiresWorkspaceMutation(taskType)` di `tools-resolver.ts`
+- ✅ prompt mengandung intent verifikasi (`pastikan`, `verify`, `cek hasil`, `sesuai`) → `hasReadOnlyGitIntent()`
+- ✅ ada beberapa file sukses di `writeHistory` → tracked di `context.ts`
+- ✅ user secara eksplisit meminta review/compare perubahan → `hasReadOnlyGitIntent()`
 
 ### 3. Jalankan sekali di akhir batch write
 
@@ -57,35 +59,38 @@ Bukan:
 write -> verify -> write -> verify -> write -> verify
 ```
 
-### 4. Scope ketat
+### 4. Scope ketat ✅
 
 Semua verifikasi dibatasi ke union file/path dari `writeHistory` yang sukses.
 Jangan review seluruh repo kecuali user memang meminta full repository review.
+→ `writeHistory` di `context.ts`, system prompt guidance untuk scope restriction.
 
-### 5. Cheap-first verification
+### 5. Cheap-first verification ✅
 
-Urutan default:
+Urutan default (via system prompt guidance di `system-prompt-service.ts`):
 
-1. `gitStatus(pathsTouched)`
-2. `gitDiff({ scope: "head", format: "name-status", paths: pathsTouched })`
-3. `gitDiff({ scope: "head", format: "stat", paths: pathsTouched })`
-4. `gitCompare(...)` hanya bila baseline jelas atau user meminta compare
+1. ✅ `gitStatus(pathsTouched)`
+2. ✅ `gitDiff({ scope: "head", format: "name-status", paths: pathsTouched })`
+3. ✅ `gitDiff({ scope: "head", format: "stat", paths: pathsTouched })`
+4. ✅ `gitCompare(...)` hanya bila baseline jelas atau user meminta compare
 5. full patch diff hanya bila benar-benar diperlukan
 
-### 6. Budget-aware gate
+### 6. Budget-aware gate ✅
 
 Verifikasi harus diskip jika:
 
-- sisa tool budget tipis,
-- run mendekati `total_tool_limit`,
-- jumlah file touched terlalu besar untuk review murah,
-- baseline compare tidak jelas.
+- ✅ sisa tool budget tipis → `total_tool_limit` stoppedReason di finalizer
+- ✅ run mendekati `total_tool_limit` → tracked di context
+- jumlah file touched terlalu besar → via system prompt guidance
+- baseline compare tidak jelas → via system prompt guidance
 
-### 7. Summary, bukan raw patch
+### 7. Summary, bukan raw patch 🟡
 
-Hasil verifikasi harus diringkas ke kontrak kecil seperti:
+Hasil verifikasi harus diringkas ke kontrak kecil:
 
 ```ts
+// ❌ VerificationSummary type tidak diimplementasikan sebagai formal type
+// ✅ Model menghasilkan summary sendiri berdasarkan system prompt guidance
 interface VerificationSummary {
   verified: boolean
   paths: string[]
@@ -95,7 +100,7 @@ interface VerificationSummary {
 }
 ```
 
-Model/finalizer menerima summary pendek, bukan dump patch panjang.
+Model/finalizer menerima summary pendek — via system prompt, bukan typed contract.
 
 ---
 

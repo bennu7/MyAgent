@@ -1,334 +1,141 @@
-# PLAN-3C: Token Efficiency Layer And KV-Style Tool Cache
+# PLAN-3C: Token Efficiency Layer (Split Index)
 
-Dokumen ini mencatat fase optimasi token sebelum masuk ke orchestration. Fokusnya adalah mengurangi token context dari hasil tool, bukan hanya mengurangi jumlah tool call.
-
-Status audit source saat plan dibuat: hasil tool saat ini hanya melalui trimming umum (`tokenManager.trimToolResult` atau RouterGW sanitizer). Belum ada compact result format per tool, result reference, raw-result store, semantic KV-style cache, atau trimming berbasis fakta penting. PLAN-3C menjadi fase wajib sebelum tool-call orchestration.
-
----
-
-## Tujuan
-
-Membangun lapisan token efficiency agar agent lebih hemat biaya ketika melakukan search, read, edit, dan reasoning lintas step.
-
-Fase ini dilakukan sebelum light/full orchestration karena orchestration akan jauh lebih efektif jika runtime sudah memiliki:
-
-- result cache,
-- compact summaries,
-- result references,
-- semantic facts,
-- smarter message trimming.
+> **Status: 🟢 SPLIT** — Plan original dipecah menjadi 4 sub-phase setelah architecture review pada 22 Juni 2026.
+>
+> Plan ini sekarang berfungsi sebagai **index** ke 4 file split yang masing-masing fokus pada satu concern.
 
 ---
 
-## Kenapa Fase Ini Penting
+## Kenapa Di-Split
 
-Mengurangi jumlah tool call saja belum cukup. Satu call `readFileLines` atau `searchCode` bisa menghasilkan output besar dan masuk ke context. Jika output besar diulang, cost token tetap tinggi meskipun call count turun.
+Architecture review menemukan plan original mencampur 4 concern berbeda yang membuat eksekusi rentan:
 
-Masalah utama:
+1. **Context compaction** — meringkas hasil tool besar sebelum masuk message history
+2. **Tool execution deduplication** — skip eksekusi tool ketika hasil pasti tidak berubah
+3. **Runtime fact memory** — typed knowledge dengan provenance & invalidation
+4. **Provider prompt cache observability** — telemetry untuk cache di sisi provider (Anthropic/Gemini/OpenAI)
 
-- hasil search/read besar masuk ke message history,
-- hasil tool yang sama dikirim ulang,
-- output lama tetap ada walau sudah diringkas,
-- model membaca ulang informasi yang sebenarnya sudah diketahui,
-- trimming context belum memprioritaskan fakta penting.
+Concern 1+2+3 adalah **MyAgent Tool Result Cache** (dikontrol penuh oleh runtime). Concern 4 adalah **Provider Prompt Cache** (dikontrol provider, hanya bisa diukur via raw usage telemetry). Dua hal ini wajib dibedakan tegas — jangan dicampur ke satu "cache hit rate".
+
+Selain itu, "Semantic KV Cache" original terlalu ambigu dan rentan stale knowledge. Dalam split baru, konsep ini diganti dengan **Typed Runtime Facts** yang punya kind terbatas + invalidation eksplisit.
 
 ---
 
-## Konsep Utama
+## Sub-Phases
 
-### 1. Tool Result Cache
+| Phase    | File                                                                             | Scope                                                          | Prioritas                 | Dependency                  |
+| -------- | -------------------------------------------------------------------------------- | -------------------------------------------------------------- | ------------------------- | --------------------------- |
+| **3C-A** | [phase-3c-a-compact-tool-result.md](./phase-3c-a-compact-tool-result.md)         | Deterministic per-tool compaction formatter + raw result store | **MVP #1**                | None                        |
+| **3C-B** | [phase-3c-b-priority-aware-trimming.md](./phase-3c-b-priority-aware-trimming.md) | Priority-aware message trimming + content-hash dedup           | **MVP #1** (paralel 3C-A) | 3C-A direkomendasikan       |
+| **3C-C** | [phase-3c-c-safe-cache-typed-facts.md](./phase-3c-c-safe-cache-typed-facts.md)   | Safe exact tool result cache + typed runtime facts             | Setelah MVP stabil        | 3C-A wajib, 3C-B dianjurkan |
+| **3C-D** | [phase-3c-d-provider-kv-telemetry.md](./phase-3c-d-provider-kv-telemetry.md)     | Provider prompt cache telemetry (observability)                | Independen                | Independen dari 3C-A/B/C    |
 
-Jika tool call sama atau setara dipanggil lagi, runtime tidak perlu menjalankan tool asli dan tidak perlu mengirim output besar ulang.
+---
 
-Output ke model cukup:
+## Urutan Eksekusi yang Direkomendasikan
 
 ```text
-Cached result tr_123: target found at src/foo.ts:42. Use this location; do not search again.
+MVP (Wave 1):
+  3C-A  Compact Tool Result   ──┐
+                                 ├──▶  Wave 1 done → measure token reduction
+  3C-B  Priority Trimming     ──┘
+
+Wave 2 (setelah Wave 1 stabil + measurable benefit):
+  3C-C  Safe Cache + Typed Facts
+
+Wave 3 (independen, bisa kapan saja sesuai kapasitas):
+  3C-D  Provider KV Telemetry
 ```
 
-Internal runtime tetap menyimpan raw result jika diperlukan.
+**Setelah Wave 1**, evaluasi:
+
+- Apakah `compactionRatio` mencapai target ≥0.6 untuk run dengan tool besar?
+- Apakah token usage NAIK atau TURUN over baseline?
+- Apakah priority trimming menjaga user request terbaru utuh?
+
+Jika ya → lanjut Wave 2.
 
 ---
 
-### 2. Compact Tool Result
+## Konsep yang DITOLAK (Tidak Akan Diimplementasi)
 
-Setiap hasil tool besar disimpan dalam dua bentuk:
+| Konsep di plan original                                            | Alasan ditolak                                                                                          | Pengganti                                                                                          |
+| ------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| **Semantic KV Cache bebas** (key berbasis "makna" lintas args)     | False positive risk tinggi — symbol bisa dihapus/dipindah, hasil similarity matching tidak ground truth | **Typed Runtime Facts** dengan kind terbatas + invalidation eksplisit (di 3C-C)                    |
+| **Result reference (`tr_xxx`) sebagai pengganti context ke model** | Model tidak punya cara reliable untuk "buka" `tr_xxx` tanpa grounding                                   | `_tr` jadi **internal-only** untuk audit/raw lookup; model tetap menerima compact summary langsung |
+| **Cross-run cache persistence**                                    | Invalidation cross-run butuh git revision + file mtime tracking yang kompleks dan rentan race           | Lifetime cache per-run; reset di awal run baru                                                     |
+| **LLM-based summarization untuk semua tool output**                | Biaya dan latency tinggi; non-deterministic; tidak sebanding benefit                                    | Deterministic formatter per-tool (di 3C-A)                                                         |
+| **Single "cache hit rate" yang gabung tool + provider**            | Beda layer, beda invalidation, beda cost — gabung jadi misleading                                       | Dua namespace metric terpisah: `runtime.tool.cache.*` dan `provider.prompt.cache.*`                |
+
+---
+
+## File Original (Sebelum Split)
+
+File ini sebelumnya berisi spesifikasi mentah konsep 1-4 sebagai satu paket. Setelah split, konten detail pindah ke 4 file di atas. Yang tertinggal di sini adalah **index navigation** + **prinsip-prinsip lintas-phase** + **konsep yang ditolak**.
+
+---
+
+## Cross-Phase Principles
+
+Berlaku untuk semua sub-phase:
+
+### 1. Separation: Tool Cache vs Provider Cache
 
 ```text
-raw result      -> disimpan internal, tidak selalu masuk context
-compact result  -> dikirim ke model
+MyAgent Tool Result Cache  (3C-A/B/C)
+  = cache aplikasi untuk hasil tool
+  = menghemat eksekusi tool dan context output
+  = dikontrol sepenuhnya oleh runtime MyAgent
+
+Provider Prompt Cache  (3C-D)
+  = cache internal provider (Anthropic/Gemini/OpenAI)
+  = menghemat prefill, latency, dan biaya input
+  = hanya bisa dianggap hit jika provider return usage metrics cache-read
 ```
 
-Contoh compact result untuk `grepFile`:
+Jangan dijumlahkan. Jangan dicampur ke satu metric. Lint rule jika perlu.
 
-```json
-{
-  "summary": "Found 2 matches for PROCESSING_TIMEOUT in src/main/config.ts.",
-  "matches": [
-    { "path": "src/main/config.ts", "line": 42, "preview": "const PROCESSING_TIMEOUT = 30000" }
-  ],
-  "recommendedNextAction": "Read lines 35-50 only if you need edit context."
-}
-```
+### 2. No LLM in the Loop untuk Compaction
+
+Semua formatter di 3C-A deterministic. LLM call tambahan untuk meringkas adalah anti-pattern: mahal, lambat, non-deterministic.
+
+### 3. Raw Selalu Tersedia (Internal)
+
+Setiap compact result punya raw counterpart di `rawResultStore` (3C-A) untuk audit/debug. Raw tidak masuk message context, tapi tersedia via `_tr` ID.
+
+### 4. Invalidation Eksplisit, Bukan Heuristic
+
+Cache (3C-C) hanya valid kalau fingerprint match. Tidak ada similarity matching, tidak ada "kemungkinan masih valid". Workspace write → invalidate. Commit → invalidate refs. TTL expiry → miss.
+
+### 5. Observability untuk Validasi ROI
+
+Sebelum claim sukses fase mana pun, telemetry wajib tunjukkan token reduction yang measurable. Kalau ratio <0.3 atau token usage NAIK, rollback.
+
+### 6. Feature Flag Per Sub-Phase
+
+Tiap sub-phase punya flag terpisah (`COMPACT_TOOL_RESULTS_ENABLED`, `PRIORITY_TRIMMING_ENABLED`, `TOOL_RESULT_CACHE_ENABLED`, `RUNTIME_FACTS_ENABLED`, `PROVIDER_CACHE_TELEMETRY_ENABLED`). Memungkinkan rollback granular tanpa revert kode.
 
 ---
 
-### 3. Result Reference
-
-Alih-alih mengulang output panjang, model diberi pointer:
-
-```text
-resultRef: tr_123
-```
-
-Reference ini bisa dipakai dalam feedback berikutnya:
-
-```text
-Use cached result tr_123. Relevant location: src/main/config.ts:42.
-```
-
----
-
-### 4. Semantic KV Cache
-
-KV cache di sini bukan KV cache internal LLM provider. Ini adalah cache aplikasi untuk tool knowledge.
-
-Key dibuat dari makna, bukan hanya exact args.
-
-Contoh exact key:
-
-```text
-grepFile|path=src/app.ts|pattern=PROCESSING_TIMEOUT
-readFileLines|path=src/app.ts|range=100-140
-searchCode|dir=src|pattern=PROCESSING_TIMEOUT
-```
-
-Contoh semantic key:
-
-```text
-fact:file_target|symbol=PROCESSING_TIMEOUT|path=src/main/config.ts
-fact:read_context|path=src/main/config.ts|covered=35-50
-fact:edit_success|path=src/main/config.ts|old_hash=abc|new_hash=def
-```
-
----
-
-## Arsitektur Data
-
-### ToolResultCache
-
-```ts
-interface ToolResultCache {
-  exact: Map<string, ToolResultSnapshot>
-  semantic: Map<string, SemanticFact>
-  refs: Map<string, ToolResultSnapshot>
-}
-```
-
-### SemanticFact
-
-```ts
-interface SemanticFact {
-  key: string
-  kind: 'target_location' | 'read_context' | 'edit_success' | 'search_result' | 'diagnostic'
-  confidence: 'low' | 'medium' | 'high'
-  value: unknown
-  sourceRefs: string[]
-  createdAt: number
-  lastUsedAt?: number
-}
-```
-
-### CompactToolResult
-
-```ts
-interface CompactToolResult {
-  ref: string
-  summary: string
-  facts: string[]
-  relevantFiles?: string[]
-  relevantLines?: Array<{ path: string; line: number }>
-  recommendedNextAction?: string
-  omittedRawOutput?: boolean
-  rawTokenEstimate?: number
-  compactTokenEstimate?: number
-}
-```
-
----
-
-## Compaction Rules Per Tool
-
-### searchCode
-
-Raw output sering besar. Compact menjadi:
-
-- total match count,
-- daftar top files,
-- top line previews,
-- apakah output truncated,
-- recommended next action.
-
-Policy:
-
-- Jangan kirim semua matches jika terlalu banyak.
-- Maksimal top 5 file relevan.
-- Maksimal 1-3 preview per file.
-
----
-
-### grepFile
-
-Compact menjadi:
-
-- line number,
-- snippet pendek,
-- surrounding context minimal dari hasil grep,
-- recommended `readFileLines` range jika perlu.
-
-Policy:
-
-- Jika match sudah cukup untuk patch, sarankan langsung patch.
-- Jika perlu konteks, sarankan range kecil.
-
----
-
-### readFileLines
-
-Compact menjadi:
-
-- hanya snippet relevan,
-- line range covered,
-- key facts,
-- note kalau raw lines disimpan internal.
-
-Policy:
-
-- Jika request membaca >80 lines, pertimbangkan compact summary.
-- Jika target line diketahui, auto-recommend window 20-40 lines.
-- Jangan kirim ulang range yang sudah pernah dibaca.
-
----
-
-### patchFile/editFile/createFile
-
-Compact menjadi:
-
-- success/failure,
-- file path,
-- operation type,
-- changed area jika tersedia,
-- no auto verify recommendation.
-
-Policy:
-
-- Jika success, simpan `edit_success` semantic fact.
-- Jika failure, simpan failure reason dan block retry dengan args sama.
-
----
-
-## Smart Message Trimming
-
-Message trimming harus lebih sadar struktur.
-
-Prioritas keep:
-
-1. user request terbaru,
-2. system/developer constraints,
-3. successful write result terbaru,
-4. located target facts,
-5. active compact summaries,
-6. unresolved errors/warnings.
-
-Prioritas compact/drop:
-
-1. raw search outputs lama,
-2. raw read outputs yang sudah punya compact summary,
-3. duplicate tool warnings lama,
-4. failed search attempts yang sudah tidak relevan,
-5. verbose terminal output lama.
-
----
-
-## Token Budget Metrics
-
-Tambahkan metrik sederhana agar improvement bisa diukur.
-
-```ts
-interface ToolTokenMetrics {
-  rawTokenEstimate: number
-  compactTokenEstimate: number
-  savedTokenEstimate: number
-  cacheHits: number
-  cacheMisses: number
-  duplicateSkips: number
-  compactedResults: number
-}
-```
-
-Log minimal:
-
-```text
-[tool-cache] hit grepFile src/foo.ts PROCESSING_TIMEOUT saved~1200 tokens
-[tool-compact] readFileLines src/foo.ts:1-180 compacted 180 lines -> 12 facts saved~3500 tokens
-```
-
----
-
-## Alur Eksekusi
-
-```mermaid
-flowchart TD
-  call["Incoming tool call"] --> normalize["Normalize args"]
-  normalize --> key["Build exact and semantic keys"]
-  key --> hit{"Cache hit?"}
-  hit -->|Yes| cached["Return compact cached result"]
-  hit -->|No| execute["Execute real tool"]
-  execute --> raw["Store raw result internally"]
-  raw --> compact["Create compact summary"]
-  compact --> facts["Extract semantic facts"]
-  facts --> save["Save cache entries"]
-  save --> model["Send compact result to model"]
-  cached --> model
-```
-
----
-
-## Acceptance Criteria
-
-- Tool result cache bisa mengembalikan compact cached result tanpa menjalankan tool asli.
-- Hasil besar dari `searchCode`, `grepFile`, dan `readFileLines` dikompak sebelum masuk context jika melewati threshold.
-- Runtime menyimpan result references seperti `tr_123`.
-- Semantic facts untuk target location, read context, dan edit success tersedia di memory.
-- Message trimming memprioritaskan fakta penting dibanding raw output lama.
-- Ada metrics sederhana untuk cache hit, compaction, dan estimasi token saved.
-
----
-
-## Non-Goals
-
-Fase ini tidak mengimplementasikan:
-
-- forced workflow phase,
-- full planner,
-- state machine,
-- edit transaction,
-- multi-agent orchestration.
-
-Fitur tersebut baru masuk setelah token efficiency layer stabil.
+## Acceptance Master (lintas phase)
+
+- [ ] **Wave 1**: 3C-A + 3C-B merged + flagged on → measured `rawTokensSaved > 0`
+- [ ] **Wave 1**: priority trimming tidak pernah drop user request terbaru
+- [ ] **Wave 1**: guard regression test pass (read/search/write history akurat)
+- [ ] **Wave 2**: 3C-C merged + flagged on → measured `exactCacheHits > 0`
+- [ ] **Wave 2**: zero stale cache hit detected dalam test integrasi
+- [ ] **Wave 3**: 3C-D merged → cache telemetry visible di UI untuk minimal 2 provider
+- [ ] **Cross-cut**: dua namespace metric (`runtime.tool.*` vs `provider.prompt.*`) tidak overlap
 
 ---
 
 ## Roadmap Setelah PLAN-3C
 
-Setelah PLAN-3C stabil, lanjut ke fase berikutnya:
+Setelah seluruh wave 3C selesai dan stabil:
 
-1. Light ordering rules:
-   - prefer `grepFile -> readFileLines -> patchFile`, tetapi belum dipaksa keras.
-2. Light orchestration:
-   - dispatcher memberi saran urutan dan bisa reorder call sederhana.
-3. Full orchestration:
-   - planner,
-   - state machine,
-   - edit transaction,
-   - forced phase `discover -> inspect -> patch -> done`.
+1. **Phase 4: Tool Call Orchestration** — planner/executor/reviewer dengan light ordering rules
+2. **Outbound `cache_control` markers** untuk provider yang explicit cache (Anthropic direct, Gemini) — separate phase
+3. **Native Anthropic adapter** (lepas dari AgentRouter proxy) — separate phase
+4. **Cross-run cache persistence** dengan git revision-based invalidation — jika diperlukan
+
+Lihat [phase-4-tool-call-orchestration.md](./phase-4-tool-call-orchestration.md) untuk roadmap orchestration.

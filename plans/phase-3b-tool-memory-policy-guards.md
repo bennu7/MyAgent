@@ -1,5 +1,7 @@
 # PLAN-3B: Tool Memory And Policy Guards
 
+> **Status: ✅ DONE** — All guards implemented. Guard 2 overlap ratio deliberately closed (see note). Formal class/type wrappers not needed — context fields and `skipDecision()` are sufficient.
+
 Dokumen ini melanjutkan PLAN-3A. Setelah duplicate yang jelas bisa dikurangi, fase ini menambahkan memory ringan dan guard policy agar agent tidak mengulang operasi yang tidak perlu.
 
 Status audit source saat plan dibuat: struktur runtime baru menyimpan `executedToolCalls`, `duplicateToolCallCount`, `searchToolCount`, dan `webBudget`. Belum ada memory terstruktur untuk searched patterns, read ranges, located targets, edited files, result refs, atau semantic facts. PLAN-3B harus memperluas context memory tanpa langsung membangun orchestration.
@@ -59,16 +61,25 @@ Keputusan yang mungkin:
 
 ## Tool Memory Model
 
-### AgentToolMemory
+### AgentToolMemory ❌ (tidak diimplementasikan sebagai class)
+
+Data memory tersebar di `AgentExecutionContext` (`runtime/context.ts`):
+
+- ✅ `searchHistory: SearchRecord[]`
+- ✅ `readRangeHistory: Array<{ path, startLine, endLine, step }>`
+- ✅ `fullReadHistory: Set<string>`
+- ✅ `writeHistory: Array<{ path, toolName, success, step }>`
+- ✅ `locatedTargets: Map<string, Array<{ path, line, step }>>`
 
 ```ts
+// Formal class ini tidak diimplementasikan — tapi semua field-nya ada di context.ts
 interface AgentToolMemory {
-  calls: ToolCallRecord[]
-  searches: SearchRecord[]
-  reads: ReadRangeRecord[]
-  writes: WriteRecord[]
-  locatedTargets: LocatedTargetRecord[]
-  resultRefs: Record<string, ToolResultSnapshot>
+  calls: ToolCallRecord[] // ❌ formal type
+  searches: SearchRecord[] // ✅ searchHistory di context
+  reads: ReadRangeRecord[] // ✅ readRangeHistory di context
+  writes: WriteRecord[] // ✅ writeHistory di context
+  locatedTargets: LocatedTargetRecord[] // ✅ locatedTargets di context
+  resultRefs: Record<string, ToolResultSnapshot> // ❌ belum ada
 }
 ```
 
@@ -120,144 +131,67 @@ interface ToolResultSnapshot {
 
 ## Policy Guards
 
-### Guard 1: Exact Duplicate Guard
+### Guard 1: Exact Duplicate Guard ✅
 
-Input:
+Input: tool name, canonical args.
 
-- tool name,
-- canonical args.
-
-Rule:
-
-- Jika ada successful call dengan key sama, skip.
-- Return cached summary.
-
-Expected output:
-
-```json
-{
-  "decision": "skip_cached",
-  "reason": "exact_duplicate",
-  "resultRef": "tr_123",
-  "message": "This tool call already ran successfully. Use cached result tr_123."
-}
-```
+Rule: Jika ada successful call dengan key sama, skip. → `executedToolCalls` dedup di `execution/tool-dispatch.ts`.
 
 ---
 
-### Guard 2: Read Range Overlap Guard
+### Guard 2: Read Range Overlap Guard ✅ CLOSED (not needed)
 
-Input:
+Input: `path`, `startLine`, `endLine`.
 
-- `path`,
-- `startLine`,
-- `endLine`.
+- ✅ Exact duplicate check — `readRangeHistory.some(past => past.startLine === startLine && past.endLine === endLine)` di `tool-dispatch.ts`
+- ✅ Containment check — `startLine >= record.startLine && endLine <= record.endLine` di `tool-governor.ts`
+- 🚫 Overlap ratio (80% threshold) — **deliberately not implemented**
 
-Rules:
-
-- Fully contained range: skip cached.
-- Large overlap: warn and suggest narrower missing range.
-- No overlap: allow.
-
-Overlap calculation:
-
-```ts
-const overlapStart = Math.max(existing.startLine, next.startLine)
-const overlapEnd = Math.min(existing.endLine, next.endLine)
-const overlapSize = Math.max(0, overlapEnd - overlapStart + 1)
-const nextSize = next.endLine - next.startLine + 1
-const overlapRatio = overlapSize / nextSize
-```
-
-Initial threshold:
-
-```text
-overlapRatio >= 0.8 => skip/warn
-```
+> **Alasan ditutup**: Containment check sudah menangkap case paling umum (full re-read). Skenario partial overlap (e.g., baca 90–180 lalu 100–200) adalah **legitimate read extension** — model butuh context di lines baru (181–200). Memblokir full range dan memaksa model baca sub-range kecil justru bisa menambah tool calls. Saat AI provider membaca file secara bertahap, pola ini natural dan efisien. ROI implementasi tidak sebanding dengan risiko false positive.
 
 ---
 
-### Guard 3: Search Repetition Guard
+### Guard 3: Search Repetition Guard ✅
 
-Input:
+Input: `searchCode` directory + pattern, `grepFile` path + pattern.
 
-- `searchCode` directory + pattern,
-- `grepFile` path + pattern.
+- ✅ `findRedundantSearch()` — same pattern + same/broader scope → skip
+- ✅ `findSufficientFileSearch()` — target sudah ditemukan → skip re-search
+- ✅ `evaluateListFilesCoverage()` — block listFiles jika searchCode sudah cover scope
 
-Rules:
-
-- Same pattern and same scope: skip cached.
-- Same pattern and broader scope after located target: skip warn.
-- Same pattern and narrower unexplored file: allow.
-- Different pattern: allow.
+Di `governor/tool-hygiene.ts`.
 
 ---
 
-### Guard 4: Post-Write Verify Guard
+### Guard 4: Post-Write Verify Guard ✅
 
-Input:
+Input: read/search call after successful write.
 
-- read/search call after successful write.
+- ✅ Blokir `readFile` re-read setelah write sukses pada file yang sama
+- ✅ Blokir `readFileLines` range yang sudah dibaca setelah write
+- ✅ Allow `grepFile` dengan verification pattern (export/import/interface/class)
+- ✅ `fullReadHistory` untuk detect re-read pattern
 
-Rules:
-
-- If previous step had successful write on same file, block verification read by default.
-- Allow if user explicitly asked for verification.
-- Allow if write tool returned ambiguous/failure.
-
-Need context flag:
-
-```ts
-interface RunIntentFlags {
-  userRequestedVerification: boolean
-  userRequestedTests: boolean
-  userRequestedDiff: boolean
-}
-```
+Di `governor/tool-governor.ts` lines 474-533.
 
 ---
 
-### Guard 5: Write Retry Guard
+### Guard 5: Write Retry Guard ✅
 
-Input:
+Input: `patchFile`, `editFile`, `createFile`.
 
-- `patchFile`, `editFile`, `createFile`.
+- ✅ Per-file write budget (WRITE_OPS_PER_FILE_LIMIT) — blokir jika file sudah diedit terlalu banyak kali
+- ✅ Warning message ke model saat budget habis
 
-Rules:
-
-- Same `patchFile.old_str` + path repeated after failure: block retry unless args changed.
-- Same path exceeds write budget: block.
-- Same path after success: allow only if patch target is distinct and within budget.
+Di `execution/tool-dispatch.ts` lines 876-904.
 
 ---
 
-## Feedback Format Ke Model
+## Feedback Format Ke Model ✅
 
-Guard feedback harus actionable.
+Diimplementasikan via `skipDecision()` dengan `reason` dan `message` preskriptif. Formal `GuardFeedback` interface tidak diperlukan — `ToolGovernorDecision` return type dari `skipDecision()` sudah sufficient sebagai kontrak.
 
-Bad:
-
-```text
-Skipped duplicate call.
-```
-
-Good:
-
-```text
-Skipped duplicate grepFile. The target was already found at src/foo.ts:42 in result tr_123. Use that location and call readFileLines only if you need surrounding context.
-```
-
-Recommended fields:
-
-```ts
-interface GuardFeedback {
-  skipped: true
-  reason: string
-  resultRef?: string
-  knownFacts?: string[]
-  recommendedNextAction: string
-}
-```
+> `resultRef` dan `knownFacts` fields (dari design awal) tidak diimplementasikan — keduanya adalah bagian dari Phase 3C (result references dan semantic facts), bukan 3B.
 
 ---
 

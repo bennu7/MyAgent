@@ -163,6 +163,33 @@ MyAgent/
 └── AGENTS.md              ← Development guide (this file)
 ```
 
+### Import Path Aliases
+
+Path alias dikonfigurasi di `tsconfig.web.json` (renderer). **Tidak ada alias untuk main process atau preload.**
+
+| Alias         | Resolves to            | Tersedia di                           |
+| ------------- | ---------------------- | ------------------------------------- |
+| `@renderer/*` | `./src/renderer/src/*` | Renderer only (`src/renderer/src/**`) |
+
+Aturan:
+
+- **Renderer** (`src/renderer/src/`): gunakan `@renderer/` untuk import antar module dalam renderer.
+- **Main process** (`src/main/`) dan **preload** (`src/preload/`): tidak ada path alias — gunakan relative import.
+- **Shared types** (`packages/shared/src/`): diakses dari renderer via relative path, bukan alias.
+
+```typescript
+// ✅ BENAR — di dalam renderer
+import { Message } from '@renderer/types/chat'
+import { useProjectStore } from '@renderer/stores/project-store'
+import { Button } from '@renderer/components/ui/button'
+
+// ❌ SALAH — @renderer tidak tersedia di main process atau preload
+import { something } from '@renderer/...'
+
+// ✅ BENAR — main process, gunakan relative import
+import { something } from '../other-module'
+```
+
 ---
 
 ## 📊 Status & Roadmap
