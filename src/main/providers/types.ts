@@ -41,6 +41,8 @@ export interface ToolResult {
   callId: string
   name: string
   result: Record<string, unknown>
+  /** SHA-1 of (toolName + normalizedArgsKey + rawResultJson). Used by pruneOlderToolResults to drop duplicate reads. */
+  contentHash?: string
 }
 
 export interface GenerateRequest {

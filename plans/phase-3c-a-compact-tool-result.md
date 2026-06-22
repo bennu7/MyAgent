@@ -1,6 +1,6 @@
 # PLAN-3C-A: Compact Tool Result (Deterministic Per-Tool)
 
-> **Status: 📋 PLANNING** — Bagian pertama dari split PLAN-3C. **MVP priority #1** (paralel dengan 3C-B).
+> **Status: ✅ DONE** — Bagian pertama dari split PLAN-3C. **MVP priority #1** (paralel dengan 3C-B).
 >
 > **Parent:** [phase-3c-token-efficiency-kv-cache.md](./phase-3c-token-efficiency-kv-cache.md)
 > **Splits:** [3C-A](./phase-3c-a-compact-tool-result.md) (this) · [3C-B](./phase-3c-b-priority-aware-trimming.md) · [3C-C](./phase-3c-c-safe-cache-typed-facts.md) · [3C-D](./phase-3c-d-provider-kv-telemetry.md)

@@ -1,4 +1,4 @@
-import { randomUUID } from 'crypto'
+import { randomUUID, createHash } from 'crypto'
 import db from '../../db'
 import { toolRegistry } from '../../tools/tool-registry'
 import { trimToolResultForAgentRouter } from '../../providers/agentrouter-sanitize'
@@ -1410,10 +1410,18 @@ export async function dispatchToolCalls(
       sessionId: context.sessionId
     })
 
+    // Compute a content hash from the RAW result (pre-compaction) so that
+    // pruneOlderToolResults can identify duplicate reads across steps.
+    // Key includes toolName + normalized args to avoid false matches across tools/paths.
+    const contentHashInput =
+      tc.name + '|' + JSON.stringify(tc.args ?? {}) + '|' + JSON.stringify(result ?? null)
+    const contentHash = createHash('sha1').update(contentHashInput).digest('hex').slice(0, 16)
+
     toolResults.push({
       callId: tc.id,
       name: tc.name,
-      result: finalResultForContext
+      result: finalResultForContext,
+      contentHash
     })
     context.lastToolResultsForFallback.push({
       name: tc.name,

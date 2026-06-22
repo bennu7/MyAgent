@@ -1,6 +1,6 @@
 # MyAgent — Implementation Roadmap & Status Tracker
 
-> Last updated: 22 Juni 2026 (audit: 3B ✅ done, 3C split into 3C-A/B/C/D, 3C ~35% baseline)
+> Last updated: 22 Juni 2026 (audit: 3B ✅ done, 3C-A ✅ done, 3C-B ✅ done, 3C ~65% baseline)
 
 Dokumen ini melacak status implementasi fitur, pembagian fase pengembangan, serta referensi berkas rancangan detail (_specifications_) di MyAgent.
 
@@ -21,8 +21,8 @@ Dokumen ini melacak status implementasi fitur, pembagian fase pengembangan, sert
 | **Phase 3A2**        | Tool Governor (Foundation & Observability)   | ✅ DONE     | `governor/tool-governor.ts` — `ToolGovernorState`, `evaluateToolCall`, metrics tracking                                                                                                                                                |
 | **Phase 3B**         | Tool Memory & Policy Guards                  | ✅ DONE     | Guards 1/3/4/5 ✅. Tracking fields ✅. Guard 2 overlap ratio deliberately closed (legitimate read extension pattern). Formal wrappers not needed.                                                                                      |
 | **Phase 3C**         | Token Efficiency Layer (split index)         | 🟢 SPLIT    | Pecah jadi 4 sub-phase setelah architecture review. Lihat [phase-3c-token-efficiency-kv-cache.md](plans/phase-3c-token-efficiency-kv-cache.md) sebagai index                                                                           |
-| **Phase 3C-A**       | Compact Tool Result (deterministic per-tool) | 📋 PLANNING | MVP #1. [phase-3c-a-compact-tool-result.md](plans/phase-3c-a-compact-tool-result.md)                                                                                                                                                   |
-| **Phase 3C-B**       | Priority-aware Trimming + Content-hash Dedup | 📋 PLANNING | MVP #1 (paralel 3C-A). [phase-3c-b-priority-aware-trimming.md](plans/phase-3c-b-priority-aware-trimming.md)                                                                                                                            |
+| **Phase 3C-A**       | Compact Tool Result (deterministic per-tool) | ✅ DONE     | MVP #1. [phase-3c-a-compact-tool-result.md](plans/phase-3c-a-compact-tool-result.md)                                                                                                                                                   |
+| **Phase 3C-B**       | Priority-aware Trimming + Content-hash Dedup | ✅ DONE     | MVP #1 (paralel 3C-A). [phase-3c-b-priority-aware-trimming.md](plans/phase-3c-b-priority-aware-trimming.md)                                                                                                                            |
 | **Phase 3C-C**       | Safe Exact Tool Cache + Typed Runtime Facts  | 📋 PLANNING | Setelah Wave 1 stabil. [phase-3c-c-safe-cache-typed-facts.md](plans/phase-3c-c-safe-cache-typed-facts.md)                                                                                                                              |
 | **Phase 3C-D**       | Provider Prompt Cache Telemetry              | 📋 PLANNING | Independen — observability layer. [phase-3c-d-provider-kv-telemetry.md](plans/phase-3c-d-provider-kv-telemetry.md)                                                                                                                     |
 | **Phase 3D**         | Git Verification Governor                    | ✅ DONE     | Commit `318c5b3` — `gitShow`/`gitCompare` tools, dynamic tool exposure via `GIT_MUTATION_VERIFICATION_TOOL_NAMES`, `hasReadOnlyGitIntent()`, system prompt guidance. Pendekatan: tool exposure + prompt, bukan separate governor file. |
@@ -182,8 +182,8 @@ Phase 3C original di-split menjadi 4 sub-phase setelah architecture review (22 J
 
 | Sub-phase                                             | Status      | Prioritas                   | Referensi                                                                            |
 | ----------------------------------------------------- | ----------- | --------------------------- | ------------------------------------------------------------------------------------ |
-| **3C-A** Compact Tool Result (deterministic per-tool) | 📋 PLANNING | **MVP #1**                  | [phase-3c-a-compact-tool-result.md](plans/phase-3c-a-compact-tool-result.md)         |
-| **3C-B** Priority-aware Trimming + Content-hash Dedup | 📋 PLANNING | **MVP #1** (paralel 3C-A)   | [phase-3c-b-priority-aware-trimming.md](plans/phase-3c-b-priority-aware-trimming.md) |
+| **3C-A** Compact Tool Result (deterministic per-tool) | ✅ DONE     | **MVP #1**                  | [phase-3c-a-compact-tool-result.md](plans/phase-3c-a-compact-tool-result.md)         |
+| **3C-B** Priority-aware Trimming + Content-hash Dedup | ✅ DONE     | **MVP #1** (paralel 3C-A)   | [phase-3c-b-priority-aware-trimming.md](plans/phase-3c-b-priority-aware-trimming.md) |
 | **3C-C** Safe Exact Tool Cache + Typed Runtime Facts  | 📋 PLANNING | Wave 2 (setelah MVP stabil) | [phase-3c-c-safe-cache-typed-facts.md](plans/phase-3c-c-safe-cache-typed-facts.md)   |
 | **3C-D** Provider Prompt Cache Telemetry              | 📋 PLANNING | Wave 3 (independen)         | [phase-3c-d-provider-kv-telemetry.md](plans/phase-3c-d-provider-kv-telemetry.md)     |
 

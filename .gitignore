@@ -17,6 +17,10 @@ release
 *.sln
 *.sw?
 .kiro/
+.kimchi/
+.cursor/
+.commandcode/
+.mimocode/
 
 # Logs
 *.log*
