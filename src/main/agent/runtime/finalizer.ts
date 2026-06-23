@@ -18,6 +18,7 @@ import type { AgentExecutionContext } from './context'
 import { stripDsml } from '../../providers/agentrouter-sanitize'
 import { getCoverageSummary, getUnresolvedTargets, formatCoverageNotice } from '../governor'
 import { requiresWorkspaceMutation } from '../governor/tool-capability'
+import { normalizeRichVisualOutput } from '../../../../packages/shared/src/visual-output-normalizer'
 
 export interface FinalizeExecutionInput {
   context: AgentExecutionContext
@@ -121,7 +122,7 @@ export async function finalizeAgentExecution({
     throw new Error('Agent execution cancelled by user')
   }
 
-  const cleanedFinalText = stripDsml(finalResponseObj.text || '').trim()
+  const cleanedFinalText = normalizeRichVisualOutput(stripDsml(finalResponseObj.text || '')).trim()
   context.fullResponse =
     cleanedFinalText ||
     buildEmptyResponseFallback({

@@ -47,7 +47,7 @@ export function StandardCodeBlock({ inline, className, children }: StandardCodeB
 
   if (!isCodeOrConfig) {
     return (
-      <div className="group/code my-4 w-full overflow-hidden rounded-lg border border-code-border/80 bg-code/50">
+      <div className="group/code my-4 w-full overflow-hidden rounded-lg border border-code-border/80 bg-code">
         <div className="flex items-center justify-between border-b border-code-border/60 bg-foreground/[0.03] px-3 py-1.5">
           <span className="font-mono text-[10px] font-medium uppercase tracking-wide text-muted-foreground select-none">
             {language || 'text'}

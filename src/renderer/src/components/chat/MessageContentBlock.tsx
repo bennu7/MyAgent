@@ -356,7 +356,7 @@ export const MessageContentBlock = React.memo(
       <div
         className={`text-sm leading-relaxed warp-break-words [word-break:break-word] ${
           msg.role === 'user'
-            ? 'w-full px-4 py-3 rounded-2xl rounded-br-md bg-foreground/[0.05] text-foreground border border-border/60'
+            ? 'w-full px-4 py-3 rounded-2xl rounded-br-md text-foreground border border-user-bubble-border'
             : 'w-full text-foreground'
         } ${msg.isCompacted ? 'opacity-75' : ''} ${
           msg.role === 'user' && msg.isCompacted ? 'border-dashed' : ''

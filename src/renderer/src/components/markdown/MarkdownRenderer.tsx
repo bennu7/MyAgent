@@ -8,6 +8,7 @@ import { StandardCodeBlock } from './StandardCodeBlock'
 import { RichFenceBlock } from './RichFenceBlock'
 import { extractRichFenceStates } from '../../lib/rich-preview/rich-fence-state'
 import { renderFileIcon } from '../../lib/file-icons'
+import { normalizeRichVisualOutput } from '../../../../../packages/shared/src/visual-output-normalizer'
 
 export interface MarkdownRendererProps {
   content: string
@@ -68,6 +69,7 @@ function MarkdownCodeRenderer({ node, inline, className, children }: any): React
         source={codeString}
         isStreaming={isStreaming}
         isFenceComplete={!isStreaming || fenceState?.isComplete === true}
+        visualState={fenceState?.visualState}
       >
         <StandardCodeBlock inline={inline} className={className}>
           {children}
@@ -242,7 +244,8 @@ export const MarkdownRenderer = memo(function MarkdownRenderer({
   isStreaming = false
 }: MarkdownRendererProps) {
   const normalizedContent = useMemo(() => {
-    const withShortFences = normalizeShortPathFences(content)
+    const withRichVisualRecovery = normalizeRichVisualOutput(content)
+    const withShortFences = normalizeShortPathFences(withRichVisualRecovery)
     return withShortFences.replace(/@\[([^\]]+)\]/g, (_, path) => {
       const basename = path.split(/[/\\]/).pop() || path
       return `[${basename}](mention://${path})`

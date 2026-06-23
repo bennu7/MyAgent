@@ -1,12 +1,16 @@
+import {
+  extractRichVisualLanguage,
+  normalizeRichVisualOutput
+} from '../../../../../packages/shared/src/visual-output-normalizer'
+
 export interface RichFenceState {
   id: string
   language: 'mermaid' | 'chart' | 'chartjs'
   isComplete: boolean
   startLine: number
   endLine?: number
+  visualState: 'partial_streaming_visual' | 'recovering_visual'
 }
-
-const RICH_FENCE_LANGUAGES = new Set<RichFenceState['language']>(['mermaid', 'chart', 'chartjs'])
 
 /**
  * Resolves completion state for rich-preview fences in Markdown source order.
@@ -25,7 +29,7 @@ export function extractRichFenceStates(content: string): RichFenceState[] {
       }
     | undefined
 
-  const lines = content.split(/\r?\n/)
+  const lines = normalizeRichVisualOutput(content).split(/\r?\n/)
 
   for (let lineIndex = 0; lineIndex < lines.length; lineIndex += 1) {
     const line = lines[lineIndex]
@@ -41,6 +45,7 @@ export function extractRichFenceStates(content: string): RichFenceState[] {
         if (activeFence.richStateIndex !== null) {
           states[activeFence.richStateIndex].isComplete = true
           states[activeFence.richStateIndex].endLine = lineNumber
+          states[activeFence.richStateIndex].visualState = 'recovering_visual'
         }
         activeFence = undefined
       }
@@ -56,16 +61,17 @@ export function extractRichFenceStates(content: string): RichFenceState[] {
     // Backtick fence info strings cannot contain backticks under CommonMark.
     if (marker === '`' && info.includes('`')) continue
 
-    const language = info.split(/\s+/, 1)[0].toLowerCase()
-    const isRichLanguage = RICH_FENCE_LANGUAGES.has(language as RichFenceState['language'])
+    const language = extractRichVisualLanguage(info)
+    const isRichLanguage = Boolean(language)
     const richStateIndex = isRichLanguage ? states.length : null
 
-    if (isRichLanguage) {
+    if (language) {
       states.push({
         id: `${language}:${lineNumber}`,
-        language: language as RichFenceState['language'],
+        language,
         isComplete: false,
-        startLine: lineNumber
+        startLine: lineNumber,
+        visualState: 'partial_streaming_visual'
       })
     }
 

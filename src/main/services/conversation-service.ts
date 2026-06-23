@@ -8,6 +8,7 @@ import * as fs from 'fs'
 import { join } from 'path'
 import * as os from 'os'
 import { clampConversationSearchLimit, escapeConversationSearchQuery } from './conversation-search'
+import { normalizeRichVisualOutput } from '../../../packages/shared/src/visual-output-normalizer'
 
 export interface ConversationRow {
   id: string
@@ -116,6 +117,7 @@ export class ConversationService {
       })
     }
 
+    const normalizedContent = role === 'assistant' ? normalizeRichVisualOutput(content) : content
     const id = messageId ?? randomUUID()
     db.prepare(
       'INSERT INTO conversations (id, session_id, project_id, agent_id, role, content, input_tokens, output_tokens, is_summary, is_archived, duration_ms, reasoning, reasoning_parts, attachments, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)'
@@ -125,7 +127,7 @@ export class ConversationService {
       projectId,
       agentId,
       role,
-      content,
+      normalizedContent,
       inputTokens ?? null,
       outputTokens ?? null,
       isSummary ? 1 : 0,
@@ -135,7 +137,7 @@ export class ConversationService {
       serializeReasoningParts(reasoningParts ?? []) ?? null,
       processedAttachments ? JSON.stringify(processedAttachments) : null
     )
-    logConversationSave(projectId, agentId, id, role, content.length)
+    logConversationSave(projectId, agentId, id, role, normalizedContent.length)
     chatSessionService.touchSession(sessionId)
     return id
   }

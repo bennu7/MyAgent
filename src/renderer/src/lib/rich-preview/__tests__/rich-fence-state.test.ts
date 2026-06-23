@@ -8,7 +8,8 @@ describe('extractRichFenceStates', () => {
         id: 'mermaid:1',
         language: 'mermaid',
         isComplete: false,
-        startLine: 1
+        startLine: 1,
+        visualState: 'partial_streaming_visual'
       }
     ])
 
@@ -18,7 +19,8 @@ describe('extractRichFenceStates', () => {
         language: 'mermaid',
         isComplete: true,
         startLine: 1,
-        endLine: 4
+        endLine: 4,
+        visualState: 'recovering_visual'
       }
     ])
   })
@@ -40,13 +42,15 @@ describe('extractRichFenceStates', () => {
         language: 'mermaid',
         isComplete: true,
         startLine: 1,
-        endLine: 4
+        endLine: 4,
+        visualState: 'recovering_visual'
       },
       {
         id: 'chart:6',
         language: 'chart',
         isComplete: false,
-        startLine: 6
+        startLine: 6,
+        visualState: 'partial_streaming_visual'
       }
     ])
   })
@@ -69,7 +73,8 @@ describe('extractRichFenceStates', () => {
         language: 'chartjs',
         isComplete: true,
         startLine: 6,
-        endLine: 8
+        endLine: 8,
+        visualState: 'recovering_visual'
       }
     ])
   })
@@ -82,7 +87,8 @@ describe('extractRichFenceStates', () => {
         id: 'mermaid:1',
         language: 'mermaid',
         isComplete: false,
-        startLine: 1
+        startLine: 1,
+        visualState: 'partial_streaming_visual'
       }
     ])
   })
@@ -93,5 +99,58 @@ describe('extractRichFenceStates', () => {
     const afterAppend = extractRichFenceStates(`${completedFence}\n\nMore streamed explanation`)
 
     expect(afterAppend[0]).toEqual(beforeAppend[0])
+  })
+
+  it('recovers pseudo tool-call visual markup as a streaming visual candidate', () => {
+    const content = ['Intro', '<tool_call><function=mermaid>', 'flowchart TD', 'A --> B'].join('\n')
+
+    expect(extractRichFenceStates(content)).toEqual([
+      {
+        id: 'mermaid:2',
+        language: 'mermaid',
+        isComplete: false,
+        startLine: 2,
+        visualState: 'partial_streaming_visual'
+      }
+    ])
+  })
+
+  it('keeps multiple recovered visuals stable in source order', () => {
+    const content = [
+      'Penjelasan',
+      '<function=mermaid>',
+      'flowchart TD',
+      'A --> B',
+      '</function>',
+      '',
+      '<function=chart>',
+      'Intro chart',
+      '{',
+      '"version": 1,',
+      '"type": "bar",',
+      '"labels": [],',
+      '"datasets": []',
+      '}',
+      '</function>'
+    ].join('\n')
+
+    expect(extractRichFenceStates(content)).toEqual([
+      {
+        id: 'mermaid:2',
+        language: 'mermaid',
+        isComplete: true,
+        startLine: 2,
+        endLine: 5,
+        visualState: 'recovering_visual'
+      },
+      {
+        id: 'chart:7',
+        language: 'chart',
+        isComplete: true,
+        startLine: 7,
+        endLine: 14,
+        visualState: 'recovering_visual'
+      }
+    ])
   })
 })

@@ -1,8 +1,17 @@
-import React, { Suspense, memo, useCallback, useState } from 'react'
+import React, { Suspense, memo, useCallback, useEffect, useMemo, useState } from 'react'
+import { Loader2 } from 'lucide-react'
+import { RichPreviewShell } from '../rich-preview/RichPreviewShell'
+import { RichPreviewError } from '../rich-preview/RichPreviewError'
 
 // Lazy-load visualizers to keep initial chat rendering fast and lightweight
 const MermaidPreview = React.lazy(() => import('../rich-preview/MermaidPreview'))
 const ChartPreview = React.lazy(() => import('../rich-preview/ChartPreview'))
+
+type VisualRenderState =
+  | 'partial_streaming_visual'
+  | 'recovering_visual'
+  | 'rendered_visual'
+  | 'invalid_visual'
 
 interface RichFenceBlockProps {
   fenceId?: string
@@ -11,6 +20,62 @@ interface RichFenceBlockProps {
   children: React.ReactNode
   isStreaming?: boolean
   isFenceComplete?: boolean
+  visualState?: 'partial_streaming_visual' | 'recovering_visual'
+}
+
+function getInitialVisualState({
+  isStreaming,
+  isFenceComplete
+}: {
+  isStreaming: boolean
+  isFenceComplete: boolean
+}): VisualRenderState {
+  if (isStreaming && !isFenceComplete) return 'partial_streaming_visual'
+  return 'recovering_visual'
+}
+
+function RichVisualPlaceholder({
+  kind,
+  source,
+  state,
+  errorMessage
+}: {
+  kind: 'mermaid' | 'chart'
+  source: string
+  state: Exclude<VisualRenderState, 'rendered_visual'>
+  errorMessage?: string | null
+}) {
+  const label =
+    state === 'partial_streaming_visual'
+      ? 'Visual source is still streaming.'
+      : state === 'recovering_visual'
+        ? 'Recovering rich visual preview.'
+        : 'Visual source could not be rendered.'
+
+  return (
+    <RichPreviewShell
+      kind={kind}
+      source={source}
+      error={state === 'invalid_visual' ? { message: errorMessage || label } : null}
+    >
+      {state === 'invalid_visual' ? (
+        <RichPreviewError
+          code={kind === 'mermaid' ? 'MERMAID_RENDER_FAILED' : 'CHART_RENDER_FAILED'}
+          message={errorMessage || label}
+        />
+      ) : (
+        <div className="flex min-h-48 w-full flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-border bg-muted/20 px-6 py-8 text-center">
+          <Loader2 className="h-5 w-5 animate-spin text-accent" />
+          <p className="text-sm font-medium text-foreground">
+            {state === 'partial_streaming_visual'
+              ? 'Streaming visual preview'
+              : 'Preparing visual preview'}
+          </p>
+          <p className="max-w-md text-xs leading-5 text-muted-foreground">{label}</p>
+        </div>
+      )}
+    </RichPreviewShell>
+  )
 }
 
 /**
@@ -24,57 +89,66 @@ export const RichFenceBlock = memo(
     source,
     children,
     isStreaming = false,
-    isFenceComplete = true
+    isFenceComplete = true,
+    visualState
   }: RichFenceBlockProps) {
     const normalizedLanguage = language.toLowerCase().trim()
 
     const isMermaid = normalizedLanguage === 'mermaid'
     const isChart = normalizedLanguage === 'chart' || normalizedLanguage === 'chartjs'
+    const kind = isMermaid ? 'mermaid' : 'chart'
     const previewKey = `${fenceId ?? normalizedLanguage}:${source}`
-    const [readyPreviewKey, setReadyPreviewKey] = useState<string | null>(null)
+    const [renderState, setRenderState] = useState<VisualRenderState>(() =>
+      getInitialVisualState({ isStreaming, isFenceComplete })
+    )
+    const [errorMessage, setErrorMessage] = useState<string | null>(null)
+
+    useEffect(() => {
+      setRenderState(getInitialVisualState({ isStreaming, isFenceComplete }))
+      setErrorMessage(null)
+    }, [previewKey, isStreaming, isFenceComplete])
 
     const handlePreviewReady = useCallback(() => {
-      setReadyPreviewKey(previewKey)
-    }, [previewKey])
+      setErrorMessage(null)
+      setRenderState('rendered_visual')
+    }, [])
 
-    const handlePreviewError = useCallback(() => {
-      setReadyPreviewKey(previewKey)
-    }, [previewKey])
+    const handlePreviewError = useCallback((message?: string) => {
+      setErrorMessage(message || 'Visual renderer returned an unknown error.')
+      setRenderState('invalid_visual')
+    }, [])
 
     if (!isMermaid && !isChart) {
       return <>{children}</>
     }
 
-    const showStreamingBadge = isStreaming && !isFenceComplete
-    const shouldRenderPreview = isFenceComplete
-    const isPreviewReady = isFenceComplete && readyPreviewKey === previewKey
+    const shouldAttemptPreview = isFenceComplete || !isStreaming
+    const placeholderState = useMemo<Exclude<VisualRenderState, 'rendered_visual'>>(() => {
+      if (renderState === 'invalid_visual') return 'invalid_visual'
+      if (isStreaming && !isFenceComplete) return 'partial_streaming_visual'
+      if (visualState === 'partial_streaming_visual') return 'partial_streaming_visual'
+      return 'recovering_visual'
+    }, [renderState, isStreaming, isFenceComplete, visualState])
 
     return (
       <div className="relative w-full">
-        <div
-          className={`transition-opacity duration-200 motion-reduce:transition-none ${
-            isPreviewReady
-              ? 'pointer-events-none absolute inset-0 overflow-hidden opacity-0'
-              : 'relative opacity-100'
-          }`}
-          aria-hidden={isPreviewReady}
-        >
-          {children}
-          {showStreamingBadge && (
-            <span className="pointer-events-none absolute right-20 top-2 rounded-full border border-accent/25 bg-accent/10 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-accent animate-pulse">
-              Streaming...
-            </span>
-          )}
-        </div>
+        {renderState !== 'rendered_visual' && (
+          <RichVisualPlaceholder
+            kind={kind}
+            source={source}
+            state={placeholderState}
+            errorMessage={errorMessage}
+          />
+        )}
 
-        {shouldRenderPreview && (
+        {shouldAttemptPreview && (
           <div
             className={`transition-opacity duration-200 motion-reduce:transition-none ${
-              isPreviewReady
+              renderState === 'rendered_visual'
                 ? 'relative opacity-100'
                 : 'pointer-events-none absolute inset-0 overflow-hidden opacity-0'
             }`}
-            aria-hidden={!isPreviewReady}
+            aria-hidden={renderState !== 'rendered_visual'}
           >
             <Suspense fallback={null}>
               {isMermaid ? (
@@ -97,13 +171,13 @@ export const RichFenceBlock = memo(
     )
   },
   (prevProps, nextProps) => {
-    // Source changes cover the streaming code child, so its React node identity can be ignored.
     return (
       prevProps.source === nextProps.source &&
       prevProps.fenceId === nextProps.fenceId &&
       prevProps.isStreaming === nextProps.isStreaming &&
       prevProps.isFenceComplete === nextProps.isFenceComplete &&
-      prevProps.language === nextProps.language
+      prevProps.language === nextProps.language &&
+      prevProps.visualState === nextProps.visualState
     )
   }
 )

@@ -18,10 +18,11 @@ interface Props {
 
 /**
  * Shared column width so user bubbles, AI content, and the agent timeline all
- * line up vertically. Narrower reading column for a cozier chat feel.
+ * line up vertically. Comfortable reading width that still leaves breathing
+ * room on ultrawide screens.
  */
-const CONTENT_COLUMN_CLASS = 'max-w-[40rem]'
-const MESSAGE_ROW_CLASS = 'max-w-3xl mx-auto min-w-0 w-full'
+const CONTENT_COLUMN_CLASS = 'max-w-[44rem]'
+const MESSAGE_ROW_CLASS = 'max-w-5xl mx-auto min-w-0 w-full'
 
 const MessageItem = memo(
   function MessageItem({
@@ -153,7 +154,7 @@ const MessageItem = memo(
         <div
           className={`group flex min-w-0 flex-col ${
             msg.role === 'user'
-              ? `${isEditing ? 'w-full' : 'max-w-md'} items-end`
+              ? `${isEditing ? 'w-full' : 'max-w-lg'} items-end`
               : `w-full ${CONTENT_COLUMN_CLASS} items-start`
           }`}
         >

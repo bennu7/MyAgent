@@ -30,6 +30,9 @@
   --primary: hsl(221 83% 53%);
   --primary-foreground: hsl(0 0% 100%);
 
+  --user-bubble: hsl(217 50% 95%);
+  --user-bubble-border: hsl(217 60% 65%);
+
   --secondary: hsl(37 12% 92%);
   --secondary-foreground: hsl(30 15% 12%);
 
@@ -98,6 +101,9 @@
   --primary: hsl(217 91% 60%);
   --primary-foreground: hsl(240 10% 4%);
 
+  --user-bubble: hsl(217 30% 11%);
+  --user-bubble-border: hsl(217 55% 55%);
+
   --secondary: hsl(240 4% 16%);
   --secondary-foreground: hsl(240 5% 96%);
 
@@ -159,6 +165,9 @@
 
   --primary: hsl(199 89% 58%);
   --primary-foreground: hsl(220 18% 10%);
+
+  --user-bubble: hsl(199 30% 14%);
+  --user-bubble-border: hsl(199 60% 55%);
 
   --secondary: hsl(220 14% 20%);
   --secondary-foreground: hsl(210 20% 92%);
