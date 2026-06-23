@@ -1,9 +1,8 @@
 import React, { memo, useState, useCallback, useMemo } from 'react'
 import { Message, ToolCall, ImageAttachment } from '@renderer/types/chat'
-import ToolCallsAccordion from '../ToolCallsAccordion'
 import SubtaskProgress from './SubtaskProgress'
 import { MessageSummaryBlock } from './MessageSummaryBlock'
-import { MessageReasoningBlock } from './MessageReasoningBlock'
+import { AgentTimeline } from './AgentTimeline'
 import { MessageContentBlock } from './MessageContentBlock'
 import { MessageActions } from './MessageActions'
 
@@ -16,6 +15,13 @@ interface Props {
   onPreviewImage?: (src: string, alt?: string) => void
   projectPath?: string
 }
+
+/**
+ * Shared column width so user bubbles, AI content, and the agent timeline all
+ * line up vertically. Narrower reading column for a cozier chat feel.
+ */
+const CONTENT_COLUMN_CLASS = 'max-w-[40rem]'
+const MESSAGE_ROW_CLASS = 'max-w-3xl mx-auto min-w-0 w-full'
 
 const MessageItem = memo(
   function MessageItem({
@@ -76,132 +82,120 @@ const MessageItem = memo(
       return <MessageSummaryBlock msg={msg} />
     }
 
+    // Tool messages render inline as small status pills, sharing the column width.
+    if (msg.role === 'tool') {
+      return (
+        <div id={`msg-${msg.id}`} data-role={msg.role} className={`flex ${MESSAGE_ROW_CLASS}`}>
+          <div className={CONTENT_COLUMN_CLASS}>
+            <div className="rounded-lg border border-border/60 bg-foreground/[0.03] px-3 py-2 text-xs">
+              <div className="flex items-center gap-2">
+                {msg.toolStatus === 'executing' ? (
+                  <span className="size-1.5 rounded-full bg-warning animate-pulse" aria-hidden />
+                ) : (
+                  <span className="size-1.5 rounded-full bg-success" aria-hidden />
+                )}
+                <span className="font-mono font-medium text-foreground">{msg.toolName}</span>
+                <span className="text-muted-foreground/80">
+                  {msg.toolStatus === 'executing' ? 'running' : 'done'}
+                </span>
+                <span className="ml-auto shrink-0 text-[10px] tabular-nums text-muted-foreground/60">
+                  step {msg.step}
+                </span>
+              </div>
+              {msg.toolArgs && (
+                <div className="mt-1 truncate font-mono text-[10px] text-muted-foreground/70">
+                  {JSON.stringify(msg.toolArgs)}
+                </div>
+              )}
+              {msg.toolStatus === 'completed' && msg.content && (
+                <details className="mt-1.5">
+                  <summary className="cursor-pointer text-muted-foreground hover:text-foreground">
+                    Show result
+                  </summary>
+                  <pre className="mt-1 max-h-32 overflow-auto rounded-md bg-foreground/[0.04] p-2 text-[10px] text-foreground/90">
+                    {msg.content}
+                  </pre>
+                </details>
+              )}
+            </div>
+          </div>
+        </div>
+      )
+    }
+
+    const hasReasoning =
+      msg.role === 'assistant' &&
+      ((msg.reasoningParts && msg.reasoningParts.length > 0) || msg.reasoning)
+    const hasToolCalls = msg.role === 'assistant' && toolCalls && toolCalls.length > 0
+    const hasSubtasks = msg.role === 'assistant' && msg.subtasks && msg.subtasks.length > 0
+
+    const reasoningParts =
+      msg.reasoningParts ||
+      (msg.reasoning
+        ? [
+            {
+              id: 'legacy-reasoning',
+              step: 0,
+              kind: 'provider_reasoning' as const,
+              content: msg.reasoning
+            }
+          ]
+        : [])
+
     return (
       <div
         id={`msg-${msg.id}`}
         data-role={msg.role}
-        className={`flex max-w-6xl mx-auto min-w-0 ${msg.role === 'user' ? 'justify-end' : 'justify-start'} w-full`}
+        className={`flex ${MESSAGE_ROW_CLASS} px-1 ${
+          msg.role === 'user' ? 'justify-end' : 'justify-start'
+        }`}
       >
-        {msg.role === 'tool' ? (
-          <div className="max-w-[80%] rounded-lg border border-border/60 bg-foreground/[0.03] px-3 py-2 text-xs">
-            <div className="flex items-center gap-2">
-              {msg.toolStatus === 'executing' ? (
-                <span className="size-1.5 rounded-full bg-warning animate-pulse" aria-hidden />
-              ) : (
-                <span className="size-1.5 rounded-full bg-success" aria-hidden />
-              )}
-              <span className="font-mono font-medium text-foreground">{msg.toolName}</span>
-              <span className="text-muted-foreground/80">
-                {msg.toolStatus === 'executing' ? 'running' : 'done'}
-              </span>
-              <span className="ml-auto shrink-0 text-[10px] tabular-nums text-muted-foreground/60">
-                step {msg.step}
-              </span>
+        <div
+          className={`group flex min-w-0 flex-col ${
+            msg.role === 'user'
+              ? `${isEditing ? 'w-full' : 'max-w-md'} items-end`
+              : `w-full ${CONTENT_COLUMN_CLASS} items-start`
+          }`}
+        >
+          {/* Unified thinking + tool calls timeline for assistant messages */}
+          {msg.role === 'assistant' && (hasReasoning || hasToolCalls) && (
+            <div className="w-full mb-1">
+              <AgentTimeline
+                reasoningParts={reasoningParts}
+                toolCalls={toolCalls ?? []}
+                isThinking={isStreaming && !msg.content.trim()}
+                isStreaming={isStreaming}
+                responseDurationMs={msg.responseDurationMs}
+              />
             </div>
-            {msg.toolArgs && (
-              <div className="mt-1 truncate font-mono text-[10px] text-muted-foreground/70">
-                {JSON.stringify(msg.toolArgs)}
-              </div>
-            )}
-            {msg.toolStatus === 'completed' && msg.content && (
-              <details className="mt-1.5">
-                <summary className="cursor-pointer text-muted-foreground hover:text-foreground">
-                  Show result
-                </summary>
-                <pre className="mt-1 max-h-32 overflow-auto rounded-md bg-foreground/[0.04] p-2 text-[10px] text-foreground/90">
-                  {msg.content}
-                </pre>
-              </details>
-            )}
-          </div>
-        ) : (
-          <div
-            className={`group flex flex-col gap-1 min-w-0 ${
-              msg.role === 'user'
-                ? `${isEditing ? 'w-full' : 'max-w-[80%]'} items-start`
-                : 'w-full max-w-[88rem] self-center items-start'
-            }`}
-          >
-            {msg.role === 'assistant' &&
-              ((msg.reasoningParts && msg.reasoningParts.length > 0) || msg.reasoning) && (
-                <MessageReasoningBlock
-                  reasoningParts={
-                    msg.reasoningParts || [
-                      {
-                        id: 'legacy-reasoning',
-                        step: 0,
-                        kind: 'provider_reasoning',
-                        content: msg.reasoning || ''
-                      }
-                    ]
-                  }
-                  isThinking={isStreaming && !msg.content.trim()}
-                  toolCallCount={toolCalls?.length ?? 0}
-                  responseDurationMs={msg.responseDurationMs}
-                />
-              )}
+          )}
 
-            {msg.role === 'assistant' && toolCalls && toolCalls.length > 0 && (
-              <ToolCallsAccordion toolCalls={toolCalls} isStreaming={isStreaming} />
-            )}
+          {hasSubtasks && <SubtaskProgress subtasks={msg.subtasks!} />}
 
-            {msg.role === 'assistant' && msg.subtasks && msg.subtasks.length > 0 && (
-              <SubtaskProgress subtasks={msg.subtasks} />
-            )}
+          <MessageContentBlock
+            msg={msg}
+            isLoading={isLoading}
+            isStreaming={isStreaming}
+            isEditing={isEditing}
+            editText={editText}
+            setEditText={setEditText}
+            editAttachments={editAttachments}
+            setEditAttachments={setEditAttachments}
+            handleCancelEdit={handleCancelEdit}
+            handleSaveEdit={handleSaveEdit}
+            onPreviewImage={onPreviewImage}
+            projectPath={projectPath}
+          />
 
-            {msg.role === 'assistant' ? (
-              <div className="w-full max-w-[46rem]">
-                <MessageContentBlock
-                  msg={msg}
-                  isLoading={isLoading}
-                  isStreaming={isStreaming}
-                  isEditing={isEditing}
-                  editText={editText}
-                  setEditText={setEditText}
-                  editAttachments={editAttachments}
-                  setEditAttachments={setEditAttachments}
-                  handleCancelEdit={handleCancelEdit}
-                  handleSaveEdit={handleSaveEdit}
-                  onPreviewImage={onPreviewImage}
-                  projectPath={projectPath}
-                />
-                {!isEditing && (
-                  <MessageActions
-                    msg={msg}
-                    isLoading={isLoading}
-                    onEditMessage={onEditMessage}
-                    onStartEdit={handleStartEdit}
-                  />
-                )}
-              </div>
-            ) : (
-              <>
-                <MessageContentBlock
-                  msg={msg}
-                  isLoading={isLoading}
-                  isStreaming={isStreaming}
-                  isEditing={isEditing}
-                  editText={editText}
-                  setEditText={setEditText}
-                  editAttachments={editAttachments}
-                  setEditAttachments={setEditAttachments}
-                  handleCancelEdit={handleCancelEdit}
-                  handleSaveEdit={handleSaveEdit}
-                  onPreviewImage={onPreviewImage}
-                  projectPath={projectPath}
-                />
-                {!isEditing && (
-                  <MessageActions
-                    msg={msg}
-                    isLoading={isLoading}
-                    onEditMessage={onEditMessage}
-                    onStartEdit={handleStartEdit}
-                  />
-                )}
-              </>
-            )}
-          </div>
-        )}
+          {!isEditing && (
+            <MessageActions
+              msg={msg}
+              isLoading={isLoading}
+              onEditMessage={onEditMessage}
+              onStartEdit={handleStartEdit}
+            />
+          )}
+        </div>
       </div>
     )
   },

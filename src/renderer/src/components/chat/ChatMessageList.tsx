@@ -107,7 +107,7 @@ const ChatMessageList = memo(function ChatMessageList({
       key={activeProjectId ?? 'no-project'}
       ref={scrollContainerRef}
       onScroll={onScroll}
-      className="flex-1 space-y-5 overflow-y-auto px-3 pt-4 sm:px-5 lg:px-6"
+      className="flex-1 space-y-4 overflow-y-auto px-3 pt-4 sm:px-5 lg:px-6"
       style={{ willChange: 'transform' }}
     >
       {messages.length === 0 && !isSearchActive && (
@@ -178,8 +178,8 @@ const ChatMessageList = memo(function ChatMessageList({
       ))}
 
       {queuedMessage && !isShowingSearchResults && (
-        <div className="flex justify-end max-w-[72rem] mx-auto w-full">
-          <div className="max-w-[80%] px-4 py-3 rounded-2xl rounded-br-md bg-accent/5 text-accent-foreground border border-accent/20 flex flex-col gap-1.5 shadow-sm animate-in fade-in slide-in-from-bottom-2 duration-200">
+        <div className="flex justify-end max-w-3xl mx-auto w-full px-1">
+          <div className="max-w-md w-full px-4 py-3 rounded-2xl rounded-br-md bg-accent/5 text-accent-foreground border border-accent/20 flex flex-col gap-1.5 shadow-sm animate-in fade-in slide-in-from-bottom-2 duration-200">
             <div className="flex items-center justify-between gap-4 select-none">
               <div className="flex items-center gap-1.5 text-[10px] font-semibold text-accent uppercase tracking-wider">
                 <span className="w-1.5 h-1.5 rounded-full bg-accent animate-pulse" />
@@ -215,8 +215,8 @@ const ChatMessageList = memo(function ChatMessageList({
       )}
 
       {isLoading && !isShowingSearchResults && (
-        <div className="flex justify-start max-w-[72rem] mx-auto w-full">
-          <div className="flex items-center gap-1.5 text-muted-foreground">
+        <div className="flex justify-start max-w-3xl mx-auto w-full px-1">
+          <div className="max-w-[40rem] flex items-center gap-1.5 text-muted-foreground">
             <span className="size-1.5 rounded-full bg-muted-foreground/50 animate-pulse" />
             <span
               className="size-1.5 rounded-full bg-muted-foreground/50 animate-pulse"
