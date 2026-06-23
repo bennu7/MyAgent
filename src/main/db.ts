@@ -358,6 +358,15 @@ export function initDb(): void {
             OR tools LIKE '%"executeCommand"%'
           );
       `
+    },
+    {
+      name: '024_add_model_provider_to_conversations',
+      sql: `
+        ALTER TABLE conversations ADD COLUMN model_id TEXT;
+        ALTER TABLE conversations ADD COLUMN provider_id TEXT;
+        CREATE INDEX IF NOT EXISTS idx_conversations_model ON conversations(model_id);
+        CREATE INDEX IF NOT EXISTS idx_conversations_provider ON conversations(provider_id);
+      `
     }
   ]
 

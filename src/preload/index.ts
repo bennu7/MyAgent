@@ -151,6 +151,26 @@ const api = {
       ipcRenderer.invoke('token:get-session-base-size', params),
     estimate: (text: string) => ipcRenderer.invoke('token:estimate', text)
   },
+  tokenUsage: {
+    getSummary: (filters?: { startDate?: string; endDate?: string; projectId?: string }) =>
+      ipcRenderer.invoke('token-usage:summary', filters),
+    getByProject: (filters?: { startDate?: string; endDate?: string; projectId?: string }) =>
+      ipcRenderer.invoke('token-usage:by-project', filters),
+    getBySession: (filters?: {
+      startDate?: string
+      endDate?: string
+      projectId?: string
+      limit?: number
+    }) => ipcRenderer.invoke('token-usage:by-session', filters),
+    getDailyUsage: (filters?: { startDate?: string; endDate?: string; projectId?: string }) =>
+      ipcRenderer.invoke('token-usage:daily', filters),
+    getByModel: (filters?: { startDate?: string; endDate?: string; projectId?: string }) =>
+      ipcRenderer.invoke('token-usage:by-model', filters),
+    getByProvider: (filters?: { startDate?: string; endDate?: string; projectId?: string }) =>
+      ipcRenderer.invoke('token-usage:by-provider', filters),
+    getByModelProvider: (filters?: { startDate?: string; endDate?: string; projectId?: string }) =>
+      ipcRenderer.invoke('token-usage:by-model-provider', filters)
+  },
   project: {
     list: () => ipcRenderer.invoke('project:list'),
     create: (data: { id: string; name: string; path: string }) =>

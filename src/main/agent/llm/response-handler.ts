@@ -96,7 +96,9 @@ export function saveAssistantRunAndEmitEnd(
       reasoning: fullReasoning || undefined,
       reasoningParts: context.reasoningParts,
       toolCalls: toolCallsToSave,
-      isArchived: context.isWorker
+      isArchived: context.isWorker,
+      modelId: context.selectedModel || undefined,
+      providerId: context.providerId || undefined
     })
   }
 

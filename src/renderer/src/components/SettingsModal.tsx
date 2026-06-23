@@ -7,6 +7,7 @@ import TerminalSettings from './settings/TerminalSettings'
 import PermissionsSettings from './settings/PermissionsSettings'
 import RoutingSettings from './settings/RoutingSettings'
 import ModelFallbackSettings from './settings/ModelFallbackSettings'
+import TokenUsageSettings from './settings/TokenUsageSettings'
 import {
   Palette,
   Bot,
@@ -16,6 +17,7 @@ import {
   ShieldCheck,
   Shuffle,
   LifeBuoy,
+  BarChart3,
   type LucideIcon
 } from 'lucide-react'
 
@@ -31,6 +33,7 @@ type MenuId =
   | 'permissions'
   | 'routing'
   | 'model-fallback'
+  | 'token-usage'
 
 interface MenuItem {
   id: MenuId
@@ -49,6 +52,7 @@ const MENU_ITEMS: MenuItem[] = [
     title: 'Model Fallback Settings',
     icon: LifeBuoy
   },
+  { id: 'token-usage', label: 'Token Usage', title: 'Token Usage', icon: BarChart3 },
   { id: 'mcp-tools', label: 'MCP Tools', title: 'MCP & Search Tools', icon: Plug },
   { id: 'terminal', label: 'Terminal', title: 'Terminal', icon: Terminal },
   { id: 'permissions', label: 'Permissions', title: 'Agent Permissions', icon: ShieldCheck }
@@ -148,6 +152,7 @@ export default function SettingsModal({ onClose }: Props): React.JSX.Element {
             {activeMenu === 'mcp-tools' && <MCPToolsSettings />}
             {activeMenu === 'terminal' && <TerminalSettings />}
             {activeMenu === 'permissions' && <PermissionsSettings />}
+            {activeMenu === 'token-usage' && <TokenUsageSettings />}
           </div>
         </div>
       </div>

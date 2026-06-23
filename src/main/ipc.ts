@@ -18,6 +18,7 @@ import { registerConversationIpcHandlers } from './ipc/conversation-ipc'
 import { registerAgentIpcHandlers } from './ipc/agent-ipc'
 import { registerExportIpcHandlers } from './ipc/export-ipc'
 import { registerWorkspaceIpcHandlers } from './ipc/workspace-ipc'
+import { registerTokenUsageIpcHandlers } from './ipc/token-usage-ipc'
 
 import { buildSystemPrompt } from './services/system-prompt-service'
 import { rehydrateHistory, loadAvailableModels, summarizeRows } from './agent'
@@ -61,4 +62,5 @@ export function registerIpcHandlers(): void {
   })
   registerAgentIpcHandlers()
   registerWorkspaceIpcHandlers()
+  registerTokenUsageIpcHandlers()
 }

@@ -45,6 +45,8 @@ export interface SaveMessageInput {
   reasoning?: string
   reasoningParts?: ReasoningDisplayPart[]
   attachments?: any[]
+  modelId?: string
+  providerId?: string
 }
 
 export interface SaveToolCallInput {
@@ -84,7 +86,9 @@ export class ConversationService {
     messageId,
     reasoning,
     reasoningParts,
-    attachments
+    attachments,
+    modelId,
+    providerId
   }: SaveMessageInput): string {
     let processedAttachments = attachments
     if (attachments && Array.isArray(attachments)) {
@@ -120,7 +124,7 @@ export class ConversationService {
     const normalizedContent = role === 'assistant' ? normalizeRichVisualOutput(content) : content
     const id = messageId ?? randomUUID()
     db.prepare(
-      'INSERT INTO conversations (id, session_id, project_id, agent_id, role, content, input_tokens, output_tokens, is_summary, is_archived, duration_ms, reasoning, reasoning_parts, attachments, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)'
+      'INSERT INTO conversations (id, session_id, project_id, agent_id, role, content, input_tokens, output_tokens, is_summary, is_archived, duration_ms, reasoning, reasoning_parts, attachments, model_id, provider_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)'
     ).run(
       id,
       sessionId,
@@ -135,7 +139,9 @@ export class ConversationService {
       durationMs ?? null,
       reasoning ?? null,
       serializeReasoningParts(reasoningParts ?? []) ?? null,
-      processedAttachments ? JSON.stringify(processedAttachments) : null
+      processedAttachments ? JSON.stringify(processedAttachments) : null,
+      modelId ?? null,
+      providerId ?? null
     )
     logConversationSave(projectId, agentId, id, role, normalizedContent.length)
     chatSessionService.touchSession(sessionId)
@@ -158,6 +164,8 @@ export class ConversationService {
     durationMs,
     reasoning,
     reasoningParts,
+    modelId,
+    providerId,
     toolCalls
   }: SaveAssistantRunInput): string {
     const assistantId = randomUUID()
@@ -173,7 +181,9 @@ export class ConversationService {
         durationMs,
         messageId: assistantId,
         reasoning,
-        reasoningParts
+        reasoningParts,
+        modelId,
+        providerId
       })
 
       const insertToolCall = db.prepare(`

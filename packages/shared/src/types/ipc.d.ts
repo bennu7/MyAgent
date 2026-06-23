@@ -259,6 +259,121 @@ export interface IpcApi {
     }>
     estimate: (text: string) => Promise<{ success: boolean; tokens: number }>
   }
+  tokenUsage: {
+    getSummary: (filters?: {
+      startDate?: string
+      endDate?: string
+      projectId?: string
+    }) => Promise<{
+      success: boolean
+      data?: {
+        inputTokens: number
+        outputTokens: number
+        totalTokens: number
+        messageCount: number
+        sessionCount: number
+        projectCount: number
+      }
+      error?: string
+    }>
+    getByProject: (filters?: {
+      startDate?: string
+      endDate?: string
+      projectId?: string
+    }) => Promise<{
+      success: boolean
+      data?: Array<{
+        projectId: string
+        projectName: string
+        inputTokens: number
+        outputTokens: number
+        totalTokens: number
+        messageCount: number
+      }>
+      error?: string
+    }>
+    getBySession: (filters?: {
+      startDate?: string
+      endDate?: string
+      projectId?: string
+      limit?: number
+    }) => Promise<{
+      success: boolean
+      data?: Array<{
+        sessionId: string
+        sessionTitle: string
+        projectId: string
+        projectName: string
+        inputTokens: number
+        outputTokens: number
+        totalTokens: number
+        messageCount: number
+        lastUsedAt: string
+      }>
+      error?: string
+    }>
+    getDailyUsage: (filters?: {
+      startDate?: string
+      endDate?: string
+      projectId?: string
+    }) => Promise<{
+      success: boolean
+      data?: Array<{
+        date: string
+        inputTokens: number
+        outputTokens: number
+        totalTokens: number
+        messageCount: number
+      }>
+      error?: string
+    }>
+    getByModel: (filters?: {
+      startDate?: string
+      endDate?: string
+      projectId?: string
+    }) => Promise<{
+      success: boolean
+      data?: Array<{
+        modelId: string
+        inputTokens: number
+        outputTokens: number
+        totalTokens: number
+        messageCount: number
+      }>
+      error?: string
+    }>
+    getByProvider: (filters?: {
+      startDate?: string
+      endDate?: string
+      projectId?: string
+    }) => Promise<{
+      success: boolean
+      data?: Array<{
+        providerId: string
+        inputTokens: number
+        outputTokens: number
+        totalTokens: number
+        messageCount: number
+      }>
+      error?: string
+    }>
+    getByModelProvider: (filters?: {
+      startDate?: string
+      endDate?: string
+      projectId?: string
+    }) => Promise<{
+      success: boolean
+      data?: Array<{
+        modelId: string
+        providerId: string
+        inputTokens: number
+        outputTokens: number
+        totalTokens: number
+        messageCount: number
+      }>
+      error?: string
+    }>
+  }
   project: {
     list: () => Promise<
       Array<{ id: string; name: string; path: string; created_at: string; updated_at: string }>
