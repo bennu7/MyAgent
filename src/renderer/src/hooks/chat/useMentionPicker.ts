@@ -1,5 +1,6 @@
 import { useState, useEffect, useMemo, useRef, useCallback } from 'react'
 import { getCaretCoordinates } from '../../lib/caret-position'
+import { fuzzyMatchIndices, fuzzyScore } from '../../lib/mention-search'
 
 export interface MentionItem {
   name: string
@@ -115,28 +116,37 @@ export function useMentionPicker({
     checkMentionTrigger()
   }, [value, checkMentionTrigger])
 
-  // Filter items based on query — computed inline, no useEffect needed
+  // Filter items based on query — computed inline, no useEffect needed.
+  // Uses fuzzy matching so partial typing like "homecom" still surfaces
+  // "home.component.html" via subsequence matching across separators.
   const filteredItems = useMemo(() => {
     if (!enabled || !isOpen) return []
 
-    const lowerQuery = query.toLowerCase()
-    if (!lowerQuery) {
+    if (!query) {
       return allItems.slice(0, 50)
     }
 
-    // Score and filter
+    // Score against the file name first (stronger signal) then the full path.
     return allItems
       .map((item) => {
-        const pathLower = item.relativePath.toLowerCase()
-        const nameLower = item.name.toLowerCase()
-        let score = 0
+        const nameIndices = fuzzyMatchIndices(query, item.name)
+        const pathIndices =
+          item.relativePath !== item.name ? fuzzyMatchIndices(query, item.relativePath) : []
 
-        if (nameLower.startsWith(lowerQuery)) {
-          score = 100 // exact match at start of file name
-        } else if (nameLower.includes(lowerQuery)) {
-          score = 50 // match in file name
-        } else if (pathLower.includes(lowerQuery)) {
-          score = 10 // match in parent directories
+        if (nameIndices.length === 0 && pathIndices.length === 0) {
+          return { item, score: 0 }
+        }
+
+        let score = 0
+        if (nameIndices.length > 0) {
+          // Name matches get a strong boost so they always outrank path-only matches.
+          score = fuzzyScore(query, item.name, nameIndices) + 120
+          if (pathIndices.length > 0) {
+            // Path match in addition to name match — extra credit.
+            score += Math.floor(fuzzyScore(query, item.relativePath, pathIndices) / 4)
+          }
+        } else {
+          score = fuzzyScore(query, item.relativePath, pathIndices) - 20
         }
 
         return { item, score }

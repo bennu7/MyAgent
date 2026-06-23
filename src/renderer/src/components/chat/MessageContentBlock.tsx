@@ -232,6 +232,7 @@ export const MessageContentBlock = React.memo(
               caretCoords={mentionPicker.caretCoords}
               onSelectItem={mentionPicker.selectItem}
               textareaRef={textareaRef}
+              query={mentionPicker.query}
             />
             <div className="relative w-full rounded-lg border border-border bg-background focus-within:ring-1 focus-within:ring-accent/50 transition-shadow overflow-hidden">
               {/* Visual highlight overlay */}

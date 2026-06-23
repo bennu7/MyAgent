@@ -1,8 +1,9 @@
-import React, { useRef, useEffect } from 'react'
+import React, { useRef, useEffect, useMemo } from 'react'
 import { createPortal } from 'react-dom'
 import { Loader2 } from 'lucide-react'
 import { MentionItem } from '@renderer/hooks/chat/useMentionPicker'
 import { renderFileIcon } from '@renderer/lib/file-icons'
+import { fuzzyMatchIndices } from '@renderer/lib/mention-search'
 
 interface MentionPickerPopoverProps {
   isOpen: boolean
@@ -12,6 +13,7 @@ interface MentionPickerPopoverProps {
   caretCoords: { top: number; left: number; height: number }
   onSelectItem: (item: MentionItem) => void
   textareaRef: React.RefObject<HTMLTextAreaElement | null>
+  query?: string
 }
 
 export function MentionPickerPopover({
@@ -21,7 +23,8 @@ export function MentionPickerPopover({
   isLoading,
   caretCoords,
   onSelectItem,
-  textareaRef
+  textareaRef,
+  query = ''
 }: MentionPickerPopoverProps): React.JSX.Element | null {
   const containerRef = useRef<HTMLDivElement>(null)
   const scrollContainerRef = useRef<HTMLDivElement>(null)
@@ -129,15 +132,21 @@ export function MentionPickerPopover({
                   })}
                 </span>
                 <div className="flex-1 min-w-0 flex items-baseline justify-between gap-3">
-                  <span className="font-semibold font-mono truncate text-[11px]">{item.name}</span>
+                  <HighlightedText
+                    text={item.name}
+                    indices={query ? fuzzyMatchIndices(query, item.name) : []}
+                    isSelected={isSelected}
+                    className="font-semibold font-mono truncate text-[11px]"
+                  />
                   {parentDir && (
-                    <span
-                      className={`text-[9px] font-mono truncate shrink-0 opacity-60 ${
+                    <HighlightedText
+                      text={parentDir}
+                      indices={query ? fuzzyMatchIndices(query, parentDir) : []}
+                      isSelected={isSelected}
+                      className={`text-[9px] font-mono truncate shrink-0 opacity-70 ${
                         isSelected ? 'text-accent-foreground' : 'text-muted-foreground'
                       }`}
-                    >
-                      {parentDir}
-                    </span>
+                    />
                   )}
                 </div>
               </button>
@@ -148,5 +157,98 @@ export function MentionPickerPopover({
     </div>,
     document.body
   )
+}
+
+/**
+ * Renders text with the characters at `indices` wrapped in a highlighted span.
+ * Falls back to plain text when no indices are provided so callers don't need
+ * to branch.
+ */
+function HighlightedText({
+  text,
+  indices,
+  isSelected,
+  className
+}: {
+  text: string
+  indices: number[]
+  isSelected: boolean
+  className: string
+}): React.JSX.Element {
+  const parts = useMemo(() => splitByIndices(text, indices), [text, indices])
+
+  return (
+    <span className={className}>
+      {parts.map((part, i) =>
+        part.highlighted ? (
+          <mark
+            key={i}
+            className={`rounded-sm px-0.5 -mx-0.5 ${
+              isSelected
+                ? 'bg-accent-foreground/25 text-accent-foreground'
+                : 'bg-accent/20 text-foreground'
+            }`}
+          >
+            {part.text}
+          </mark>
+        ) : (
+          <React.Fragment key={i}>{part.text}</React.Fragment>
+        )
+      )}
+    </span>
+  )
+}
+
+/**
+ * Slices `text` into alternating highlighted / non-highlighted runs based on
+ * the matched character indices. Handles out-of-range or unsorted indices
+ * defensively.
+ */
+function splitByIndices(text: string, indices: number[]): { text: string; highlighted: boolean }[] {
+  if (!indices || indices.length === 0 || text.length === 0) {
+    return [{ text, highlighted: false }]
+  }
+
+  const valid = [...new Set(indices.filter((i) => i >= 0 && i < text.length))].sort((a, b) => a - b)
+  if (valid.length === 0) {
+    return [{ text, highlighted: false }]
+  }
+
+  const parts: { text: string; highlighted: boolean }[] = []
+  let cursor = 0
+  let runStart = valid[0]
+
+  for (let i = 0; i < valid.length; i += 1) {
+    const idx = valid[i]
+    if (idx > cursor) {
+      if (runStart < cursor) {
+        parts.push({ text: text.substring(cursor, idx), highlighted: false })
+      } else {
+        // End the previous highlighted run before starting a non-highlighted one.
+        parts.push({ text: text.substring(runStart, cursor), highlighted: true })
+        parts.push({ text: text.substring(cursor, idx), highlighted: false })
+        runStart = -1
+      }
+      cursor = idx
+    }
+
+    if (runStart === -1) {
+      runStart = idx
+    }
+
+    // Extend the highlighted run until the next index breaks contiguity.
+    const next = valid[i + 1]
+    if (next === undefined || next !== idx + 1) {
+      parts.push({ text: text.substring(runStart, idx + 1), highlighted: true })
+      cursor = idx + 1
+      runStart = next === undefined ? -1 : next
+    }
+  }
+
+  if (cursor < text.length) {
+    parts.push({ text: text.substring(cursor), highlighted: false })
+  }
+
+  return parts
 }
 export default MentionPickerPopover
