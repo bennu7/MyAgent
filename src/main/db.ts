@@ -109,16 +109,16 @@ export function initDb(): void {
         VALUES
           ('planner-agent', 'Planner', 'gemini-3.1-pro', 'planner',
            'You are a senior software architect. Plan tasks, create architecture docs, and generate diagrams.',
-           '["readFile","writeFile","readMemory","writeMemory","createDiagram","searchCode"]',
-           '{"terminal":false,"write":true,"delete":false}', 'approval'),
+           '["readFile","writeFile","readMemory","writeMemory","createDiagram","searchCode","webResearch","webFetch","context7_resolve_library_id","context7_query_docs"]',
+           '{"terminal":false,"write":true,"delete":false,"web":true,"mcp":true}', 'approval'),
           ('executor-agent', 'Executor', 'gemini-3-flash', 'executor',
            'You are a fast code executor. Write code, run commands, and generate files efficiently.',
-           '["readFile","readFileLines","searchCode","grepFile","getProjectTree","listFiles","createFile","editFile","patchFile","terminal_exec"]',
-           '{"terminal":true,"write":true,"delete":false}', 'approval'),
+           '["readFile","readFileLines","searchCode","grepFile","getProjectTree","listFiles","createFile","editFile","patchFile","terminal_exec","webResearch","webFetch","context7_resolve_library_id","context7_query_docs"]',
+           '{"terminal":true,"write":true,"delete":false,"web":true,"mcp":true}', 'approval'),
           ('reviewer-agent', 'Reviewer', 'gemini-3.1-pro', 'reviewer',
            'You are a code reviewer. Audit code quality, find bugs, and suggest improvements.',
-           '["readFile","searchCode","readMemory"]',
-           '{"terminal":false,"write":false,"delete":false}', 'safe');
+           '["readFile","searchCode","readMemory","webResearch","webFetch"]',
+           '{"terminal":false,"write":false,"delete":false,"web":true,"mcp":false}', 'safe');
       `
     },
     {
@@ -351,7 +351,7 @@ export function initDb(): void {
       name: '023_migrate_legacy_executor_tools',
       sql: `
         UPDATE agents
-        SET tools = '["readFile","readFileLines","searchCode","grepFile","getProjectTree","listFiles","createFile","editFile","patchFile","terminal_exec"]'
+        SET tools = '["readFile","readFileLines","searchCode","grepFile","getProjectTree","listFiles","createFile","editFile","patchFile","terminal_exec","webResearch","webFetch","context7_resolve_library_id","context7_query_docs"]'
         WHERE id = 'executor-agent'
           AND (
             tools LIKE '%"writeFile"%'
@@ -375,6 +375,26 @@ export function initDb(): void {
           ON conversations(role, created_at);
         CREATE INDEX IF NOT EXISTS idx_conversations_archived_created
           ON conversations(is_archived, created_at);
+      `
+    },
+    {
+      name: '026_ensure_executor_web_and_mcp_tools',
+      sql: `
+        -- The default executor agent was missing webResearch/webFetch and Context7
+        -- documentation tools, so models routed through it could not call Exa or MCP.
+        -- Append the missing tools to existing executor rows without overwriting
+        -- user-customized tool lists.
+        UPDATE agents
+        SET tools = REPLACE(tools, ']', ',"webResearch","webFetch","context7_resolve_library_id","context7_query_docs"]')
+        WHERE id = 'executor-agent'
+          AND tools NOT LIKE '%"webResearch"%';
+
+        -- Normalize executor permissions so the web/MCP flags are present for
+        -- future permission-based filtering.
+        UPDATE agents
+        SET permissions = '{"terminal":true,"write":true,"delete":false,"web":true,"mcp":true}'
+        WHERE id = 'executor-agent'
+          AND (permissions IS NULL OR permissions NOT LIKE '%"web"%');
       `
     }
   ]

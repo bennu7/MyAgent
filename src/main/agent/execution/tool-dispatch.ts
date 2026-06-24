@@ -1076,7 +1076,11 @@ export async function dispatchToolCalls(
         })
         isBlockedOrDenied = true
         forceWebSynthesis = true
-      } else {
+      } else if (!preBlocked) {
+        // Inline web budget check is only needed for the sequential execution
+        // path. The parallel path already reserved budget and recorded
+        // seenQueries/seenUrls during pre-computation, so repeating it here
+        // would mark the current call as a duplicate of itself.
         if (tc.name === 'webResearch' && handledWebResearchInRound.value) {
           result = buildWebBudgetResult({
             useEnglish: context.useEnglishPrompt,
