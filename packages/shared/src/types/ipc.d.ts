@@ -316,6 +316,7 @@ export interface IpcApi {
       startDate?: string
       endDate?: string
       projectId?: string
+      granularity?: 'hour' | 'day' | 'week' | 'month'
     }) => Promise<{
       success: boolean
       data?: Array<{
@@ -377,7 +378,7 @@ export interface IpcApi {
       startDate?: string
       endDate?: string
       projectId?: string
-      granularity?: 'day' | 'week' | 'month'
+      granularity?: 'hour' | 'day' | 'week' | 'month'
     }) => Promise<{
       success: boolean
       data?: Array<{

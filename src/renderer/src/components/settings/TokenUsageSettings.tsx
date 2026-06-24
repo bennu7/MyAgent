@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Line } from 'react-chartjs-2'
 import { registerChartComponents } from '../../lib/rich-preview/chart-registry'
-import { getChartTheme } from '../../lib/theme/chart-theme'
+import { createAreaGradient, getChartTheme } from '../../lib/theme/chart-theme'
 import { useResolvedTheme } from '../../hooks/useResolvedTheme'
 import {
   BarChart3,
@@ -15,6 +15,7 @@ import {
 } from 'lucide-react'
 import TokenUsageExpandedModal, {
   type DailyUsage,
+  type Granularity,
   type ModelProviderUsage,
   type ModelUsage,
   type ProjectUsage,
@@ -22,13 +23,16 @@ import TokenUsageExpandedModal, {
   type SessionUsage,
   type Summary,
   formatNumber,
+  formatChartLabel,
   getRangeDates,
-  RANGE_OPTIONS
+  RANGE_OPTIONS,
+  resolveChartGranularity,
+  shouldShowHourlyLabel
 } from './TokenUsageExpandedModal'
 
 registerChartComponents()
 
-type DateRange = '7d' | '30d' | '90d' | 'all'
+type DateRange = '3d' | '7d' | '30d' | '90d' | 'all'
 type BreakdownTab = 'project' | 'session' | 'model' | 'provider'
 
 function useTokenUsage(range: DateRange) {
@@ -47,6 +51,11 @@ function useTokenUsage(range: DateRange) {
     setError(null)
     try {
       const filters = getRangeDates(range)
+      // Always request daily granularity in the main settings view so the
+      // chart shows discrete day buckets (e.g. 3 points for "Last 3 days")
+      // instead of a busy hourly breakdown. The expanded modal still lets
+      // users switch to hourly/weekly/monthly.
+      const initialGranularity: Granularity = 'day'
       const [
         summaryRes,
         projectRes,
@@ -59,7 +68,7 @@ function useTokenUsage(range: DateRange) {
         window.api.tokenUsage.getSummary(filters),
         window.api.tokenUsage.getByProject(filters),
         window.api.tokenUsage.getBySession(filters),
-        window.api.tokenUsage.getDailyUsage(filters),
+        window.api.tokenUsage.getDailyUsage({ ...filters, granularity: initialGranularity }),
         window.api.tokenUsage.getByModel(filters),
         window.api.tokenUsage.getByProvider(filters),
         window.api.tokenUsage.getByModelProvider(filters)
@@ -140,7 +149,7 @@ function EmptyState() {
 }
 
 export default function TokenUsageSettings(): React.JSX.Element {
-  const [range, setRange] = useState<DateRange>('30d')
+  const [range, setRange] = useState<DateRange>('3d')
   const [tab, setTab] = useState<BreakdownTab>('project')
   const [isRangeOpen, setIsRangeOpen] = useState(false)
   const [isExpanded, setIsExpanded] = useState(false)
@@ -160,6 +169,12 @@ export default function TokenUsageSettings(): React.JSX.Element {
 
   const theme = useMemo(() => getChartTheme(), [resolvedTheme])
 
+  // Smart granularity: 3d range uses hourly buckets; longer ranges stay daily.
+  const granularity = useMemo<Granularity>(
+    () => resolveChartGranularity(range, summary?.messageCount ?? 0),
+    [range, summary?.messageCount]
+  )
+
   const chartData = useMemo(() => {
     return {
       labels: daily.map((d) => d.date),
@@ -168,23 +183,35 @@ export default function TokenUsageSettings(): React.JSX.Element {
           label: 'Input tokens',
           data: daily.map((d) => d.inputTokens),
           borderColor: theme.semanticColors.primary,
-          backgroundColor: theme.semanticColors.primary,
-          tension: 0.3,
-          pointRadius: 3,
-          pointHoverRadius: 5
+          backgroundColor: (context: any) => {
+            const { chart } = context
+            if (!chart.chartArea) return theme.semanticColors.primary
+            return createAreaGradient(chart.ctx, chart.chartArea, theme.semanticColors.primary)
+          },
+          fill: true,
+          tension: 0.35,
+          pointRadius: granularity === 'hour' ? 2 : 3,
+          pointHoverRadius: granularity === 'hour' ? 4 : 5,
+          borderWidth: 2
         },
         {
           label: 'Output tokens',
           data: daily.map((d) => d.outputTokens),
           borderColor: theme.semanticColors.accent,
-          backgroundColor: theme.semanticColors.accent,
-          tension: 0.3,
-          pointRadius: 3,
-          pointHoverRadius: 5
+          backgroundColor: (context: any) => {
+            const { chart } = context
+            if (!chart.chartArea) return theme.semanticColors.accent
+            return createAreaGradient(chart.ctx, chart.chartArea, theme.semanticColors.accent, 0.22)
+          },
+          fill: true,
+          tension: 0.35,
+          pointRadius: granularity === 'hour' ? 2 : 3,
+          pointHoverRadius: granularity === 'hour' ? 4 : 5,
+          borderWidth: 2
         }
       ]
     }
-  }, [daily, theme])
+  }, [daily, theme, granularity])
 
   const chartOptions = useMemo(
     () => ({
@@ -203,6 +230,11 @@ export default function TokenUsageSettings(): React.JSX.Element {
           borderColor: theme.border,
           borderWidth: 1,
           callbacks: {
+            title: (items: any[]) => {
+              if (!items.length) return ''
+              const raw = items[0].label
+              return formatChartLabel(raw, granularity)
+            },
             label: (context: any) => {
               const label = context.dataset.label || ''
               const value = Number(context.parsed.y)
@@ -213,7 +245,17 @@ export default function TokenUsageSettings(): React.JSX.Element {
       },
       scales: {
         x: {
-          ticks: { color: theme.mutedText, font: { size: 10 } },
+          ticks: {
+            color: theme.mutedText,
+            font: { size: 10 },
+            callback: function (this: any, value: any, index: number) {
+              const label = this.getLabelForValue(value)
+              if (!shouldShowHourlyLabel(index, daily.length, granularity)) {
+                return ''
+              }
+              return formatChartLabel(label, granularity)
+            }
+          },
           grid: { color: theme.grid }
         },
         y: {
@@ -227,7 +269,7 @@ export default function TokenUsageSettings(): React.JSX.Element {
         }
       }
     }),
-    [theme]
+    [theme, granularity, daily.length]
   )
 
   const hasData = summary && summary.totalTokens > 0

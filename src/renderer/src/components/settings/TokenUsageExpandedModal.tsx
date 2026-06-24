@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Bar, Line } from 'react-chartjs-2'
 import { registerChartComponents } from '../../lib/rich-preview/chart-registry'
-import { getChartTheme, adjustOpacity } from '../../lib/theme/chart-theme'
+import { getChartTheme, adjustOpacity, createAreaGradient } from '../../lib/theme/chart-theme'
 import { useResolvedTheme } from '../../hooks/useResolvedTheme'
 import {
   BarChart3,
@@ -16,9 +16,9 @@ import {
 
 registerChartComponents()
 
-type DateRange = '7d' | '30d' | '90d' | 'all'
+export type DateRange = '3d' | '7d' | '30d' | '90d' | 'all'
 type BreakdownTab = 'project' | 'session' | 'model' | 'provider'
-type Granularity = 'day' | 'week' | 'month'
+export type Granularity = 'hour' | 'day' | 'week' | 'month'
 
 export interface Summary {
   inputTokens: number
@@ -107,11 +107,84 @@ export function formatNumber(n: number): string {
 
 export function getRangeDates(range: DateRange): { startDate?: string; endDate?: string } {
   if (range === 'all') return {}
-  const days = range === '7d' ? 7 : range === '30d' ? 30 : 90
+  const days = range === '3d' ? 3 : range === '7d' ? 7 : range === '30d' ? 30 : 90
   const start = new Date()
   start.setHours(0, 0, 0, 0)
   start.setDate(start.getDate() - days)
   return { startDate: start.toISOString() }
+}
+
+/**
+ * Default granularity picker for the daily usage chart.
+ *
+ * The main settings view always uses daily granularity so the chart reads
+ * cleanly as a small number of discrete days (e.g. 3 points for "Last 3
+ * days"). Users can still manually switch to hourly/weekly/monthly in the
+ * expanded dashboard.
+ */
+export function resolveChartGranularity(_range: DateRange, _totalMessages?: number): Granularity {
+  return 'day'
+}
+
+/**
+ * Format the x-axis label based on granularity. Buckets come back as either
+ * `YYYY-MM-DD` or `YYYY-MM-DD HH:00` from SQLite.
+ */
+export function formatChartLabel(date: string, granularity: Granularity): string {
+  if (granularity === 'hour') {
+    // date looks like "2026-06-24 14:00"
+    const parts = date.split(' ')
+    if (parts.length === 2) {
+      return parts[1] // "14:00"
+    }
+    return date
+  }
+  if (granularity === 'week') {
+    // "2026-W26" → "W26"
+    const parts = date.split('-W')
+    return parts.length === 2 ? `W${parts[1]}` : date
+  }
+  if (granularity === 'month') {
+    // "2026-06" → "Jun '26"
+    const [year, month] = date.split('-')
+    const monthNames = [
+      'Jan',
+      'Feb',
+      'Mar',
+      'Apr',
+      'May',
+      'Jun',
+      'Jul',
+      'Aug',
+      'Sep',
+      'Oct',
+      'Nov',
+      'Dec'
+    ]
+    const monthIdx = month ? Number(month) - 1 : -1
+    if (year && monthIdx >= 0 && monthIdx < 12) {
+      return `${monthNames[monthIdx]} '${year.slice(2)}`
+    }
+    return date
+  }
+  // day: "2026-06-24" → "06-24"
+  const parts = date.split('-')
+  return parts.length === 3 ? `${parts[1]}-${parts[2]}` : date
+}
+
+/**
+ * For hourly buckets, only show every Nth label on the x-axis so we don't
+ * crowd the chart. Returns true when the label should be rendered.
+ */
+export function shouldShowHourlyLabel(
+  index: number,
+  total: number,
+  granularity: Granularity
+): boolean {
+  if (granularity !== 'hour') return true
+  // Aim for ~8 visible labels across the chart regardless of bucket count.
+  const stride = Math.max(1, Math.ceil(total / 8))
+  return index % stride === 0
 }
 
 function StatCard({
@@ -202,7 +275,11 @@ export default function TokenUsageExpandedModal({
           label: 'Input tokens',
           data: daily.map((d) => d.inputTokens),
           borderColor: theme.semanticColors.primary,
-          backgroundColor: adjustOpacity(theme.semanticColors.primary, 0.12),
+          backgroundColor: (context: any) => {
+            const { chart } = context
+            if (!chart.chartArea) return adjustOpacity(theme.semanticColors.primary, 0.3)
+            return createAreaGradient(chart.ctx, chart.chartArea, theme.semanticColors.primary)
+          },
           fill: true,
           tension: 0.4,
           pointRadius: 3,
@@ -213,7 +290,11 @@ export default function TokenUsageExpandedModal({
           label: 'Output tokens',
           data: daily.map((d) => d.outputTokens),
           borderColor: theme.semanticColors.accent,
-          backgroundColor: adjustOpacity(theme.semanticColors.accent, 0.12),
+          backgroundColor: (context: any) => {
+            const { chart } = context
+            if (!chart.chartArea) return adjustOpacity(theme.semanticColors.accent, 0.2)
+            return createAreaGradient(chart.ctx, chart.chartArea, theme.semanticColors.accent, 0.22)
+          },
           fill: true,
           tension: 0.4,
           pointRadius: 3,
@@ -249,7 +330,17 @@ export default function TokenUsageExpandedModal({
       },
       scales: {
         x: {
-          ticks: { color: theme.mutedText, font: { size: 10 } },
+          ticks: {
+            color: theme.mutedText,
+            font: { size: 10 },
+            callback: function (this: any, value: any, index: number) {
+              const label = this.getLabelForValue(value)
+              if (!shouldShowHourlyLabel(index, daily.length, granularity)) {
+                return ''
+              }
+              return formatChartLabel(label, granularity)
+            }
+          },
           grid: { color: theme.grid }
         },
         y: {
@@ -263,12 +354,16 @@ export default function TokenUsageExpandedModal({
         }
       }
     }),
-    [theme]
+    [theme, granularity, daily.length]
   )
 
   // Stacked bar chart — one dataset per model, colour from palette
+  const allDates = useMemo(
+    () => Array.from(new Set(dailyByModel.map((r) => r.date))).sort(),
+    [dailyByModel]
+  )
+
   const barChartData = useMemo(() => {
-    const allDates = Array.from(new Set(dailyByModel.map((r) => r.date))).sort()
     const modelIds = Array.from(new Set(dailyByModel.map((r) => r.modelId)))
 
     const datasets = modelIds.map((modelId, i) => {
@@ -289,7 +384,7 @@ export default function TokenUsageExpandedModal({
     })
 
     return { labels: allDates, datasets }
-  }, [dailyByModel, theme])
+  }, [dailyByModel, theme, allDates])
 
   const barChartOptions = useMemo(
     () => ({
@@ -329,7 +424,17 @@ export default function TokenUsageExpandedModal({
       scales: {
         x: {
           stacked: true,
-          ticks: { color: theme.mutedText, font: { size: 10 } },
+          ticks: {
+            color: theme.mutedText,
+            font: { size: 10 },
+            callback: function (this: any, value: any, index: number) {
+              const label = this.getLabelForValue(value)
+              if (!shouldShowHourlyLabel(index, allDates.length, granularity)) {
+                return ''
+              }
+              return formatChartLabel(label, granularity)
+            }
+          },
           grid: { color: theme.grid }
         },
         y: {
@@ -344,7 +449,7 @@ export default function TokenUsageExpandedModal({
         }
       }
     }),
-    [theme]
+    [theme, granularity, allDates]
   )
 
   const hasBarData = dailyByModel.length > 0
@@ -493,6 +598,7 @@ export default function TokenUsageExpandedModal({
                 <div className="flex shrink-0 items-center rounded-lg border border-border bg-muted/20 p-0.5 text-[10px]">
                   {(
                     [
+                      { value: 'hour', label: 'Hourly' },
                       { value: 'day', label: 'Daily' },
                       { value: 'week', label: 'Weekly' },
                       { value: 'month', label: 'Monthly' }

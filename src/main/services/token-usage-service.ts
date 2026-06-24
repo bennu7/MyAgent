@@ -323,16 +323,18 @@ export class TokenUsageService {
    */
   getDailyByModelBreakdown(
     filters: TokenUsageFilters = {},
-    granularity: 'day' | 'week' | 'month' = 'day'
+    granularity: 'hour' | 'day' | 'week' | 'month' = 'day'
   ): DailyModelTokenUsage[] {
     const { clause, params } = this.buildWhereClause(filters)
 
     const dateBucket =
-      granularity === 'week'
-        ? "strftime('%Y-W%W', c.created_at, '+7 hours')"
-        : granularity === 'month'
-          ? "strftime('%Y-%m', c.created_at, '+7 hours')"
-          : "date(c.created_at, '+7 hours')"
+      granularity === 'hour'
+        ? "strftime('%Y-%m-%d %H:00', c.created_at, '+7 hours')"
+        : granularity === 'week'
+          ? "strftime('%Y-W%W', c.created_at, '+7 hours')"
+          : granularity === 'month'
+            ? "strftime('%Y-%m', c.created_at, '+7 hours')"
+            : "date(c.created_at, '+7 hours')"
 
     const rows = db
       .prepare(
@@ -366,18 +368,31 @@ export class TokenUsageService {
     }))
   }
 
-  getDailyUsage(filters: TokenUsageFilters = {}): DailyTokenUsage[] {
+  getDailyUsage(
+    filters: TokenUsageFilters = {},
+    granularity: 'hour' | 'day' | 'week' | 'month' = 'day'
+  ): DailyTokenUsage[] {
     const { clause, params } = this.buildWhereClause(filters)
+
+    const dateBucket =
+      granularity === 'hour'
+        ? "strftime('%Y-%m-%d %H:00', c.created_at, '+7 hours')"
+        : granularity === 'week'
+          ? "strftime('%Y-W%W', c.created_at, '+7 hours')"
+          : granularity === 'month'
+            ? "strftime('%Y-%m', c.created_at, '+7 hours')"
+            : "date(c.created_at, '+7 hours')"
+
     const rows = db
       .prepare(
         `SELECT
-          date(c.created_at, '+7 hours') AS date,
+          ${dateBucket} AS date,
           COALESCE(SUM(c.input_tokens), 0) AS input_tokens,
           COALESCE(SUM(c.output_tokens), 0) AS output_tokens,
           COUNT(*) AS message_count
         FROM conversations c
         WHERE ${clause}
-        GROUP BY date(c.created_at, '+7 hours')
+        GROUP BY ${dateBucket}
         ORDER BY date ASC`
       )
       .all(...params) as Array<{

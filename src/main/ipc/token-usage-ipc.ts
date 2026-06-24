@@ -5,7 +5,15 @@ import {
   type ModelProviderTokenUsage
 } from '../services/token-usage-service'
 
-type Granularity = 'day' | 'week' | 'month'
+type Granularity = 'hour' | 'day' | 'week' | 'month'
+
+const ALLOWED_GRANULARITIES: Granularity[] = ['hour', 'day', 'week', 'month']
+
+function parseGranularity(payload: unknown): Granularity {
+  const p = payload as Record<string, unknown> | null
+  const raw = p && typeof p.granularity === 'string' ? p.granularity : 'day'
+  return ALLOWED_GRANULARITIES.includes(raw as Granularity) ? (raw as Granularity) : 'day'
+}
 
 function normalizeFilters(payload: unknown): TokenUsageFilters {
   const filters: TokenUsageFilters = {}
@@ -56,7 +64,10 @@ export function registerTokenUsageIpcHandlers(): void {
 
   ipcMain.handle('token-usage:daily', async (_, payload) => {
     try {
-      const result = tokenUsageService.getDailyUsage(normalizeFilters(payload))
+      const result = tokenUsageService.getDailyUsage(
+        normalizeFilters(payload),
+        parseGranularity(payload)
+      )
       return { success: true, data: result }
     } catch (error: unknown) {
       const message = error instanceof Error ? error.message : 'Failed to load daily token usage'
@@ -104,11 +115,7 @@ export function registerTokenUsageIpcHandlers(): void {
   ipcMain.handle('token-usage:daily-by-model', async (_, payload) => {
     try {
       const filters = normalizeFilters(payload)
-      const p = payload as Record<string, unknown> | null
-      const rawGranularity = p && typeof p.granularity === 'string' ? p.granularity : 'day'
-      const granularity: Granularity = ['day', 'week', 'month'].includes(rawGranularity)
-        ? (rawGranularity as Granularity)
-        : 'day'
+      const granularity = parseGranularity(payload)
       const result = tokenUsageService.getDailyByModelBreakdown(filters, granularity)
       return { success: true, data: result }
     } catch (error: unknown) {

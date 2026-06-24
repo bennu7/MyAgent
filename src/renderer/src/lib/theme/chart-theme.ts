@@ -32,6 +32,34 @@ export function adjustOpacity(hslStr: string, alpha: number): string {
   return hslStr
 }
 
+/**
+ * Builds a vertical gradient for chart area fills.
+ *
+ * The gradient fades from `topOpacity` of the base color at the top of the
+ * chart area down to fully transparent at the bottom, giving line charts a
+ * soft glow without competing with the line itself. Designed to be passed as
+ * a Chart.js dataset `backgroundColor` callback.
+ */
+export function createAreaGradient(
+  ctx: CanvasRenderingContext2D,
+  chartArea: { top: number; bottom: number },
+  color: string,
+  topOpacity = 0.32
+): CanvasGradient {
+  const gradient = ctx.createLinearGradient(0, chartArea.top, 0, chartArea.bottom)
+  gradient.addColorStop(0, adjustOpacity(color, topOpacity))
+  gradient.addColorStop(1, adjustOpacity(color, 0))
+  return gradient
+}
+
+/**
+ * Chart.js dataset shape for an `backgroundColor` callback that produces an
+ * area-fill gradient once the chart area is known.
+ */
+export type AreaFillContext = {
+  chart: { ctx: CanvasRenderingContext2D; chartArea?: { top: number; bottom: number } }
+}
+
 export function getChartTheme(): ChartTheme {
   const dataTheme =
     typeof document !== 'undefined' ? document.documentElement.dataset.theme : 'dark'
