@@ -1,4 +1,4 @@
-import React, { Suspense, memo, useCallback, useEffect, useMemo, useState } from 'react'
+import React, { Suspense, memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Loader2 } from 'lucide-react'
 import { RichPreviewShell } from '../rich-preview/RichPreviewShell'
 import { RichPreviewError } from '../rich-preview/RichPreviewError'
@@ -34,16 +34,37 @@ function getInitialVisualState({
   return 'recovering_visual'
 }
 
+export function resolveVisualPlaceholderState({
+  renderState,
+  isStreaming,
+  isFenceComplete,
+  visualState
+}: {
+  renderState: VisualRenderState
+  isStreaming: boolean
+  isFenceComplete: boolean
+  visualState?: 'partial_streaming_visual' | 'recovering_visual'
+}): Exclude<VisualRenderState, 'rendered_visual'> {
+  if (renderState === 'invalid_visual') return 'invalid_visual'
+  if (isStreaming && !isFenceComplete) return 'partial_streaming_visual'
+  if (isStreaming && visualState === 'partial_streaming_visual') {
+    return 'partial_streaming_visual'
+  }
+  return 'recovering_visual'
+}
+
 function RichVisualPlaceholder({
   kind,
   source,
   state,
-  errorMessage
+  errorMessage,
+  quiet = false
 }: {
   kind: 'mermaid' | 'chart'
   source: string
   state: Exclude<VisualRenderState, 'rendered_visual'>
   errorMessage?: string | null
+  quiet?: boolean
 }) {
   const label =
     state === 'partial_streaming_visual'
@@ -62,6 +83,11 @@ function RichVisualPlaceholder({
         <RichPreviewError
           code={kind === 'mermaid' ? 'MERMAID_RENDER_FAILED' : 'CHART_RENDER_FAILED'}
           message={errorMessage || label}
+        />
+      ) : quiet ? (
+        <div
+          className="min-h-32 w-full rounded-lg border border-dashed border-border/60 bg-muted/10"
+          aria-label="Preparing visual preview"
         />
       ) : (
         <div className="flex min-h-48 w-full flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-border bg-muted/20 px-6 py-8 text-center">
@@ -98,68 +124,106 @@ export const RichFenceBlock = memo(
     const isChart = normalizedLanguage === 'chart' || normalizedLanguage === 'chartjs'
     const kind = isMermaid ? 'mermaid' : 'chart'
     const previewKey = `${fenceId ?? normalizedLanguage}:${source}`
+    const hasStreamedRef = useRef(isStreaming)
     const [renderState, setRenderState] = useState<VisualRenderState>(() =>
       getInitialVisualState({ isStreaming, isFenceComplete })
     )
     const [errorMessage, setErrorMessage] = useState<string | null>(null)
+    const [renderedPreviewKey, setRenderedPreviewKey] = useState<string | null>(null)
+    const [failedPreviewKey, setFailedPreviewKey] = useState<string | null>(null)
 
     useEffect(() => {
+      if (isStreaming) {
+        hasStreamedRef.current = true
+      }
+    }, [isStreaming])
+
+    useEffect(() => {
+      if (renderedPreviewKey === previewKey) {
+        setRenderState('rendered_visual')
+        setErrorMessage(null)
+        return
+      }
+
+      if (failedPreviewKey === previewKey) {
+        setRenderState('invalid_visual')
+        return
+      }
+
       setRenderState(getInitialVisualState({ isStreaming, isFenceComplete }))
       setErrorMessage(null)
-    }, [previewKey, isStreaming, isFenceComplete])
+    }, [previewKey, isStreaming, isFenceComplete, renderedPreviewKey, failedPreviewKey])
 
     const handlePreviewReady = useCallback(() => {
+      setRenderedPreviewKey(previewKey)
+      setFailedPreviewKey(null)
       setErrorMessage(null)
       setRenderState('rendered_visual')
-    }, [])
+    }, [previewKey])
 
     const handlePreviewError = useCallback((message?: string) => {
+      setFailedPreviewKey(previewKey)
+      setRenderedPreviewKey(null)
       setErrorMessage(message || 'Visual renderer returned an unknown error.')
       setRenderState('invalid_visual')
-    }, [])
+    }, [previewKey])
 
     if (!isMermaid && !isChart) {
       return <>{children}</>
     }
 
     const shouldAttemptPreview = isFenceComplete || !isStreaming
+    const shouldForcePreviewRender = shouldAttemptPreview && hasStreamedRef.current
+    const effectiveRenderState =
+      renderedPreviewKey === previewKey
+        ? 'rendered_visual'
+        : failedPreviewKey === previewKey
+          ? 'invalid_visual'
+          : renderState
     const placeholderState = useMemo<Exclude<VisualRenderState, 'rendered_visual'>>(() => {
-      if (renderState === 'invalid_visual') return 'invalid_visual'
-      if (isStreaming && !isFenceComplete) return 'partial_streaming_visual'
-      if (visualState === 'partial_streaming_visual') return 'partial_streaming_visual'
-      return 'recovering_visual'
-    }, [renderState, isStreaming, isFenceComplete, visualState])
+      return resolveVisualPlaceholderState({
+        renderState: effectiveRenderState,
+        isStreaming,
+        isFenceComplete,
+        visualState
+      })
+    }, [effectiveRenderState, isStreaming, isFenceComplete, visualState])
 
     return (
       <div className="relative w-full">
-        {renderState !== 'rendered_visual' && (
+        {effectiveRenderState !== 'rendered_visual' && (
           <RichVisualPlaceholder
             kind={kind}
             source={source}
             state={placeholderState}
             errorMessage={errorMessage}
+            quiet={
+              !isStreaming && !hasStreamedRef.current && placeholderState === 'recovering_visual'
+            }
           />
         )}
 
         {shouldAttemptPreview && (
           <div
             className={`transition-opacity duration-200 motion-reduce:transition-none ${
-              renderState === 'rendered_visual'
+              effectiveRenderState === 'rendered_visual'
                 ? 'relative opacity-100'
                 : 'pointer-events-none absolute inset-0 overflow-hidden opacity-0'
             }`}
-            aria-hidden={renderState !== 'rendered_visual'}
+            aria-hidden={effectiveRenderState !== 'rendered_visual'}
           >
             <Suspense fallback={null}>
               {isMermaid ? (
                 <MermaidPreview
                   source={source}
+                  forceRender={shouldForcePreviewRender}
                   onReady={handlePreviewReady}
                   onError={handlePreviewError}
                 />
               ) : (
                 <ChartPreview
                   source={source}
+                  forceRender={shouldForcePreviewRender}
                   onReady={handlePreviewReady}
                   onError={handlePreviewError}
                 />

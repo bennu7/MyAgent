@@ -11,6 +11,7 @@ interface MermaidPreviewProps {
   title?: string
   onReady?: () => void
   onError?: (message: string) => void
+  forceRender?: boolean
 }
 
 /**
@@ -252,10 +253,17 @@ function remapSaturatedFills(source: string, isDark: boolean): string {
 /**
  * Renders a Mermaid diagram source string as an interactive SVG preview with dynamic theme sync.
  */
-export default function MermaidPreview({ source, title, onReady, onError }: MermaidPreviewProps) {
+export default function MermaidPreview({
+  source,
+  title,
+  onReady,
+  onError,
+  forceRender = false
+}: MermaidPreviewProps) {
   const resolvedTheme = useResolvedTheme()
   const shellRef = useRef<HTMLDivElement>(null)
   const elementVisible = useElementVisibility(shellRef)
+  const shouldRender = forceRender || elementVisible
 
   const [svgHtml, setSvgHtml] = useState<string>('')
   const [error, setError] = useState<string | null>(null)
@@ -263,7 +271,7 @@ export default function MermaidPreview({ source, title, onReady, onError }: Merm
   const [retryKey, setRetryKey] = useState(0)
 
   useEffect(() => {
-    if (!elementVisible) return
+    if (!shouldRender) return
 
     let isMounted = true
 
@@ -371,14 +379,14 @@ export default function MermaidPreview({ source, title, onReady, onError }: Merm
     return () => {
       isMounted = false
     }
-  }, [source, resolvedTheme, elementVisible, retryKey, onReady, onError])
+  }, [source, resolvedTheme, shouldRender, retryKey, onReady, onError])
 
   const handleRetry = () => {
     setRetryKey((prev) => prev + 1)
   }
 
   // Fallback if not visible yet (IntersectionObserver lazy-load)
-  if (!elementVisible) {
+  if (!shouldRender) {
     return (
       <div
         ref={shellRef}

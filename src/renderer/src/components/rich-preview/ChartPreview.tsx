@@ -18,15 +18,23 @@ interface ChartPreviewProps {
   title?: string
   onReady?: () => void
   onError?: (message: string) => void
+  forceRender?: boolean
 }
 
 /**
  * Lazy-loaded component to parse, validate, and render canvas charts with active theme synchronization.
  */
-export default function ChartPreview({ source, title, onReady, onError }: ChartPreviewProps) {
+export default function ChartPreview({
+  source,
+  title,
+  onReady,
+  onError,
+  forceRender = false
+}: ChartPreviewProps) {
   const resolvedTheme = useResolvedTheme()
   const shellRef = useRef<HTMLDivElement>(null)
   const elementVisible = useElementVisibility(shellRef)
+  const shouldRender = forceRender || elementVisible
 
   const [normalizedResult, setNormalizedResult] = useState<{
     source: string
@@ -39,7 +47,7 @@ export default function ChartPreview({ source, title, onReady, onError }: ChartP
 
   // 1. Parse and normalize JSON specifications safely on source/theme/retry changes
   useEffect(() => {
-    if (!elementVisible) return
+    if (!shouldRender) return
 
     try {
       const parsedSpec = validateChartSpec(source)
@@ -53,7 +61,7 @@ export default function ChartPreview({ source, title, onReady, onError }: ChartP
       setNormalizedResult(null)
       onError?.(message)
     }
-  }, [source, resolvedTheme, elementVisible, retryKey, onError])
+  }, [source, resolvedTheme, shouldRender, retryKey, onError])
 
   // 2. Compile normalized options into direct Chart.js config payloads
   const chartConfig = useMemo<CompiledChartConfig | null>(() => {
@@ -66,7 +74,7 @@ export default function ChartPreview({ source, title, onReady, onError }: ChartP
   }
 
   useEffect(() => {
-    if (!elementVisible || !normalized || !chartConfig || error) return
+    if (!shouldRender || !normalized || !chartConfig || error) return
 
     let secondFrame = 0
     const firstFrame = requestAnimationFrame(() => {
@@ -79,10 +87,10 @@ export default function ChartPreview({ source, title, onReady, onError }: ChartP
       cancelAnimationFrame(firstFrame)
       if (secondFrame) cancelAnimationFrame(secondFrame)
     }
-  }, [elementVisible, normalized, chartConfig, error, onReady])
+  }, [shouldRender, normalized, chartConfig, error, onReady])
 
   // Fallback if not visible yet (IntersectionObserver lazy-load)
-  if (!elementVisible) {
+  if (!shouldRender) {
     return (
       <div
         ref={shellRef}
