@@ -76,7 +76,13 @@ export interface AgentExecutionContext {
   /** Current step index. */
   steps: number
   /** The reason why the agent stopped executing. */
-  stoppedReason: 'completed' | 'max_steps' | 'web_limit' | 'duplicate_loop' | 'total_tool_limit'
+  stoppedReason:
+    | 'completed'
+    | 'max_steps'
+    | 'web_limit'
+    | 'duplicate_loop'
+    | 'total_tool_limit'
+    | 'bounded_scope_complete'
   /** The final assembled markdown text response. */
   fullResponse: string
   /** The active search and fetch budget trackers for web tools. */

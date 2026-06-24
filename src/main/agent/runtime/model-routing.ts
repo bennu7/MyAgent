@@ -1,5 +1,6 @@
 export type TaskType =
   | 'simple_question'
+  | 'bounded_file_analysis'
   | 'targeted_edit'
   | 'debugging'
   | 'codebase_analysis'
@@ -10,6 +11,7 @@ export type ModelTier = 'fast' | 'standard' | 'powerful'
 
 export const SEARCH_READ_QUOTA_BY_TASK: Record<TaskType, number> = {
   simple_question: 8,
+  bounded_file_analysis: 5,
   targeted_edit: 16,
   debugging: 18,
   codebase_analysis: 35,
@@ -19,6 +21,7 @@ export const SEARCH_READ_QUOTA_BY_TASK: Record<TaskType, number> = {
 
 export const MODEL_TIER_BY_TASK: Record<TaskType, ModelTier> = {
   simple_question: 'fast',
+  bounded_file_analysis: 'fast',
   targeted_edit: 'standard',
   debugging: 'standard',
   codebase_analysis: 'powerful',
@@ -30,6 +33,7 @@ export const MAX_SEARCH_READ_HARD_CAP = 50
 
 export const MAX_TOTAL_TOOL_CALLS_BY_TASK: Record<TaskType, number> = {
   simple_question: 8,
+  bounded_file_analysis: 6,
   targeted_edit: 12,
   debugging: 18,
   codebase_analysis: 40,
@@ -72,6 +76,67 @@ const TARGETED_EDIT_KEYWORDS = [
   'add',
   'write'
 ]
+
+const BROAD_FILE_ANALYSIS_KEYWORDS = [
+  'trace',
+  'tracing',
+  'dependency',
+  'dependencies',
+  'dependensi',
+  'import',
+  'alur',
+  'flow',
+  'service',
+  'terkait',
+  'related',
+  'semua',
+  'all',
+  'setiap',
+  'each',
+  'architecture',
+  'arsitektur',
+  'struktur',
+  'codebase',
+  'folder',
+  'directory'
+]
+
+const FILE_PATH_PATTERN =
+  /(?:^|[\s([`'"])(@?\[)?([A-Za-z0-9_.-]+(?:\/[A-Za-z0-9_.-]+)+\.(?:[cm]?[jt]sx?|json|html|css|scss|md|yml|yaml|sql|env|txt))(?:\])?/gi
+
+export function extractExplicitFileMentions(prompt: string): string[] {
+  const paths = new Set<string>()
+  let match: RegExpExecArray | null
+  FILE_PATH_PATTERN.lastIndex = 0
+
+  while ((match = FILE_PATH_PATTERN.exec(prompt)) !== null) {
+    const rawPath = match[2]
+    if (!rawPath) continue
+    paths.add(normalizePathValue(rawPath.replace(/[),.;:'"`\]]+$/g, '')))
+  }
+
+  return [...paths].filter(Boolean)
+}
+
+function hasBroadFileAnalysisIntent(prompt: string): boolean {
+  return BROAD_FILE_ANALYSIS_KEYWORDS.some((keyword) => prompt.includes(keyword))
+}
+
+function hasMutationIntent(prompt: string): boolean {
+  return TARGETED_EDIT_KEYWORDS.some((keyword) => prompt.includes(keyword))
+}
+
+export function isBoundedFileAnalysisPrompt(prompt: string): boolean {
+  const p = prompt.toLowerCase()
+  const fileMentions = extractExplicitFileMentions(prompt)
+
+  return (
+    fileMentions.length > 0 &&
+    fileMentions.length <= 3 &&
+    !hasMutationIntent(p) &&
+    !hasBroadFileAnalysisIntent(p)
+  )
+}
 
 function isAnalysisPrompt(prompt: string): boolean {
   return (
@@ -126,6 +191,14 @@ export function classifyTaskIntent(prompt: string): TaskType {
     return 'debugging'
   }
 
+  // 3.5 bounded_file_analysis
+  // Explicit file mentions define a small, authoritative scope unless the
+  // prompt asks to trace dependencies, inspect related services, or broaden
+  // into architecture/codebase work.
+  if (isBoundedFileAnalysisPrompt(prompt)) {
+    return 'bounded_file_analysis'
+  }
+
   // 4. codebase_analysis
   // Analysis prompts can still contain "buatkan visualisasi" or similar output
   // language without implying a workspace mutation.
@@ -157,11 +230,19 @@ export function resolveSearchReadQuota(input: {
   const taskType = classifyTaskIntent(input.prompt)
   const quotaForTask = SEARCH_READ_QUOTA_BY_TASK[taskType]
   const recommendedTier = MODEL_TIER_BY_TASK[taskType]
+  const explicitFileCount = extractExplicitFileMentions(input.prompt).length
 
   // Batas kuota tidak boleh melebihi maxSteps dan MAX_SEARCH_READ_HARD_CAP
-  const resolvedQuota = Math.min(quotaForTask, input.maxSteps, MAX_SEARCH_READ_HARD_CAP)
+  const scopedQuota =
+    taskType === 'bounded_file_analysis'
+      ? Math.min(Math.max(2, explicitFileCount + 2), quotaForTask)
+      : quotaForTask
+  const resolvedQuota = Math.min(scopedQuota, input.maxSteps, MAX_SEARCH_READ_HARD_CAP)
 
   let reason = `Task classified as "${taskType}" based on intent heuristics.`
+  if (taskType === 'bounded_file_analysis') {
+    reason += ` Scoped to ${explicitFileCount} explicit file target${explicitFileCount === 1 ? '' : 's'}.`
+  }
   if (resolvedQuota === input.maxSteps) {
     reason += ` Capped by maxSteps (${input.maxSteps}).`
   } else if (resolvedQuota === MAX_SEARCH_READ_HARD_CAP) {

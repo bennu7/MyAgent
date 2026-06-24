@@ -4,6 +4,8 @@ vi.mock('../../tools/tool-registry', () => ({
   toolRegistry: {
     list: vi.fn().mockReturnValue([
       { name: 'readFile', description: 'Read', parameters: {} },
+      { name: 'readFileLines', description: 'Read lines', parameters: {} },
+      { name: 'grepFile', description: 'Grep', parameters: {} },
       { name: 'searchCode', description: 'Search', parameters: {} },
       { name: 'terminal_exec', description: 'Terminal', parameters: {} },
       { name: 'gitStatus', description: 'Git status', parameters: {} },
@@ -74,6 +76,24 @@ describe('resolveAgentTools', () => {
     })
 
     expect(tools.map((tool) => tool.name)).toEqual(['readFile', 'searchCode', 'terminal_exec'])
+  })
+
+  it('narrows visible tools for bounded file analysis', () => {
+    const tools = resolveAgentTools({
+      agentRowTools: JSON.stringify([
+        'readFile',
+        'readFileLines',
+        'grepFile',
+        'searchCode',
+        'terminal_exec'
+      ]),
+      dbInstance: dbStub,
+      prompt:
+        'analisa apakah login page angular ini @[src/app/components/login/login.component.html] dan @[src/app/components/login/login.component.ts] ini role nya static adalah dpp?',
+      taskType: 'bounded_file_analysis'
+    })
+
+    expect(tools.map((tool) => tool.name)).toEqual(['readFile', 'readFileLines', 'grepFile'])
   })
 
   it('dynamically exposes read-only git tools for git-analysis prompts', () => {

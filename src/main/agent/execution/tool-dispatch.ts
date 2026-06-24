@@ -76,7 +76,10 @@ const DB_ARG_TRUNCATE_THRESHOLD = 10_000
 const DB_COMPRESSIBLE_KEYS = ['content', 'new_str', 'old_str', 'anchor_str', 'command']
 const DB_COMPRESSIBLE_TOOLS = new Set(['editFile', 'createFile', 'patchFile', 'terminalExec'])
 
-export type ForcedFinalSynthesisReason = 'duplicate_loop' | 'total_tool_limit'
+export type ForcedFinalSynthesisReason =
+  | 'duplicate_loop'
+  | 'total_tool_limit'
+  | 'bounded_scope_complete'
 
 interface ParseGitCommandInput {
   command: string
@@ -101,6 +104,17 @@ interface ExtractPositionalTokensResult {
 }
 
 const UNSUPPORTED_SHELL_GIT_PATTERN = /[|;&<>`$()]/
+const FILE_ANALYSIS_SHELL_COMMANDS = new Set([
+  'cat',
+  'grep',
+  'rg',
+  'sed',
+  'awk',
+  'head',
+  'tail',
+  'find',
+  'ls'
+])
 
 function isCompareStyleGitDiff(command: string): boolean {
   const afterDiff =
@@ -522,6 +536,14 @@ function inferGitToolFromCommand(command: string): string | null {
   return null
 }
 
+function getBlockedFileAnalysisShellCommand(command: string): string | null {
+  const tokens = tokenizeShellCommand(command)
+  if (!tokens || tokens.length === 0) return null
+
+  const commandName = tokens[0].split('/').pop()?.toLowerCase() || ''
+  return FILE_ANALYSIS_SHELL_COMMANDS.has(commandName) ? commandName : null
+}
+
 function getAvailableToolNames(context: AgentExecutionContext): Set<string> {
   if (context.availableToolNames && context.availableToolNames.size > 0) {
     return context.availableToolNames
@@ -826,6 +848,14 @@ export async function dispatchToolCalls(
     if (!isBlockedOrDenied && governorDecision.action !== 'allow') {
       result = governorDecision.result
       isBlockedOrDenied = true
+      if (governorDecision.action === 'force_synthesis') {
+        forceFinalSynthesis = true
+        forcedFinalSynthesisReason =
+          governorDecision.reason === 'bounded_scope_complete' ||
+          governorDecision.reason === 'bounded_scope_complete_external_read'
+            ? 'bounded_scope_complete'
+            : 'duplicate_loop'
+      }
       context.executedToolCalls = context.executedToolCalls.filter(
         (past) => !(past.name === tc.name && past.args === argsString)
       )
@@ -958,6 +988,19 @@ export async function dispatchToolCalls(
     if (!isBlockedOrDenied && tc.name === 'terminal_exec') {
       const command = String((tc.args as Record<string, unknown>).command ?? '')
       const availableToolNames = getAvailableToolNames(context)
+      const blockedFileCommand = getBlockedFileAnalysisShellCommand(command)
+      if (blockedFileCommand && availableToolNames.has('readFile')) {
+        result = {
+          error: `Do not use terminal_exec with "${blockedFileCommand}" for file or folder analysis. Use readFile, readFileLines, grepFile, listFiles, or searchCode results instead, then synthesize the answer from existing evidence.`,
+          skipped: true,
+          reason: 'terminal_file_analysis_blocked'
+        }
+        isBlockedOrDenied = true
+        if (context.toolGovernor.taskType === 'bounded_file_analysis') {
+          forceFinalSynthesis = true
+          forcedFinalSynthesisReason = 'bounded_scope_complete'
+        }
+      }
       if (command.trim().toLowerCase().startsWith('git')) {
         const inferredGitTool = inferGitToolFromCommand(command)
         if (inferredGitTool && availableToolNames.has(inferredGitTool)) {

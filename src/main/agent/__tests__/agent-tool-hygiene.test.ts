@@ -109,6 +109,72 @@ describe('Agent Tool Call Hygiene & Redundancy Controls (Phase 3A)', () => {
     mockExecute.mockResolvedValue({ success: true })
   })
 
+  describe('Bounded file analysis controls', () => {
+    it('forces synthesis after explicit file targets are fully read and redundant reads continue', async () => {
+      context = createMockContext({
+        maxSearchQuota: 4,
+        toolGovernor: createToolGovernorState(3, 'bounded_file_analysis'),
+        availableToolNames: new Set(['readFile', 'readFileLines', 'grepFile'])
+      })
+      discoverTargetEntries(
+        context.targetCoverage,
+        [
+          { path: 'src/a.ts', obligation: 'required', source: 'explicit_prompt' },
+          { path: 'src/b.ts', obligation: 'required', source: 'explicit_prompt' }
+        ],
+        0
+      )
+      mockExecute.mockImplementation(async (_name: string, args: Record<string, unknown>) => ({
+        content: `content for ${args.path}`,
+        path: `/mock/project/${args.path}`
+      }))
+
+      await dispatchToolCalls(context, [
+        { id: 'read-a', name: 'readFile', args: { path: 'src/a.ts' } },
+        { id: 'read-b', name: 'readFile', args: { path: 'src/b.ts' } }
+      ])
+
+      const result = await dispatchToolCalls(context, [
+        {
+          id: 'lines-a',
+          name: 'readFileLines',
+          args: { path: 'src/a.ts', startLine: 1, endLine: 20 }
+        },
+        {
+          id: 'lines-b',
+          name: 'readFileLines',
+          args: { path: 'src/b.ts', startLine: 1, endLine: 20 }
+        }
+      ])
+
+      expect(result.forceFinalSynthesis).toBe(true)
+      expect(result.forcedFinalSynthesisReason).toBe('bounded_scope_complete')
+      expect(
+        result.toolResults.some((entry) => entry.result?.reason === 'bounded_scope_complete')
+      ).toBe(true)
+    })
+
+    it('blocks terminal_exec file-analysis commands instead of using shell as a read fallback', async () => {
+      context = createMockContext({
+        availableToolNames: new Set(['readFile', 'readFileLines', 'grepFile', 'terminal_exec'])
+      })
+
+      const result = await dispatchToolCalls(context, [
+        {
+          id: 'cat-file',
+          name: 'terminal_exec',
+          args: { command: 'cat src/app/components/login/login.component.ts' }
+        }
+      ])
+
+      expect(result.toolResults[0].result).toMatchObject({
+        skipped: true,
+        reason: 'terminal_file_analysis_blocked'
+      })
+      expect(mockExecute).not.toHaveBeenCalled()
+    })
+  })
+
   describe('Scope-aware search intent checks', () => {
     const searchRecord = {
       directory: 'src',
@@ -769,7 +835,7 @@ describe('Agent Tool Call Hygiene & Redundancy Controls (Phase 3A)', () => {
     it('records per-step dropped calls beyond the batch cap', async () => {
       context.toolGovernor.taskType = 'codebase_analysis'
 
-      const overflowCalls: ToolCall[] = Array.from({ length: 6 }, (_, index) => ({
+      const overflowCalls: ToolCall[] = Array.from({ length: 8 }, (_, index) => ({
         id: `call-${index}`,
         name: 'readFile',
         args: { path: `scratch/tool-calls-test/src/services/svc-${index}.ts` }
@@ -777,8 +843,8 @@ describe('Agent Tool Call Hygiene & Redundancy Controls (Phase 3A)', () => {
 
       await dispatchToolCalls(context, overflowCalls)
 
-      // 6 requested, cap is 4 → 2 dropped by the per-step limit.
-      expect(context.toolGovernor.metrics.requestedCalls).toBe(6)
+      // 8 requested, cap is 6 -> 2 dropped by the per-step limit.
+      expect(context.toolGovernor.metrics.requestedCalls).toBe(8)
       expect(context.toolGovernor.metrics.perStepDroppedCalls).toBe(2)
     })
 

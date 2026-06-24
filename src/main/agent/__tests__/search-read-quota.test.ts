@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   classifyTaskIntent,
+  extractExplicitFileMentions,
   resolveSearchReadQuota,
   stableStringify
 } from '../runtime/model-routing'
@@ -41,6 +42,28 @@ describe('classifyTaskIntent', () => {
     expect(
       classifyTaskIntent(
         'analisa struktur folder src/main/agent lalu buatkan visualisasi flow agent ini seperti apa'
+      )
+    ).toBe('codebase_analysis')
+  })
+
+  it('identifies bounded file analysis when prompt names a few explicit files', () => {
+    expect(
+      classifyTaskIntent(
+        'analisa apakah login page angular ini @[src/app/components/login/login.component.html] dan @[src/app/components/login/login.component.ts] ini role nya static adalah dpp?'
+      )
+    ).toBe('bounded_file_analysis')
+  })
+
+  it('keeps bounded file analysis when project wording only provides context', () => {
+    expect(
+      classifyTaskIntent('di project ini analisa @[src/app/components/login/login.component.ts]')
+    ).toBe('bounded_file_analysis')
+  })
+
+  it('expands explicit file prompts when dependency tracing is requested', () => {
+    expect(
+      classifyTaskIntent(
+        'analisa @[src/app/components/login/login.component.ts] lalu trace dependency import service login nya'
       )
     ).toBe('codebase_analysis')
   })
@@ -99,6 +122,28 @@ describe('resolveSearchReadQuota', () => {
     })
     expect(res.quota).toBe(50) // explicit_audit is 50, capped by MAX_SEARCH_READ_HARD_CAP
     expect(res.recommendedTier).toBe('powerful')
+  })
+
+  it('scopes bounded file analysis quota to explicit files plus a small buffer', () => {
+    const res = resolveSearchReadQuota({
+      prompt:
+        'analisa apakah login page angular ini @[src/app/components/login/login.component.html] dan @[src/app/components/login/login.component.ts] ini role nya static adalah dpp?',
+      maxSteps: 50
+    })
+
+    expect(res.taskType).toBe('bounded_file_analysis')
+    expect(res.quota).toBe(4)
+    expect(res.recommendedTier).toBe('fast')
+  })
+})
+
+describe('extractExplicitFileMentions', () => {
+  it('extracts bracketed and plain file paths from prompts', () => {
+    expect(
+      extractExplicitFileMentions(
+        'cek @[src/app/login.component.ts] dan src/app/login.component.html'
+      )
+    ).toEqual(['src/app/login.component.ts', 'src/app/login.component.html'])
   })
 })
 

@@ -20,6 +20,7 @@ const GIT_INSPECTION_TOOL_NAMES = [
   'gitCompare'
 ]
 const GIT_MUTATION_VERIFICATION_TOOL_NAMES = ['gitStatus', 'gitDiff', 'gitCompare']
+const BOUNDED_FILE_ANALYSIS_TOOL_NAMES = new Set(['readFile', 'readFileLines', 'grepFile'])
 
 export interface ResolveAgentToolsInput {
   agentRowTools: string | null
@@ -116,6 +117,10 @@ export function resolveAgentTools({
     } catch (err) {
       console.error('Failed to parse agent tools from DB:', err)
     }
+  }
+
+  if (taskType === 'bounded_file_analysis') {
+    tools = tools.filter((tool) => BOUNDED_FILE_ANALYSIS_TOOL_NAMES.has(tool.name))
   }
 
   // 2. Filter out tools belonging to disabled MCP servers

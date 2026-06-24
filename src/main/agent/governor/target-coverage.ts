@@ -65,7 +65,11 @@ export interface TargetDiscovery {
 }
 
 function isAnalysisTask(taskType: TaskType): boolean {
-  return taskType === 'codebase_analysis' || taskType === 'explicit_audit'
+  return (
+    taskType === 'bounded_file_analysis' ||
+    taskType === 'codebase_analysis' ||
+    taskType === 'explicit_audit'
+  )
 }
 
 /**

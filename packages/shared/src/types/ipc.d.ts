@@ -127,6 +127,7 @@ export interface IpcApi {
           | 'web_limit'
           | 'duplicate_loop'
           | 'total_tool_limit'
+          | 'bounded_scope_complete'
         steps?: number
         maxSteps?: number
         sessionId?: string

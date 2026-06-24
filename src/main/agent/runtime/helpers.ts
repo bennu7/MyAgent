@@ -132,6 +132,7 @@ export type AgentStoppedReason =
   | 'web_limit'
   | 'duplicate_loop'
   | 'total_tool_limit'
+  | 'bounded_scope_complete'
 
 const DEFAULT_MAX_AGENT_STEPS = 50
 const MIN_MAX_AGENT_STEPS = 1
@@ -237,6 +238,23 @@ export function buildTotalToolLimitWrapUpMessage({ useEnglish }: WrapUpMessageIn
   )
 }
 
+/**
+ * Returns localized instruction when explicit file targets have been fully
+ * inspected and further file reads would only repeat existing evidence.
+ */
+export function buildBoundedScopeWrapUpMessage({ useEnglish }: WrapUpMessageInput): string {
+  if (useEnglish) {
+    return (
+      'All explicit file targets for this question have already been inspected. ' +
+      'Stop requesting tools and answer directly from the collected evidence.'
+    )
+  }
+  return (
+    'Semua target file eksplisit untuk pertanyaan ini sudah diinspeksi. ' +
+    'Hentikan pemanggilan tool dan jawab langsung dari bukti yang sudah terkumpul.'
+  )
+}
+
 interface EmptyResponseFallbackInput {
   stoppedReason: AgentStoppedReason
   steps: number
@@ -262,6 +280,9 @@ export function buildEmptyResponseFallback({
   }
   if (stoppedReason === 'total_tool_limit') {
     return 'The agent exhausted its total tool-call budget before producing a final answer.'
+  }
+  if (stoppedReason === 'bounded_scope_complete') {
+    return 'The explicit file targets were inspected, but the agent produced no final answer.'
   }
   return 'The agent finished without a text response.'
 }

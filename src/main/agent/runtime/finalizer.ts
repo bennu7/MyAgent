@@ -7,6 +7,7 @@ import {
   buildWebLimitWrapUpMessage,
   buildWebSynthesisWrapUpMessage,
   buildMaxStepsWrapUpMessage,
+  buildBoundedScopeWrapUpMessage,
   buildEmptyResponseFallback
 } from './helpers'
 import { buildWebResearchFallbackAnswer } from '../llm'
@@ -65,6 +66,7 @@ export async function finalizeAgentExecution({
     context.stoppedReason === 'web_limit' ||
     context.stoppedReason === 'duplicate_loop' ||
     context.stoppedReason === 'total_tool_limit' ||
+    context.stoppedReason === 'bounded_scope_complete' ||
     (Boolean(response.toolCalls?.length) && !response.text?.trim())
 
   let finalResponseObj = response
@@ -85,16 +87,20 @@ export async function finalizeAgentExecution({
           ? buildDuplicateLoopWrapUpMessage({ useEnglish: context.useEnglishPrompt })
           : context.stoppedReason === 'total_tool_limit'
             ? buildTotalToolLimitWrapUpMessage({ useEnglish: context.useEnglishPrompt })
-            : context.stoppedReason === 'web_limit'
-              ? buildWebLimitWrapUpMessage({ useEnglish: context.useEnglishPrompt })
-              : Boolean(
-                    context.lastToolResultsForFallback.find((entry) => entry.name === 'webResearch')
-                  )
-                ? buildWebSynthesisWrapUpMessage({ useEnglish: context.useEnglishPrompt })
-                : buildMaxStepsWrapUpMessage({
-                    useEnglish: context.useEnglishPrompt,
-                    maxSteps: context.maxSteps
-                  })
+            : context.stoppedReason === 'bounded_scope_complete'
+              ? buildBoundedScopeWrapUpMessage({ useEnglish: context.useEnglishPrompt })
+              : context.stoppedReason === 'web_limit'
+                ? buildWebLimitWrapUpMessage({ useEnglish: context.useEnglishPrompt })
+                : Boolean(
+                      context.lastToolResultsForFallback.find(
+                        (entry) => entry.name === 'webResearch'
+                      )
+                    )
+                  ? buildWebSynthesisWrapUpMessage({ useEnglish: context.useEnglishPrompt })
+                  : buildMaxStepsWrapUpMessage({
+                      useEnglish: context.useEnglishPrompt,
+                      maxSteps: context.maxSteps
+                    })
     })
 
     const contextLimit = tokenManager.getModelContextLimit(context.selectedModel, availableModels)

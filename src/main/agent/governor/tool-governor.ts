@@ -69,6 +69,7 @@ export interface ToolGovernorState {
   mode: 'passive'
   taskType: TaskType
   reflectionTriggered: boolean
+  boundedRedundantReadCount: number
   metrics: ToolGovernorMetrics
   progressKeys: Set<string>
   supportingReadPaths: Set<string>
@@ -90,6 +91,7 @@ export function createToolGovernorState(
     mode: 'passive',
     taskType,
     reflectionTriggered: false,
+    boundedRedundantReadCount: 0,
     metrics: {
       visibleTools,
       requestedCalls: 0,
@@ -121,6 +123,7 @@ export function createToolGovernorState(
 
 const ARCHITECTURE_SUPPORTING_READ_LIMIT = 5
 const FILE_INSPECTION_TOOLS = new Set(['readFile', 'readFileLines', 'grepFile', 'getFileOutline'])
+const BOUNDED_READ_TOOLS = new Set(['readFile', 'readFileLines', 'grepFile'])
 
 function isArchitectureAnalysis(prompt: string): boolean {
   const normalized = prompt.toLowerCase()
@@ -240,6 +243,87 @@ function skipDecision({
   }
 }
 
+function evaluateBoundedFileAnalysisRead({
+  toolCall,
+  context
+}: {
+  toolCall: ToolCall
+  context: AgentExecutionContext
+}): ToolGovernorDecision | undefined {
+  if (
+    context.toolGovernor.taskType !== 'bounded_file_analysis' ||
+    !BOUNDED_READ_TOOLS.has(toolCall.name)
+  ) {
+    return undefined
+  }
+
+  const requiredTargets = context.targetCoverage.filter(
+    (target) => target.obligation === 'required'
+  )
+  if (requiredTargets.length === 0 || !allTargetsInspectedOrResolved(context.targetCoverage)) {
+    return undefined
+  }
+
+  const path = normalizePathValue(String((toolCall.args as Record<string, unknown>).path || ''))
+  const target = requiredTargets.find((entry) => entry.path === path)
+  if (!target) {
+    return {
+      action: 'force_synthesis',
+      reason: 'bounded_scope_complete_external_read',
+      message: context.useEnglishPrompt
+        ? `"${path}" is outside the explicit file targets. The requested files are already inspected, so synthesize the answer from existing findings.`
+        : `"${path}" berada di luar target file eksplisit. File yang diminta sudah diinspeksi, jadi susun jawaban dari temuan yang sudah ada.`,
+      result: {
+        skipped: true,
+        reason: 'bounded_scope_complete_external_read',
+        message: context.useEnglishPrompt
+          ? `"${path}" is outside the explicit file targets. The requested files are already inspected, so synthesize the answer from existing findings.`
+          : `"${path}" berada di luar target file eksplisit. File yang diminta sudah diinspeksi, jadi susun jawaban dari temuan yang sudah ada.`
+      }
+    }
+  }
+
+  if (toolCall.name === 'grepFile') {
+    const grepCount = context.executedToolCalls.filter((past) => {
+      if (past.name !== 'grepFile') return false
+      try {
+        const pastArgs = JSON.parse(past.args) as Record<string, unknown>
+        return normalizePathValue(String(pastArgs.path || '')) === path
+      } catch {
+        return false
+      }
+    }).length
+    if (grepCount <= 1) {
+      return undefined
+    }
+  }
+
+  if (context.toolGovernor.boundedRedundantReadCount > 0) {
+    return {
+      action: 'force_synthesis',
+      reason: 'bounded_scope_complete',
+      message: context.useEnglishPrompt
+        ? 'All explicit file targets are already inspected and one redundant read batch has already been skipped. Stop reading and answer from the collected evidence.'
+        : 'Semua target file eksplisit sudah diinspeksi dan satu batch read redundan sudah dilewati. Hentikan pembacaan dan jawab dari evidence yang sudah terkumpul.',
+      result: {
+        skipped: true,
+        reason: 'bounded_scope_complete',
+        message: context.useEnglishPrompt
+          ? 'All explicit file targets are already inspected and one redundant read batch has already been skipped. Stop reading and answer from the collected evidence.'
+          : 'Semua target file eksplisit sudah diinspeksi dan satu batch read redundan sudah dilewati. Hentikan pembacaan dan jawab dari evidence yang sudah terkumpul.'
+      }
+    }
+  }
+
+  context.toolGovernor.boundedRedundantReadCount++
+  return skipDecision({
+    reason: 'bounded_redundant_read',
+    message: context.useEnglishPrompt
+      ? 'All explicit file targets have already been inspected. Use the existing file content and synthesize the answer.'
+      : 'Semua target file eksplisit sudah diinspeksi. Gunakan konten file yang sudah ada dan susun jawaban.'
+  })
+}
+
 /**
  * Evaluates stable, high-confidence policies before tool execution.
  *
@@ -274,6 +358,9 @@ export function evaluateToolCall({
     context.toolGovernor.taskType === 'codebase_analysis' ||
     context.toolGovernor.taskType === 'explicit_audit'
   const hasAppliedWrite = context.toolGovernor.metrics.progressEvents.write_applied > 0
+
+  const boundedDecision = evaluateBoundedFileAnalysisRead({ toolCall, context })
+  if (boundedDecision) return boundedDecision
 
   const supportingDecision = evaluateArchitectureSupportingRead({ toolCall, context })
   if (supportingDecision) return supportingDecision

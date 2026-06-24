@@ -1,7 +1,7 @@
 import db from '../../db'
 import { conversationService } from '../../services/conversation-service'
 import { buildResolvedToolGuidance, buildSystemPrompt } from '../../services/system-prompt-service'
-import { resolveSearchReadQuota } from './model-routing'
+import { extractExplicitFileMentions, resolveSearchReadQuota } from './model-routing'
 import { resolveMaxAgentSteps } from './helpers'
 import { prepareMessagesWithinBudget } from '../llm'
 import { isModelVisionCapable } from '../model'
@@ -10,7 +10,7 @@ import { resolveAgentTools } from '../execution'
 import type { AgentExecutionContext, AgentEventEmitter } from './context'
 import type { Message } from '../../providers/types'
 import { logAgentRequest } from '../../logger'
-import { createToolGovernorState } from '../governor'
+import { createToolGovernorState, discoverTargets } from '../governor'
 import { RawResultStore } from '../compaction/raw-result-store'
 import { buildFocusedRootGuidance, extractFocusedRoot } from '../governor'
 
@@ -83,6 +83,7 @@ export async function prepareAgentExecutionContext({
     maxSteps,
     model
   })
+  const explicitFileTargets = extractExplicitFileMentions(currentPrompt)
   const resolvedTier = agentTier || quotaResolution.recommendedTier
 
   if (projectId && sessionId) {
@@ -232,6 +233,9 @@ export async function prepareAgentExecutionContext({
     targetCoverage: [],
     availableToolNames: new Set(tools.map((tool) => tool.name)),
     rawResults: new RawResultStore()
+  }
+  if (quotaResolution.taskType === 'bounded_file_analysis') {
+    discoverTargets(context.targetCoverage, explicitFileTargets, 0)
   }
 
   logAgentRequest(agentId, model, currentPrompt, systemPrompt, tools.length)
