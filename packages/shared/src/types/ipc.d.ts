@@ -373,6 +373,23 @@ export interface IpcApi {
       }>
       error?: string
     }>
+    getDailyByModel: (filters?: {
+      startDate?: string
+      endDate?: string
+      projectId?: string
+      granularity?: 'day' | 'week' | 'month'
+    }) => Promise<{
+      success: boolean
+      data?: Array<{
+        date: string
+        modelId: string
+        providerId: string
+        inputTokens: number
+        outputTokens: number
+        totalTokens: number
+      }>
+      error?: string
+    }>
   }
   project: {
     list: () => Promise<

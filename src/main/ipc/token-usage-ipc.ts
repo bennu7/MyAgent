@@ -5,6 +5,8 @@ import {
   type ModelProviderTokenUsage
 } from '../services/token-usage-service'
 
+type Granularity = 'day' | 'week' | 'month'
+
 function normalizeFilters(payload: unknown): TokenUsageFilters {
   const filters: TokenUsageFilters = {}
   if (!payload || typeof payload !== 'object') return filters
@@ -95,6 +97,24 @@ export function registerTokenUsageIpcHandlers(): void {
       const message =
         error instanceof Error ? error.message : 'Failed to load model+provider token usage'
       console.error('token-usage:by-model-provider error:', error)
+      return { success: false, error: message }
+    }
+  })
+
+  ipcMain.handle('token-usage:daily-by-model', async (_, payload) => {
+    try {
+      const filters = normalizeFilters(payload)
+      const p = payload as Record<string, unknown> | null
+      const rawGranularity = p && typeof p.granularity === 'string' ? p.granularity : 'day'
+      const granularity: Granularity = ['day', 'week', 'month'].includes(rawGranularity)
+        ? (rawGranularity as Granularity)
+        : 'day'
+      const result = tokenUsageService.getDailyByModelBreakdown(filters, granularity)
+      return { success: true, data: result }
+    } catch (error: unknown) {
+      const message =
+        error instanceof Error ? error.message : 'Failed to load daily by-model token usage'
+      console.error('token-usage:daily-by-model error:', error)
       return { success: false, error: message }
     }
   })

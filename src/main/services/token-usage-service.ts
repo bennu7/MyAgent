@@ -70,6 +70,15 @@ export interface ModelProviderTokenUsage {
   messageCount: number
 }
 
+export interface DailyModelTokenUsage {
+  date: string
+  modelId: string
+  providerId: string
+  inputTokens: number
+  outputTokens: number
+  totalTokens: number
+}
+
 /**
  * Aggregates token usage from assistant conversation rows.
  *
@@ -301,6 +310,59 @@ export class TokenUsageService {
       outputTokens: Number(r.output_tokens),
       totalTokens: Number(r.input_tokens) + Number(r.output_tokens),
       messageCount: Number(r.message_count)
+    }))
+  }
+
+  /**
+   * Returns per-date, per-model token totals for the stacked bar chart.
+   *
+   * Rows with NULL model_id (messages recorded before migration 024) are excluded;
+   * callers should fall back to the aggregated line chart when the result is empty.
+   * Granularity controls the date bucket: 'day' yields YYYY-MM-DD, 'week' yields
+   * YYYY-WNN, and 'month' yields YYYY-MM.
+   */
+  getDailyByModelBreakdown(
+    filters: TokenUsageFilters = {},
+    granularity: 'day' | 'week' | 'month' = 'day'
+  ): DailyModelTokenUsage[] {
+    const { clause, params } = this.buildWhereClause(filters)
+
+    const dateBucket =
+      granularity === 'week'
+        ? "strftime('%Y-W%W', c.created_at, '+7 hours')"
+        : granularity === 'month'
+          ? "strftime('%Y-%m', c.created_at, '+7 hours')"
+          : "date(c.created_at, '+7 hours')"
+
+    const rows = db
+      .prepare(
+        `SELECT
+          ${dateBucket} AS date,
+          c.model_id,
+          COALESCE(c.provider_id, '') AS provider_id,
+          COALESCE(SUM(c.input_tokens), 0) AS input_tokens,
+          COALESCE(SUM(c.output_tokens), 0) AS output_tokens
+        FROM conversations c
+        WHERE ${clause} AND c.model_id IS NOT NULL
+        GROUP BY date, c.model_id, c.provider_id
+        ORDER BY date ASC,
+                 (COALESCE(SUM(c.input_tokens), 0) + COALESCE(SUM(c.output_tokens), 0)) DESC`
+      )
+      .all(...params) as Array<{
+      date: string
+      model_id: string
+      provider_id: string
+      input_tokens: number
+      output_tokens: number
+    }>
+
+    return rows.map((r) => ({
+      date: r.date,
+      modelId: r.model_id,
+      providerId: r.provider_id,
+      inputTokens: Number(r.input_tokens),
+      outputTokens: Number(r.output_tokens),
+      totalTokens: Number(r.input_tokens) + Number(r.output_tokens)
     }))
   }
 

@@ -169,7 +169,13 @@ const api = {
     getByProvider: (filters?: { startDate?: string; endDate?: string; projectId?: string }) =>
       ipcRenderer.invoke('token-usage:by-provider', filters),
     getByModelProvider: (filters?: { startDate?: string; endDate?: string; projectId?: string }) =>
-      ipcRenderer.invoke('token-usage:by-model-provider', filters)
+      ipcRenderer.invoke('token-usage:by-model-provider', filters),
+    getDailyByModel: (filters?: {
+      startDate?: string
+      endDate?: string
+      projectId?: string
+      granularity?: 'day' | 'week' | 'month'
+    }) => ipcRenderer.invoke('token-usage:daily-by-model', filters)
   },
   project: {
     list: () => ipcRenderer.invoke('project:list'),

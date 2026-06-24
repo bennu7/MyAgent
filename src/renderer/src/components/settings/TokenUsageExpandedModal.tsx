@@ -1,5 +1,5 @@
-import { useMemo, useState } from 'react'
-import { Line } from 'react-chartjs-2'
+import { useEffect, useMemo, useState } from 'react'
+import { Bar, Line } from 'react-chartjs-2'
 import { registerChartComponents } from '../../lib/rich-preview/chart-registry'
 import { getChartTheme, adjustOpacity } from '../../lib/theme/chart-theme'
 import { useResolvedTheme } from '../../hooks/useResolvedTheme'
@@ -18,6 +18,7 @@ registerChartComponents()
 
 type DateRange = '7d' | '30d' | '90d' | 'all'
 type BreakdownTab = 'project' | 'session' | 'model' | 'provider'
+type Granularity = 'day' | 'week' | 'month'
 
 export interface Summary {
   inputTokens: number
@@ -82,6 +83,15 @@ export interface ModelProviderUsage {
   messageCount: number
 }
 
+export interface DailyModelUsage {
+  date: string
+  modelId: string
+  providerId: string
+  inputTokens: number
+  outputTokens: number
+  totalTokens: number
+}
+
 export const RANGE_OPTIONS: { value: DateRange; label: string }[] = [
   { value: '7d', label: 'Last 7 days' },
   { value: '30d', label: 'Last 30 days' },
@@ -142,6 +152,7 @@ interface Props {
   onClose: () => void
   onRangeChange: (r: DateRange) => void
   onReload: () => void
+  projectId?: string
 }
 
 export default function TokenUsageExpandedModal({
@@ -156,14 +167,34 @@ export default function TokenUsageExpandedModal({
   loading,
   onClose,
   onRangeChange,
-  onReload
+  onReload,
+  projectId
 }: Props): React.JSX.Element {
   const [tab, setTab] = useState<BreakdownTab>('project')
   const [isRangeOpen, setIsRangeOpen] = useState(false)
+  const [granularity, setGranularity] = useState<Granularity>('day')
+  const [dailyByModel, setDailyByModel] = useState<DailyModelUsage[]>([])
   const resolvedTheme = useResolvedTheme()
   const theme = useMemo(() => getChartTheme(), [resolvedTheme])
 
-  const chartData = useMemo(
+  // Fetch per-model daily breakdown whenever range or granularity changes
+  useEffect(() => {
+    const filters = {
+      ...(range !== 'all' ? getRangeDates(range) : {}),
+      ...(projectId ? { projectId } : {}),
+      granularity
+    }
+    window.api.tokenUsage
+      .getDailyByModel(filters)
+      .then((res) => {
+        if (res.success && res.data) setDailyByModel(res.data)
+        else setDailyByModel([])
+      })
+      .catch(() => setDailyByModel([]))
+  }, [range, granularity, projectId])
+
+  // Fallback area-fill line chart (input vs output, for pre-migration data)
+  const lineChartData = useMemo(
     () => ({
       labels: daily.map((d) => d.date),
       datasets: [
@@ -194,7 +225,7 @@ export default function TokenUsageExpandedModal({
     [daily, theme]
   )
 
-  const chartOptions = useMemo(
+  const lineChartOptions = useMemo(
     () => ({
       responsive: true,
       maintainAspectRatio: false,
@@ -234,6 +265,89 @@ export default function TokenUsageExpandedModal({
     }),
     [theme]
   )
+
+  // Stacked bar chart — one dataset per model, colour from palette
+  const barChartData = useMemo(() => {
+    const allDates = Array.from(new Set(dailyByModel.map((r) => r.date))).sort()
+    const modelIds = Array.from(new Set(dailyByModel.map((r) => r.modelId)))
+
+    const datasets = modelIds.map((modelId, i) => {
+      const color = theme.palette[i % theme.palette.length]
+      // Build a lookup: date → totalTokens for this model
+      const byDate = new Map<string, number>()
+      for (const row of dailyByModel) {
+        if (row.modelId === modelId) byDate.set(row.date, row.totalTokens)
+      }
+      return {
+        label: modelId,
+        data: allDates.map((d) => byDate.get(d) ?? 0),
+        backgroundColor: color,
+        borderWidth: 0,
+        borderRadius: 2,
+        stack: 'usage'
+      }
+    })
+
+    return { labels: allDates, datasets }
+  }, [dailyByModel, theme])
+
+  const barChartOptions = useMemo(
+    () => ({
+      responsive: true,
+      maintainAspectRatio: false,
+      interaction: { mode: 'index' as const, intersect: false },
+      plugins: {
+        legend: {
+          position: 'bottom' as const,
+          labels: {
+            color: theme.text,
+            font: { size: 10 },
+            boxWidth: 10,
+            padding: 12
+          }
+        },
+        tooltip: {
+          backgroundColor: theme.tooltipBackground,
+          titleColor: theme.tooltipText,
+          bodyColor: theme.tooltipText,
+          borderColor: theme.border,
+          borderWidth: 1,
+          callbacks: {
+            title: (items: any[]) => items[0]?.label ?? '',
+            afterTitle: (items: any[]) => {
+              const total = items.reduce((s: number, i: any) => s + (i.parsed?.y ?? 0), 0)
+              return `Total  ${formatNumber(total)}`
+            },
+            label: (ctx: any): string | void => {
+              const v = ctx.parsed?.y ?? 0
+              if (v === 0) return
+              return `  ${ctx.dataset.label}  ${formatNumber(v)}`
+            }
+          }
+        }
+      },
+      scales: {
+        x: {
+          stacked: true,
+          ticks: { color: theme.mutedText, font: { size: 10 } },
+          grid: { color: theme.grid }
+        },
+        y: {
+          stacked: true,
+          beginAtZero: true,
+          ticks: {
+            color: theme.mutedText,
+            font: { size: 10 },
+            callback: (value: any) => formatNumber(Number(value))
+          },
+          grid: { color: theme.grid }
+        }
+      }
+    }),
+    [theme]
+  )
+
+  const hasBarData = dailyByModel.length > 0
 
   // Prefer joined model+provider data; fall back to model-only
   const topModels = useMemo(() => {
@@ -361,21 +475,59 @@ export default function TokenUsageExpandedModal({
 
           {/* Chart + Top Models */}
           <div className="grid grid-cols-[1fr_260px] gap-4">
-            {/* Daily usage chart — area-fill line chart */}
+            {/* Usage chart — stacked bar by model (or fallback line) */}
             <div className="rounded-xl border border-border bg-panel/30 p-4">
-              <div className="mb-3">
-                <p className="text-sm font-medium text-foreground">Daily Usage</p>
-                <p className="text-[11px] text-muted-foreground">Input & output tokens over time</p>
+              {/* Card header: title + granularity toggle */}
+              <div className="mb-3 flex items-start justify-between gap-2">
+                <div>
+                  <p className="text-sm font-medium text-foreground">
+                    {hasBarData ? 'Usage by Model' : 'Daily Usage'}
+                  </p>
+                  <p className="text-[11px] text-muted-foreground">
+                    {hasBarData
+                      ? 'Token usage stacked by model'
+                      : 'Input & output tokens over time'}
+                  </p>
+                </div>
+                {/* Granularity segmented control */}
+                <div className="flex shrink-0 items-center rounded-lg border border-border bg-muted/20 p-0.5 text-[10px]">
+                  {(
+                    [
+                      { value: 'day', label: 'Daily' },
+                      { value: 'week', label: 'Weekly' },
+                      { value: 'month', label: 'Monthly' }
+                    ] as { value: Granularity; label: string }[]
+                  ).map((opt) => (
+                    <button
+                      key={opt.value}
+                      onClick={() => setGranularity(opt.value)}
+                      className={`rounded-md px-2.5 py-1 transition-colors ${
+                        granularity === opt.value
+                          ? 'bg-accent/15 text-accent font-medium'
+                          : 'text-muted-foreground hover:text-foreground'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
               </div>
               <div className="h-72">
-                {daily.length > 0 ? (
-                  <Line data={chartData} options={chartOptions} />
+                {hasBarData ? (
+                  <Bar data={barChartData} options={barChartOptions} />
+                ) : daily.length > 0 ? (
+                  <Line data={lineChartData} options={lineChartOptions} />
                 ) : (
                   <div className="flex h-full items-center justify-center text-xs text-muted-foreground">
                     No daily data for this range
                   </div>
                 )}
               </div>
+              {!hasBarData && daily.length > 0 && (
+                <p className="mt-2 text-center text-[10px] text-muted-foreground/60">
+                  Model breakdown unavailable for messages recorded before tracking was enabled.
+                </p>
+              )}
             </div>
 
             {/* Top Models panel */}

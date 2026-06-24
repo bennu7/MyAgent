@@ -367,6 +367,15 @@ export function initDb(): void {
         CREATE INDEX IF NOT EXISTS idx_conversations_model ON conversations(model_id);
         CREATE INDEX IF NOT EXISTS idx_conversations_provider ON conversations(provider_id);
       `
+    },
+    {
+      name: '025_add_token_query_indexes',
+      sql: `
+        CREATE INDEX IF NOT EXISTS idx_conversations_role_created
+          ON conversations(role, created_at);
+        CREATE INDEX IF NOT EXISTS idx_conversations_archived_created
+          ON conversations(is_archived, created_at);
+      `
     }
   ]
 
