@@ -246,12 +246,18 @@ export function buildBoundedScopeWrapUpMessage({ useEnglish }: WrapUpMessageInpu
   if (useEnglish) {
     return (
       'All explicit file targets for this question have already been inspected. ' +
-      'Stop requesting tools and answer directly from the collected evidence.'
+      'Stop requesting tools and answer directly from the collected evidence. ' +
+      'For multi-file questions, compare all explicit target files before concluding. For runtime-behavior questions, prioritize active executable logic, active assignments, configuration actually consumed by the code path, and submitted payload construction over comments, documentation text, disabled markup, or inactive examples. Inactive/commented content must not override active runtime code. ' +
+      'If the source code contains a literal value or direct assignment that answers the question, answer definitively and do not use hedging words such as "likely", "probably", or "may". ' +
+      'Only state uncertainty when the inspected source does not contain enough evidence, and name the missing evidence explicitly.'
     )
   }
   return (
     'Semua target file eksplisit untuk pertanyaan ini sudah diinspeksi. ' +
-    'Hentikan pemanggilan tool dan jawab langsung dari bukti yang sudah terkumpul.'
+    'Hentikan pemanggilan tool dan jawab langsung dari bukti yang sudah terkumpul. ' +
+    'Untuk pertanyaan multi-file, bandingkan semua file target eksplisit sebelum menyimpulkan. Untuk pertanyaan perilaku runtime, prioritaskan logic executable yang aktif, assignment aktif, konfigurasi yang benar-benar dikonsumsi oleh code path, dan pembentukan payload yang dikirim dibanding komentar, teks dokumentasi, markup disabled, atau contoh yang tidak aktif. Konten inactive/terkomentar tidak boleh mengalahkan kode runtime yang aktif. ' +
+    'Jika source code berisi nilai literal atau assignment langsung yang menjawab pertanyaan, jawab secara definitif dan jangan gunakan kata ragu seperti "kemungkinan", "mungkin", atau "sepertinya". ' +
+    'Nyatakan ketidakpastian hanya jika source yang sudah diinspeksi memang tidak cukup, dan sebutkan evidence apa yang kurang.'
   )
 }
 

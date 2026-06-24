@@ -1363,7 +1363,15 @@ export async function dispatchToolCalls(
     // Tools with a registered compactor get deterministic compression;
     // others fall back to the existing generic trim.
     let resultForContext: unknown
-    if (hasCompactor(tc.name)) {
+    const shouldPreserveBoundedReadFile =
+      context.toolGovernor.taskType === 'bounded_file_analysis' && tc.name === 'readFile'
+
+    if (shouldPreserveBoundedReadFile) {
+      resultForContext =
+        context.providerId === 'agentrouter'
+          ? trimToolResultForAgentRouter(result)
+          : tokenManager.trimToolResult(result)
+    } else if (hasCompactor(tc.name)) {
       const { compact } = compactToolResult(tc.name, result, tc.args as Record<string, unknown>)
       resultForContext =
         context.providerId === 'agentrouter'

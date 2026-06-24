@@ -78,17 +78,6 @@ const TARGETED_EDIT_KEYWORDS = [
 ]
 
 const BROAD_FILE_ANALYSIS_KEYWORDS = [
-  'trace',
-  'tracing',
-  'dependency',
-  'dependencies',
-  'dependensi',
-  'import',
-  'alur',
-  'flow',
-  'service',
-  'terkait',
-  'related',
   'semua',
   'all',
   'setiap',

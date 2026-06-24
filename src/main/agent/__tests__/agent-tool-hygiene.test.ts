@@ -173,6 +173,120 @@ describe('Agent Tool Call Hygiene & Redundancy Controls (Phase 3A)', () => {
       })
       expect(mockExecute).not.toHaveBeenCalled()
     })
+
+    it('allows a small evidence-driven import read after explicit targets are inspected', async () => {
+      context = createMockContext({
+        prompt:
+          'analisa @[src/app/components/login/login.component.ts] lalu trace import service login nya',
+        maxSearchQuota: 3,
+        toolGovernor: createToolGovernorState(3, 'bounded_file_analysis'),
+        availableToolNames: new Set(['readFile', 'readFileLines', 'grepFile'])
+      })
+      discoverTargetEntries(
+        context.targetCoverage,
+        [{ path: 'src/app/components/login/login.component.ts', obligation: 'required' }],
+        0
+      )
+      mockExecute.mockImplementation(async (_name: string, args: Record<string, unknown>) => ({
+        content: `content for ${args.path}`,
+        path: `/mock/project/${args.path}`
+      }))
+
+      await dispatchToolCalls(context, [
+        {
+          id: 'read-login',
+          name: 'readFile',
+          args: { path: 'src/app/components/login/login.component.ts' }
+        }
+      ])
+
+      const result = await dispatchToolCalls(context, [
+        {
+          id: 'read-auth-service',
+          name: 'readFile',
+          args: { path: 'src/app/services/authentication.service.ts' }
+        }
+      ])
+
+      expect(result.forceFinalSynthesis).toBe(false)
+      expect(result.toolResults[0].result).toMatchObject({
+        path: '/mock/project/src/app/services/authentication.service.ts'
+      })
+    })
+
+    it('blocks external reads after bounded targets are inspected when no import intent exists', async () => {
+      context = createMockContext({
+        prompt: 'analisa @[src/app/components/login/login.component.ts] role static dpp?',
+        maxSearchQuota: 3,
+        toolGovernor: createToolGovernorState(3, 'bounded_file_analysis'),
+        availableToolNames: new Set(['readFile', 'readFileLines', 'grepFile'])
+      })
+      discoverTargetEntries(
+        context.targetCoverage,
+        [{ path: 'src/app/components/login/login.component.ts', obligation: 'required' }],
+        0
+      )
+      mockExecute.mockImplementation(async (_name: string, args: Record<string, unknown>) => ({
+        content: `content for ${args.path}`,
+        path: `/mock/project/${args.path}`
+      }))
+
+      await dispatchToolCalls(context, [
+        {
+          id: 'read-login',
+          name: 'readFile',
+          args: { path: 'src/app/components/login/login.component.ts' }
+        }
+      ])
+
+      const result = await dispatchToolCalls(context, [
+        {
+          id: 'read-auth-service',
+          name: 'readFile',
+          args: { path: 'src/app/services/authentication.service.ts' }
+        }
+      ])
+
+      expect(result.forceFinalSynthesis).toBe(true)
+      expect(result.forcedFinalSynthesisReason).toBe('bounded_scope_complete')
+      expect(result.toolResults[0].result).toMatchObject({
+        skipped: true,
+        reason: 'bounded_scope_complete_external_read'
+      })
+    })
+
+    it('preserves full readFile content in bounded analysis so literal evidence is visible', async () => {
+      context = createMockContext({
+        prompt: 'analisa @[src/app/components/login/login.component.ts] role static dpp?',
+        maxSearchQuota: 3,
+        toolGovernor: createToolGovernorState(3, 'bounded_file_analysis'),
+        availableToolNames: new Set(['readFile', 'readFileLines', 'grepFile'])
+      })
+      discoverTargetEntries(
+        context.targetCoverage,
+        [{ path: 'src/app/components/login/login.component.ts', obligation: 'required' }],
+        0
+      )
+      const longPrefix = Array.from(
+        { length: 40 },
+        (_, index) => `const filler${index} = '${index}'`
+      ).join('\n')
+      mockExecute.mockResolvedValue({
+        content: `${longPrefix}\nthis.loginForm = this.formBuilder.group({\n  role: 'dpp',\n});`,
+        path: '/mock/project/src/app/components/login/login.component.ts'
+      })
+
+      const result = await dispatchToolCalls(context, [
+        {
+          id: 'read-login',
+          name: 'readFile',
+          args: { path: 'src/app/components/login/login.component.ts' }
+        }
+      ])
+
+      expect(result.toolResults[0].result.content).toContain("role: 'dpp'")
+      expect(result.toolResults[0].result.compacted).toBeUndefined()
+    })
   })
 
   describe('Scope-aware search intent checks', () => {

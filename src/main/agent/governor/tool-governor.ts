@@ -70,6 +70,7 @@ export interface ToolGovernorState {
   taskType: TaskType
   reflectionTriggered: boolean
   boundedRedundantReadCount: number
+  boundedExternalReadCount: number
   metrics: ToolGovernorMetrics
   progressKeys: Set<string>
   supportingReadPaths: Set<string>
@@ -92,6 +93,7 @@ export function createToolGovernorState(
     taskType,
     reflectionTriggered: false,
     boundedRedundantReadCount: 0,
+    boundedExternalReadCount: 0,
     metrics: {
       visibleTools,
       requestedCalls: 0,
@@ -124,6 +126,11 @@ export function createToolGovernorState(
 const ARCHITECTURE_SUPPORTING_READ_LIMIT = 5
 const FILE_INSPECTION_TOOLS = new Set(['readFile', 'readFileLines', 'grepFile', 'getFileOutline'])
 const BOUNDED_READ_TOOLS = new Set(['readFile', 'readFileLines', 'grepFile'])
+const BOUNDED_EXTERNAL_READ_LIMIT = 2
+const BOUNDED_RUNTIME_EVIDENCE_GUIDANCE_EN =
+  'Prioritize active runtime logic, active assignments, consumed configuration, and submitted payload construction over comments, documentation text, disabled markup, or inactive examples when deciding behavior.'
+const BOUNDED_RUNTIME_EVIDENCE_GUIDANCE_ID =
+  'Prioritaskan logic runtime yang aktif, assignment aktif, konfigurasi yang dikonsumsi, dan pembentukan payload yang dikirim dibanding komentar, teks dokumentasi, markup disabled, atau contoh inactive saat menentukan behavior.'
 
 function isArchitectureAnalysis(prompt: string): boolean {
   const normalized = prompt.toLowerCase()
@@ -132,6 +139,23 @@ function isArchitectureAnalysis(prompt: string): boolean {
     normalized.includes('architecture') ||
     normalized.includes('struktur project') ||
     normalized.includes('project structure')
+  )
+}
+
+function hasEvidenceDrivenImportIntent(prompt: string): boolean {
+  const normalized = prompt.toLowerCase()
+  return (
+    normalized.includes('import') ||
+    normalized.includes('dependency') ||
+    normalized.includes('dependencies') ||
+    normalized.includes('dependensi') ||
+    normalized.includes('service') ||
+    normalized.includes('terkait') ||
+    normalized.includes('related') ||
+    normalized.includes('alur') ||
+    normalized.includes('flow') ||
+    normalized.includes('trace') ||
+    normalized.includes('tracing')
   )
 }
 
@@ -267,18 +291,27 @@ function evaluateBoundedFileAnalysisRead({
   const path = normalizePathValue(String((toolCall.args as Record<string, unknown>).path || ''))
   const target = requiredTargets.find((entry) => entry.path === path)
   if (!target) {
+    if (
+      hasEvidenceDrivenImportIntent(context.prompt) &&
+      toolCall.name === 'readFile' &&
+      context.toolGovernor.boundedExternalReadCount < BOUNDED_EXTERNAL_READ_LIMIT
+    ) {
+      context.toolGovernor.boundedExternalReadCount++
+      return undefined
+    }
+
     return {
       action: 'force_synthesis',
       reason: 'bounded_scope_complete_external_read',
       message: context.useEnglishPrompt
-        ? `"${path}" is outside the explicit file targets. The requested files are already inspected, so synthesize the answer from existing findings.`
-        : `"${path}" berada di luar target file eksplisit. File yang diminta sudah diinspeksi, jadi susun jawaban dari temuan yang sudah ada.`,
+        ? `"${path}" is outside the explicit file targets. The requested files are already inspected, so synthesize from all explicit targets. ${BOUNDED_RUNTIME_EVIDENCE_GUIDANCE_EN}`
+        : `"${path}" berada di luar target file eksplisit. File yang diminta sudah diinspeksi, jadi susun jawaban dari semua target eksplisit. ${BOUNDED_RUNTIME_EVIDENCE_GUIDANCE_ID}`,
       result: {
         skipped: true,
         reason: 'bounded_scope_complete_external_read',
         message: context.useEnglishPrompt
-          ? `"${path}" is outside the explicit file targets. The requested files are already inspected, so synthesize the answer from existing findings.`
-          : `"${path}" berada di luar target file eksplisit. File yang diminta sudah diinspeksi, jadi susun jawaban dari temuan yang sudah ada.`
+          ? `"${path}" is outside the explicit file targets. The requested files are already inspected, so synthesize from all explicit targets. ${BOUNDED_RUNTIME_EVIDENCE_GUIDANCE_EN}`
+          : `"${path}" berada di luar target file eksplisit. File yang diminta sudah diinspeksi, jadi susun jawaban dari semua target eksplisit. ${BOUNDED_RUNTIME_EVIDENCE_GUIDANCE_ID}`
       }
     }
   }
@@ -303,14 +336,14 @@ function evaluateBoundedFileAnalysisRead({
       action: 'force_synthesis',
       reason: 'bounded_scope_complete',
       message: context.useEnglishPrompt
-        ? 'All explicit file targets are already inspected and one redundant read batch has already been skipped. Stop reading and answer from the collected evidence.'
-        : 'Semua target file eksplisit sudah diinspeksi dan satu batch read redundan sudah dilewati. Hentikan pembacaan dan jawab dari evidence yang sudah terkumpul.',
+        ? `All explicit file targets are already inspected and one redundant read batch has already been skipped. Stop reading and answer from all explicit targets. ${BOUNDED_RUNTIME_EVIDENCE_GUIDANCE_EN}`
+        : `Semua target file eksplisit sudah diinspeksi dan satu batch read redundan sudah dilewati. Hentikan pembacaan dan jawab dari semua target eksplisit. ${BOUNDED_RUNTIME_EVIDENCE_GUIDANCE_ID}`,
       result: {
         skipped: true,
         reason: 'bounded_scope_complete',
         message: context.useEnglishPrompt
-          ? 'All explicit file targets are already inspected and one redundant read batch has already been skipped. Stop reading and answer from the collected evidence.'
-          : 'Semua target file eksplisit sudah diinspeksi dan satu batch read redundan sudah dilewati. Hentikan pembacaan dan jawab dari evidence yang sudah terkumpul.'
+          ? `All explicit file targets are already inspected and one redundant read batch has already been skipped. Stop reading and answer from all explicit targets. ${BOUNDED_RUNTIME_EVIDENCE_GUIDANCE_EN}`
+          : `Semua target file eksplisit sudah diinspeksi dan satu batch read redundan sudah dilewati. Hentikan pembacaan dan jawab dari semua target eksplisit. ${BOUNDED_RUNTIME_EVIDENCE_GUIDANCE_ID}`
       }
     }
   }
@@ -319,8 +352,8 @@ function evaluateBoundedFileAnalysisRead({
   return skipDecision({
     reason: 'bounded_redundant_read',
     message: context.useEnglishPrompt
-      ? 'All explicit file targets have already been inspected. Use the existing file content and synthesize the answer.'
-      : 'Semua target file eksplisit sudah diinspeksi. Gunakan konten file yang sudah ada dan susun jawaban.'
+      ? `All explicit file targets have already been inspected. Use all existing target file contents and synthesize the answer. ${BOUNDED_RUNTIME_EVIDENCE_GUIDANCE_EN}`
+      : `Semua target file eksplisit sudah diinspeksi. Gunakan semua konten file target yang sudah ada dan susun jawaban. ${BOUNDED_RUNTIME_EVIDENCE_GUIDANCE_ID}`
   })
 }
 

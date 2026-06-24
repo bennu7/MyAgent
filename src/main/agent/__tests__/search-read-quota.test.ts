@@ -60,12 +60,12 @@ describe('classifyTaskIntent', () => {
     ).toBe('bounded_file_analysis')
   })
 
-  it('expands explicit file prompts when dependency tracing is requested', () => {
+  it('keeps import tracing prompts bounded so expansion remains evidence-driven', () => {
     expect(
       classifyTaskIntent(
         'analisa @[src/app/components/login/login.component.ts] lalu trace dependency import service login nya'
       )
-    ).toBe('codebase_analysis')
+    ).toBe('bounded_file_analysis')
   })
 
   it('handles false-positives and defaults to simple_question', () => {
