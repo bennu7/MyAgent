@@ -6,6 +6,7 @@ interface CustomModel {
   display_name: string
   provider: string
   capabilities?: string // JSON string array, e.g. '["vision"]'
+  context_window?: number
 }
 
 interface Props {
@@ -18,6 +19,7 @@ export default function CustomModelsSection({ provider }: Props): React.JSX.Elem
   const [newModelName, setNewModelName] = useState('')
   const [newModelProvider, setNewModelProvider] = useState('agentrouter')
   const [supportVision, setSupportVision] = useState(false)
+  const [contextWindow, setContextWindow] = useState(128000)
   const [editingModelId, setEditingModelId] = useState<string | null>(null)
 
   const [error, setError] = useState('')
@@ -52,11 +54,13 @@ export default function CustomModelsSection({ provider }: Props): React.JSX.Elem
         modelId: newModelId.trim(),
         displayName: newModelName.trim(),
         provider: targetProvider,
-        capabilities: supportVision ? ['vision'] : []
+        capabilities: supportVision ? ['vision'] : [],
+        contextWindow
       })
       setNewModelId('')
       setNewModelName('')
       setSupportVision(false)
+      setContextWindow(128000)
       if (provider === 'custom') {
         setNewModelProvider('agentrouter')
       }
@@ -74,6 +78,7 @@ export default function CustomModelsSection({ provider }: Props): React.JSX.Elem
     setNewModelId(model.model_id)
     setNewModelName(model.display_name)
     setNewModelProvider(model.provider)
+    setContextWindow(model.context_window || 128000)
     try {
       const caps = JSON.parse(model.capabilities || '[]')
       setSupportVision(Array.isArray(caps) && caps.includes('vision'))
@@ -89,6 +94,7 @@ export default function CustomModelsSection({ provider }: Props): React.JSX.Elem
     setNewModelId('')
     setNewModelName('')
     setSupportVision(false)
+    setContextWindow(128000)
     if (provider === 'custom') {
       setNewModelProvider('agentrouter')
     }
@@ -106,12 +112,14 @@ export default function CustomModelsSection({ provider }: Props): React.JSX.Elem
       await window.api.customModel.update({
         modelId: editingModelId!,
         displayName: newModelName.trim(),
-        capabilities: supportVision ? ['vision'] : []
+        capabilities: supportVision ? ['vision'] : [],
+        contextWindow
       })
       setEditingModelId(null)
       setNewModelId('')
       setNewModelName('')
       setSupportVision(false)
+      setContextWindow(128000)
       if (provider === 'custom') {
         setNewModelProvider('agentrouter')
       }
@@ -190,6 +198,21 @@ export default function CustomModelsSection({ provider }: Props): React.JSX.Elem
                   ? 'e.g., DeepSeek V4 Flash'
                   : 'e.g., DeepSeek Chat Custom'
             }
+            className="w-full px-3 py-1.5 rounded-lg bg-muted border border-border text-foreground placeholder-muted-foreground focus:outline-none focus:border-accent transition-colors text-xs"
+          />
+        </div>
+
+        <div>
+          <label className="block text-[10px] font-medium text-muted-foreground mb-1">
+            Context Window (tokens)
+          </label>
+          <input
+            type="number"
+            min={4096}
+            step={1000}
+            value={contextWindow}
+            onChange={(e) => setContextWindow(Math.max(4096, parseInt(e.target.value, 10) || 0))}
+            placeholder="e.g., 128000"
             className="w-full px-3 py-1.5 rounded-lg bg-muted border border-border text-foreground placeholder-muted-foreground focus:outline-none focus:border-accent transition-colors text-xs"
           />
         </div>
@@ -295,6 +318,9 @@ export default function CustomModelsSection({ provider }: Props): React.JSX.Elem
                     })()}
                   </div>
                   <p className="text-[10px] text-muted-foreground truncate">{model.model_id}</p>
+                  <p className="text-[9px] text-muted-foreground mt-0.5">
+                    Context: {(model.context_window || 128000).toLocaleString()} tokens
+                  </p>
                   {provider === 'custom' && (
                     <p className="text-[9px] text-accent/80 uppercase font-semibold mt-0.5">
                       {model.provider}

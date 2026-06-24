@@ -5,13 +5,23 @@ import { providerGateway } from '../providers/provider-gateway'
 export function registerCustomModelIpcHandlers(): void {
   ipcMain.handle(
     'custom-model:add',
-    async (_, { modelId, displayName, provider = 'provider-not-set', capabilities = [] }) => {
+    async (
+      _,
+      {
+        modelId,
+        displayName,
+        provider = 'provider-not-set',
+        capabilities = [],
+        contextWindow = 128000
+      }
+    ) => {
       try {
         const model = customModelService.addCustomModel(
           modelId,
           displayName,
           provider,
-          capabilities
+          capabilities,
+          contextWindow
         )
         providerGateway.setModelProviderMapping(modelId, provider)
         return { success: true, model }
@@ -32,15 +42,23 @@ export function registerCustomModelIpcHandlers(): void {
     }
   })
 
-  ipcMain.handle('custom-model:update', async (_, { modelId, displayName, capabilities = [] }) => {
-    try {
-      const success = customModelService.updateCustomModel(modelId, displayName, capabilities)
-      return { success }
-    } catch (error: unknown) {
-      console.error('Update custom model error:', error)
-      throw error
+  ipcMain.handle(
+    'custom-model:update',
+    async (_, { modelId, displayName, capabilities = [], contextWindow = 128000 }) => {
+      try {
+        const success = customModelService.updateCustomModel(
+          modelId,
+          displayName,
+          capabilities,
+          contextWindow
+        )
+        return { success }
+      } catch (error: unknown) {
+        console.error('Update custom model error:', error)
+        throw error
+      }
     }
-  })
+  )
 
   ipcMain.handle('custom-model:list', async () => {
     try {

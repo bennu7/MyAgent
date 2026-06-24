@@ -124,7 +124,7 @@ export class OpenAIProvider implements ModelProvider {
         description: 'Manual OpenAI Model',
         supportedMethods: ['generateContent'],
         type: resolveModelTypeFromCapabilities(m.capabilities),
-        contextWindow: 128000
+        contextWindow: m.context_window || 128000
       }))
       const manualIds = new Set(manual.map((m) => m.id))
       const uniqueCurated = curated.filter((m) => !manualIds.has(m.id))

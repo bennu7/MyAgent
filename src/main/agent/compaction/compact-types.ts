@@ -16,16 +16,16 @@
 export const COMPACT_THRESHOLD_CHARS = 1500
 
 /** Maximum number of file paths included in a compacted searchCode summary. */
-export const SEARCH_CODE_MAX_FILES_IN_SUMMARY = 8
+export const SEARCH_CODE_MAX_FILES_IN_SUMMARY = 15
 
 /** Maximum number of match entries included in a compacted grepFile summary. */
-export const GREP_FILE_MAX_MATCHES_IN_SUMMARY = 5
+export const GREP_FILE_MAX_MATCHES_IN_SUMMARY = 15
 
 /**
  * Maximum line count for readFileLines to pass through without compaction.
  * Results within this limit are sent as-is because the token cost is bounded.
  */
-export const READ_LINES_PASSTHROUGH_LIMIT = 40
+export const READ_LINES_PASSTHROUGH_LIMIT = 60
 
 /** Maximum characters of readFile content included in a compacted summary. */
 export const READ_FILE_MAX_CONTENT_CHARS = 800

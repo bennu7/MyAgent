@@ -100,7 +100,7 @@ export class OpenRouterProvider implements ModelProvider {
         description: 'Manual OpenRouter Model',
         supportedMethods: ['generateContent'],
         type: resolveModelTypeFromCapabilities(m.capabilities),
-        contextWindow: 128000
+        contextWindow: m.context_window || 128000
       }))
     } catch (error) {
       console.error('Error loading custom OpenRouter models:', error)

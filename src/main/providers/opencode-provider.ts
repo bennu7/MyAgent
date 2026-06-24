@@ -127,7 +127,7 @@ export class OpenCodeProvider implements ModelProvider {
           description: 'Manual OpenCode Model',
           supportedMethods: ['generateContent'],
           type: resolveModelTypeFromCapabilities(m.capabilities),
-          contextWindow: registered ? registered.contextWindow : 128000
+          contextWindow: m.context_window || (registered ? registered.contextWindow : 128000)
         }
       })
     } catch (error) {

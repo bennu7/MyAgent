@@ -91,7 +91,7 @@ export class TokenManager {
       return 32768
     }
     if (lowerName.includes('deepseek')) {
-      return 64000
+      return 200000
     }
 
     return DEFAULT_CONTEXT_LIMIT

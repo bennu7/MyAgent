@@ -396,6 +396,13 @@ export function initDb(): void {
         WHERE id = 'executor-agent'
           AND (permissions IS NULL OR permissions NOT LIKE '%"web"%');
       `
+    },
+    {
+      name: '027_add_context_window_to_custom_models',
+      sql: `
+        ALTER TABLE custom_models ADD COLUMN context_window INTEGER;
+        UPDATE custom_models SET context_window = 128000 WHERE context_window IS NULL;
+      `
     }
   ]
 

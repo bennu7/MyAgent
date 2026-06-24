@@ -200,7 +200,7 @@ export class AgentRouterProvider implements ModelProvider {
         description: 'Manual AgentRouter Model',
         supportedMethods: ['generateContent'],
         type: resolveModelTypeFromCapabilities(m.capabilities),
-        contextWindow: 128000
+        contextWindow: m.context_window || 128000
       }))
     } catch (error) {
       console.error('Error loading custom AgentRouter models:', error)

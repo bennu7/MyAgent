@@ -573,11 +573,13 @@ export interface IpcApi {
       displayName: string
       provider?: string
       capabilities?: string[]
+      contextWindow?: number
     }) => Promise<{ success: boolean; model: unknown }>
     update: (params: {
       modelId: string
       displayName: string
       capabilities?: string[]
+      contextWindow?: number
     }) => Promise<{ success: boolean }>
     remove: (modelId: string) => Promise<{ success: boolean }>
     list: () => Promise<{ success: boolean; models: unknown[] }>

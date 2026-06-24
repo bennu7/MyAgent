@@ -64,7 +64,7 @@ describe('resolveSearchReadQuota', () => {
       maxSteps: 50
     })
     expect(res.taskType).toBe('codebase_analysis')
-    expect(res.quota).toBe(20)
+    expect(res.quota).toBe(35)
     expect(res.recommendedTier).toBe('powerful')
 
     const res2 = resolveSearchReadQuota({
@@ -97,7 +97,7 @@ describe('resolveSearchReadQuota', () => {
       prompt: 'security audit codebase',
       maxSteps: 100
     })
-    expect(res.quota).toBe(30) // explicit_audit is 30, capped by MAX_SEARCH_READ_HARD_CAP
+    expect(res.quota).toBe(50) // explicit_audit is 50, capped by MAX_SEARCH_READ_HARD_CAP
     expect(res.recommendedTier).toBe('powerful')
   })
 })

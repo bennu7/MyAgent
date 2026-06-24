@@ -59,11 +59,11 @@ const MAX_CONCURRENT_READ = 8
 /** Maximum parallel web/mcp tool calls per batch (respects external server rate limits). */
 const MAX_CONCURRENT_WEB = 3
 /** Maximum write operations (patchFile/editFile/createFile) per file per run. */
-const WRITE_OPS_PER_FILE_LIMIT = 2
+const WRITE_OPS_PER_FILE_LIMIT = 4
 /** Write tool names that count toward the per-file budget. */
 const WRITE_TOOL_NAMES = new Set(['patchFile', 'editFile', 'createFile'])
 /** Maximum tool calls per step (per model response). Prevents runaway tool usage. */
-const MAX_TOOL_CALLS_PER_STEP = 4
+const MAX_TOOL_CALLS_PER_STEP = 6
 
 /**
  * Truncates large content-like fields in tool args before persisting to SQLite.

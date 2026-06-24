@@ -12,9 +12,9 @@ export const SEARCH_READ_QUOTA_BY_TASK: Record<TaskType, number> = {
   simple_question: 8,
   targeted_edit: 16,
   debugging: 18,
-  codebase_analysis: 20,
-  large_refactor: 25,
-  explicit_audit: 30
+  codebase_analysis: 35,
+  large_refactor: 45,
+  explicit_audit: 50
 }
 
 export const MODEL_TIER_BY_TASK: Record<TaskType, ModelTier> = {
@@ -26,15 +26,15 @@ export const MODEL_TIER_BY_TASK: Record<TaskType, ModelTier> = {
   explicit_audit: 'powerful'
 }
 
-export const MAX_SEARCH_READ_HARD_CAP = 30
+export const MAX_SEARCH_READ_HARD_CAP = 50
 
 export const MAX_TOTAL_TOOL_CALLS_BY_TASK: Record<TaskType, number> = {
   simple_question: 8,
   targeted_edit: 12,
   debugging: 18,
-  codebase_analysis: 25,
-  large_refactor: 25,
-  explicit_audit: 30
+  codebase_analysis: 40,
+  large_refactor: 50,
+  explicit_audit: 60
 }
 
 const ANALYSIS_KEYWORDS = [
