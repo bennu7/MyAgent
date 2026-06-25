@@ -1,6 +1,7 @@
 export type TaskType =
   | 'simple_question'
   | 'bounded_file_analysis'
+  | 'greenfield_scaffold'
   | 'targeted_edit'
   | 'debugging'
   | 'codebase_analysis'
@@ -12,6 +13,7 @@ export type ModelTier = 'fast' | 'standard' | 'powerful'
 export const SEARCH_READ_QUOTA_BY_TASK: Record<TaskType, number> = {
   simple_question: 8,
   bounded_file_analysis: 5,
+  greenfield_scaffold: 8,
   targeted_edit: 16,
   debugging: 18,
   codebase_analysis: 35,
@@ -22,6 +24,7 @@ export const SEARCH_READ_QUOTA_BY_TASK: Record<TaskType, number> = {
 export const MODEL_TIER_BY_TASK: Record<TaskType, ModelTier> = {
   simple_question: 'fast',
   bounded_file_analysis: 'fast',
+  greenfield_scaffold: 'powerful',
   targeted_edit: 'standard',
   debugging: 'standard',
   codebase_analysis: 'powerful',
@@ -34,6 +37,7 @@ export const MAX_SEARCH_READ_HARD_CAP = 50
 export const MAX_TOTAL_TOOL_CALLS_BY_TASK: Record<TaskType, number> = {
   simple_question: 8,
   bounded_file_analysis: 6,
+  greenfield_scaffold: 20,
   targeted_edit: 12,
   debugging: 18,
   codebase_analysis: 40,
@@ -77,6 +81,22 @@ const TARGETED_EDIT_KEYWORDS = [
   'write'
 ]
 
+const GREENFIELD_SCAFFOLD_KEYWORDS = [
+  'prd',
+  'scaffold',
+  'greenfield',
+  'from scratch',
+  'dari nol',
+  'buat project',
+  'buat aplikasi',
+  'create project',
+  'init project',
+  'monorepo',
+  'boilerplate',
+  'foundation',
+  'mvp'
+]
+
 const BROAD_FILE_ANALYSIS_KEYWORDS = [
   'semua',
   'all',
@@ -113,6 +133,20 @@ function hasBroadFileAnalysisIntent(prompt: string): boolean {
 
 function hasMutationIntent(prompt: string): boolean {
   return TARGETED_EDIT_KEYWORDS.some((keyword) => prompt.includes(keyword))
+}
+
+function isGreenfieldScaffoldPrompt(prompt: string): boolean {
+  const hasScaffoldSignal = GREENFIELD_SCAFFOLD_KEYWORDS.some((keyword) => prompt.includes(keyword))
+  const hasBuildSignal =
+    prompt.includes('implement') ||
+    prompt.includes('generate') ||
+    prompt.includes('build') ||
+    prompt.includes('buat') ||
+    prompt.includes('create') ||
+    prompt.includes('setup') ||
+    prompt.includes('init')
+
+  return hasScaffoldSignal && hasBuildSignal
 }
 
 export function isBoundedFileAnalysisPrompt(prompt: string): boolean {
@@ -178,6 +212,13 @@ export function classifyTaskIntent(prompt: string): TaskType {
     p.includes('crash')
   ) {
     return 'debugging'
+  }
+
+  // 3.25 greenfield scaffold
+  // Large project creation from a PRD/spec should use batch mutation tools
+  // instead of creating one file per model step.
+  if (isGreenfieldScaffoldPrompt(p)) {
+    return 'greenfield_scaffold'
   }
 
   // 3.5 bounded_file_analysis

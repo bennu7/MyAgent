@@ -19,7 +19,7 @@ import type { AgentExecutionContext } from './context'
 import { stripDsml } from '../../providers/agentrouter-sanitize'
 import { getCoverageSummary, getUnresolvedTargets, formatCoverageNotice } from '../governor'
 import { requiresWorkspaceMutation } from '../governor/tool-capability'
-import { normalizeRichVisualOutput } from '../../../../packages/shared/src/visual-output-normalizer'
+import { sanitizeAssistantOutput } from '../../../../packages/shared/src/assistant-output-sanitizer'
 
 export interface FinalizeExecutionInput {
   context: AgentExecutionContext
@@ -128,7 +128,7 @@ export async function finalizeAgentExecution({
     throw new Error('Agent execution cancelled by user')
   }
 
-  const cleanedFinalText = normalizeRichVisualOutput(stripDsml(finalResponseObj.text || '')).trim()
+  const cleanedFinalText = sanitizeAssistantOutput(stripDsml(finalResponseObj.text || '')).trim()
   context.fullResponse =
     cleanedFinalText ||
     buildEmptyResponseFallback({
@@ -157,6 +157,13 @@ export async function finalizeAgentExecution({
     }`
   }
 
+  if (isActionTask && context.stoppedReason === 'max_steps') {
+    const maxStepNotice = context.useEnglishPrompt
+      ? '⚠️ **Incomplete due to tool-step limit** — this run reached the maximum tool steps before it could fully prove completion. Treat any generated files as partial until the listed build/test checks pass.'
+      : '⚠️ **Belum lengkap karena batas tool-step** — run ini mencapai batas maksimum tool steps sebelum bisa membuktikan semua pekerjaan selesai. Anggap file yang dibuat masih parsial sampai build/test yang disebutkan berhasil.'
+    context.fullResponse = `${maxStepNotice}\n\n${context.fullResponse}`
+  }
+
   if (isActionTask && context.targetCoverage.length > 0 && context.writeHistory.length > 0) {
     const summary = getCoverageSummary(context.targetCoverage, context.toolGovernor.taskType)
     const unresolved = getUnresolvedTargets(context.targetCoverage, context.toolGovernor.taskType)
@@ -175,7 +182,10 @@ export async function finalizeAgentExecution({
   }
 
   if (context.stoppedReason === 'max_steps') {
-    context.fullResponse += `\n\n---\n*Reached maximum tool steps (${context.steps}/${context.maxSteps}).*`
+    const footer = context.useEnglishPrompt
+      ? `Reached maximum tool steps (${context.steps}/${context.maxSteps}); completion is not fully verified.`
+      : `Mencapai batas maksimum tool steps (${context.steps}/${context.maxSteps}); penyelesaian belum sepenuhnya terverifikasi.`
+    context.fullResponse += `\n\n---\n*${footer}*`
   }
 
   if (!(finalResponseObj as any).wasStreamed) {

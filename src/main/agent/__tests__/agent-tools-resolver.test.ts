@@ -7,6 +7,14 @@ vi.mock('../../tools/tool-registry', () => ({
       { name: 'readFileLines', description: 'Read lines', parameters: {} },
       { name: 'grepFile', description: 'Grep', parameters: {} },
       { name: 'searchCode', description: 'Search', parameters: {} },
+      { name: 'getProjectTree', description: 'Tree', parameters: {} },
+      { name: 'listFiles', description: 'List', parameters: {} },
+      { name: 'createFile', description: 'Create file', parameters: {} },
+      { name: 'createFolder', description: 'Create folder', parameters: {} },
+      { name: 'createFolders', description: 'Create folders', parameters: {} },
+      { name: 'createFiles', description: 'Create files', parameters: {} },
+      { name: 'editFile', description: 'Edit file', parameters: {} },
+      { name: 'patchFile', description: 'Patch file', parameters: {} },
       { name: 'terminal_exec', description: 'Terminal', parameters: {} },
       { name: 'gitStatus', description: 'Git status', parameters: {} },
       { name: 'gitLog', description: 'Git log', parameters: {} },
@@ -40,6 +48,9 @@ describe('expandConfiguredToolNames', () => {
       'createFile',
       'editFile',
       'patchFile',
+      'createFolder',
+      'createFolders',
+      'createFiles',
       'terminal_exec'
     ])
   })
@@ -48,7 +59,10 @@ describe('expandConfiguredToolNames', () => {
     expect(expandConfiguredToolNames(['writeFile', 'patchFile'])).toEqual([
       'createFile',
       'editFile',
-      'patchFile'
+      'patchFile',
+      'createFolder',
+      'createFolders',
+      'createFiles'
     ])
   })
 })
@@ -76,6 +90,31 @@ describe('resolveAgentTools', () => {
     })
 
     expect(tools.map((tool) => tool.name)).toEqual(['readFile', 'searchCode', 'terminal_exec'])
+  })
+
+  it('dynamically exposes batch scaffold tools for greenfield scaffolding', () => {
+    const tools = resolveAgentTools({
+      agentRowTools: JSON.stringify(['readFile', 'terminal_exec']),
+      dbInstance: dbStub,
+      prompt: 'implement PRD.md ini jadi project MVP dari nol',
+      taskType: 'greenfield_scaffold'
+    })
+
+    expect(tools.map((tool) => tool.name)).toEqual([
+      'readFile',
+      'terminal_exec',
+      'getProjectTree',
+      'listFiles',
+      'createFile',
+      'createFolder',
+      'createFolders',
+      'createFiles',
+      'editFile',
+      'patchFile',
+      'gitStatus',
+      'gitDiff',
+      'gitCompare'
+    ])
   })
 
   it('narrows visible tools for bounded file analysis', () => {
@@ -130,6 +169,7 @@ describe('resolveAgentTools', () => {
 
     expect(tools.map((tool) => tool.name)).toEqual([
       'readFile',
+      'patchFile',
       'terminal_exec',
       'gitStatus',
       'gitDiff',

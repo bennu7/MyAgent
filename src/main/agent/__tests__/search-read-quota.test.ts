@@ -46,6 +46,15 @@ describe('classifyTaskIntent', () => {
     ).toBe('codebase_analysis')
   })
 
+  it('identifies greenfield scaffold tasks before broad analysis fallback', () => {
+    expect(classifyTaskIntent('implement PRD.md ini jadi project MVP dari nol')).toBe(
+      'greenfield_scaffold'
+    )
+    expect(classifyTaskIntent('buat aplikasi dari PRD dan setup monorepo awal')).toBe(
+      'greenfield_scaffold'
+    )
+  })
+
   it('identifies bounded file analysis when prompt names a few explicit files', () => {
     expect(
       classifyTaskIntent(
@@ -103,6 +112,14 @@ describe('resolveSearchReadQuota', () => {
     })
     expect(res3.taskType).toBe('targeted_edit')
     expect(res3.recommendedTier).toBe('standard')
+
+    const res4 = resolveSearchReadQuota({
+      prompt: 'implement PRD.md ini jadi project MVP dari nol',
+      maxSteps: 50
+    })
+    expect(res4.taskType).toBe('greenfield_scaffold')
+    expect(res4.quota).toBe(8)
+    expect(res4.recommendedTier).toBe('powerful')
   })
 
   it('caps quota by maxSteps if maxSteps is smaller', () => {

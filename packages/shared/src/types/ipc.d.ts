@@ -256,6 +256,9 @@ export interface IpcApi {
       baseTokens: number
       contextLimit: number
       budget: number
+      autoCompactTriggerBudget: number
+      autoCompactTargetBudget: number
+      manualCompactTargetBudget: number
       reserve: number
     }>
     estimate: (text: string) => Promise<{ success: boolean; tokens: number }>

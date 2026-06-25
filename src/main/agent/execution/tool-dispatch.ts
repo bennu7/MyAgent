@@ -61,7 +61,28 @@ const MAX_CONCURRENT_WEB = 3
 /** Maximum write operations (patchFile/editFile/createFile) per file per run. */
 const WRITE_OPS_PER_FILE_LIMIT = 4
 /** Write tool names that count toward the per-file budget. */
-const WRITE_TOOL_NAMES = new Set(['patchFile', 'editFile', 'createFile'])
+const WRITE_TOOL_NAMES = new Set([
+  'patchFile',
+  'editFile',
+  'createFile',
+  'createFolder',
+  'createFolders',
+  'createFiles'
+])
+/** Local mutation tools must run sequentially to avoid same-path and parent-child races. */
+const LOCAL_MUTATION_TOOL_NAMES = new Set([
+  'patchFile',
+  'editFile',
+  'createFile',
+  'createFolder',
+  'createFolders',
+  'createFiles',
+  'moveFile',
+  'deleteFile',
+  'deleteFolder',
+  'gitAdd',
+  'gitCommit'
+])
 /** Maximum tool calls per step (per model response). Prevents runaway tool usage. */
 const MAX_TOOL_CALLS_PER_STEP = 6
 
@@ -74,7 +95,14 @@ const MAX_TOOL_CALLS_PER_STEP = 6
  */
 const DB_ARG_TRUNCATE_THRESHOLD = 10_000
 const DB_COMPRESSIBLE_KEYS = ['content', 'new_str', 'old_str', 'anchor_str', 'command']
-const DB_COMPRESSIBLE_TOOLS = new Set(['editFile', 'createFile', 'patchFile', 'terminalExec'])
+const DB_COMPRESSIBLE_TOOLS = new Set([
+  'editFile',
+  'createFile',
+  'createFiles',
+  'patchFile',
+  'terminalExec',
+  'terminal_exec'
+])
 
 export type ForcedFinalSynthesisReason =
   | 'duplicate_loop'
@@ -115,6 +143,7 @@ const FILE_ANALYSIS_SHELL_COMMANDS = new Set([
   'find',
   'ls'
 ])
+const FILESYSTEM_MUTATION_SHELL_COMMANDS = new Set(['rm', 'mv', 'cp', 'mkdir', 'rmdir'])
 
 function isCompareStyleGitDiff(command: string): boolean {
   const afterDiff =
@@ -544,6 +573,87 @@ function getBlockedFileAnalysisShellCommand(command: string): string | null {
   return FILE_ANALYSIS_SHELL_COMMANDS.has(commandName) ? commandName : null
 }
 
+function getBlockedFilesystemMutationShellCommand(command: string): string | null {
+  const segments = command
+    .split(/&&|\|\||;|\|/)
+    .map((segment) => segment.trim())
+    .filter(Boolean)
+
+  for (const segment of segments) {
+    const tokens = tokenizeShellCommand(segment)
+    if (!tokens || tokens.length === 0) continue
+    const commandName = tokens[0].split('/').pop()?.toLowerCase() || ''
+    if (FILESYSTEM_MUTATION_SHELL_COMMANDS.has(commandName)) {
+      return commandName
+    }
+  }
+
+  return null
+}
+
+function normalizeTerminalCommandFamily(command: string): string {
+  let normalized = command.trim().toLowerCase()
+  normalized = normalized.replace(/^cd\s+[^&;|]+&&\s*/g, '')
+  normalized = normalized.replace(/^\((.*)\)$/g, '$1')
+  normalized = normalized.replace(/\s+2>&1\b/g, '')
+  normalized = normalized.replace(/\s+\|\s*(head|tail)\s+(-\d+|\d+)?\s*$/g, '')
+  normalized = normalized.replace(
+    /\s*;\s*echo\s+["']?(?:-{0,3})?(?:exit|exitcode|done):?\$?\??.*$/g,
+    ''
+  )
+  normalized = normalized.replace(/\s*;\s*echo\s+["']?\$?\??.*$/g, '')
+  normalized = normalized.replace(/\bnode_modules\/\.bin\//g, '')
+  normalized = normalized.replace(/\bnpx\s+/g, '')
+  normalized = normalized.replace(/\bnpm\s+exec\s+/g, '')
+  normalized = normalized.replace(/\s+/g, ' ').trim()
+
+  if (/\bnpm\s+(install|i)\b|\b(pnpm|yarn|bun)\s+install\b/.test(normalized)) {
+    return 'package_install'
+  }
+  if (/\b(vitest|jest|mocha|playwright|cypress)\b|\bnpm\s+(run\s+)?test\b/.test(normalized)) {
+    return 'test_runner'
+  }
+  if (/\btsc\b|\bnpm\s+run\s+(typecheck|type-check|build)\b/.test(normalized)) {
+    return 'typescript_or_build_check'
+  }
+  if (/\beslint\b|\bnpm\s+run\s+lint\b/.test(normalized)) {
+    return 'lint_check'
+  }
+  return normalized
+}
+
+function hasTimedOutTerminalFamily(context: AgentExecutionContext, command: string): boolean {
+  const family = normalizeTerminalCommandFamily(command)
+  if (!family) return false
+
+  return context.lastToolResultsForFallback.some((entry) => {
+    if (entry.name !== 'terminal_exec') return false
+    const result = entry.result as Record<string, unknown>
+    if (result.timedOut !== true) return false
+    return normalizeTerminalCommandFamily(String(result.command || '')) === family
+  })
+}
+
+function hasImmediateTerminalExecResult(context: AgentExecutionContext): boolean {
+  const last = context.lastToolResultsForFallback[context.lastToolResultsForFallback.length - 1]
+  if (!last || last.name !== 'terminal_exec') return false
+  const result = last.result as Record<string, unknown>
+  return Boolean(result.commandId || result.command || result.output || result.error)
+}
+
+function getTerminalTimeoutCapMs(command: string): number | null {
+  const family = normalizeTerminalCommandFamily(command)
+  if (family === 'package_install') return 120_000
+  if (
+    family === 'test_runner' ||
+    family === 'typescript_or_build_check' ||
+    family === 'lint_check'
+  ) {
+    return 30_000
+  }
+  return null
+}
+
 function getAvailableToolNames(context: AgentExecutionContext): Set<string> {
   if (context.availableToolNames && context.availableToolNames.size > 0) {
     return context.availableToolNames
@@ -556,6 +666,22 @@ function compressArgsForDB(
   args: Record<string, unknown>
 ): Record<string, unknown> {
   if (!DB_COMPRESSIBLE_TOOLS.has(toolName)) return args
+
+  if (toolName === 'createFiles' && Array.isArray(args.files)) {
+    let changed = false
+    const files = args.files.map((file) => {
+      if (!file || typeof file !== 'object') return file
+      const normalizedFile = { ...(file as Record<string, unknown>) }
+      const content = normalizedFile.content
+      if (typeof content === 'string' && content.length > DB_ARG_TRUNCATE_THRESHOLD) {
+        const lineCount = content.split('\n').length
+        normalizedFile.content = `[truncated for DB storage: ${content.length} chars, ${lineCount} lines]`
+        changed = true
+      }
+      return normalizedFile
+    })
+    return changed ? { ...args, files } : args
+  }
 
   const result = { ...args }
   let changed = false
@@ -584,6 +710,21 @@ async function runConcurrentCapped<T>(
     results.push(...(await Promise.allSettled(chunk)))
   }
   return results
+}
+
+/**
+ * Returns whether a tool call can safely execute in the parallel read/web/MCP
+ * batch. Local mutations intentionally stay sequential even when they touch
+ * different files because the model may emit dependent operations in one step
+ * (for example createFolder -> createFile -> patchFile).
+ */
+export function canRunToolCallInParallel(toolName: string): boolean {
+  if (LOCAL_MUTATION_TOOL_NAMES.has(toolName)) return false
+  if (toolName === 'terminal_read_output' || toolName === 'terminal_read_session_history') {
+    return false
+  }
+  const category = getToolCategory(toolName)
+  return ['read', 'web', 'mcp'].includes(category)
 }
 
 /**
@@ -985,11 +1126,36 @@ export async function dispatchToolCalls(
       isBlockedOrDenied = true
     }
 
+    if (
+      !isBlockedOrDenied &&
+      tc.name === 'terminal_read_output' &&
+      hasImmediateTerminalExecResult(context)
+    ) {
+      result = {
+        error:
+          'Do not call terminal_read_output immediately after terminal_exec. terminal_exec already returned the command output/prompt state. If the command timed out or failed, summarize that result instead of polling the terminal.',
+        skipped: true,
+        reason: 'terminal_read_after_exec_blocked'
+      }
+      isBlockedOrDenied = true
+    }
+
     if (!isBlockedOrDenied && tc.name === 'terminal_exec') {
       const command = String((tc.args as Record<string, unknown>).command ?? '')
       const availableToolNames = getAvailableToolNames(context)
+      if (hasTimedOutTerminalFamily(context, command)) {
+        result = {
+          error:
+            'A similar terminal command already timed out in this run. Do not retry this build/check command; summarize the timeout and continue from existing evidence.',
+          skipped: true,
+          reason: 'terminal_timeout_family_blocked'
+        }
+        isBlockedOrDenied = true
+        forceFinalSynthesis = true
+        forcedFinalSynthesisReason = 'duplicate_loop'
+      }
       const blockedFileCommand = getBlockedFileAnalysisShellCommand(command)
-      if (blockedFileCommand && availableToolNames.has('readFile')) {
+      if (!isBlockedOrDenied && blockedFileCommand && availableToolNames.has('readFile')) {
         result = {
           error: `Do not use terminal_exec with "${blockedFileCommand}" for file or folder analysis. Use readFile, readFileLines, grepFile, listFiles, or searchCode results instead, then synthesize the answer from existing evidence.`,
           skipped: true,
@@ -1001,7 +1167,26 @@ export async function dispatchToolCalls(
           forcedFinalSynthesisReason = 'bounded_scope_complete'
         }
       }
-      if (command.trim().toLowerCase().startsWith('git')) {
+      const blockedMutationCommand = getBlockedFilesystemMutationShellCommand(command)
+      if (
+        !isBlockedOrDenied &&
+        blockedMutationCommand &&
+        (availableToolNames.has('createFile') ||
+          availableToolNames.has('editFile') ||
+          availableToolNames.has('patchFile') ||
+          availableToolNames.has('createFolder') ||
+          availableToolNames.has('deleteFile') ||
+          availableToolNames.has('deleteFolder') ||
+          availableToolNames.has('moveFile'))
+      ) {
+        result = {
+          error: `Do not use terminal_exec with "${blockedMutationCommand}" for project filesystem mutation. Use native filesystem tools such as createFolder, createFiles, patchFile, deleteFile, deleteFolder, or moveFile so the runtime can validate paths and report deterministic results.`,
+          skipped: true,
+          reason: 'terminal_filesystem_mutation_blocked'
+        }
+        isBlockedOrDenied = true
+      }
+      if (!isBlockedOrDenied && command.trim().toLowerCase().startsWith('git')) {
         const inferredGitTool = inferGitToolFromCommand(command)
         if (inferredGitTool && availableToolNames.has(inferredGitTool)) {
           result = {
@@ -1021,6 +1206,17 @@ export async function dispatchToolCalls(
           }
         }
         isBlockedOrDenied = true
+      }
+      if (!isBlockedOrDenied) {
+        const timeoutCapMs = getTerminalTimeoutCapMs(command)
+        const tcArgs = tc.args as Record<string, unknown>
+        const requestedTimeoutMs = Number(tcArgs.timeout ?? 30000)
+        if (timeoutCapMs !== null && requestedTimeoutMs > timeoutCapMs) {
+          tc.args = {
+            ...tcArgs,
+            timeout: timeoutCapMs
+          }
+        }
       }
     }
 
@@ -1190,6 +1386,19 @@ export async function dispatchToolCalls(
         toolCallId: tc.id
       })
 
+      if (tc.name === 'terminal_exec' && result?.timedOut === true) {
+        forceFinalSynthesis = true
+        forcedFinalSynthesisReason = 'duplicate_loop'
+      }
+      if (
+        tc.name === 'terminal_exec' &&
+        typeof result?.failureKind === 'string' &&
+        result.failureKind.startsWith('scaffold_')
+      ) {
+        forceFinalSynthesis = true
+        forcedFinalSynthesisReason = 'duplicate_loop'
+      }
+
       // PLAN-3A: Record successful tool call information in execution history
       if (result && !result.error) {
         const tcArgs = tc.args as Record<string, unknown>
@@ -1278,20 +1487,43 @@ export async function dispatchToolCalls(
 
         // Record successful write operations
         if (result.success === true && WRITE_TOOL_NAMES.has(tc.name)) {
-          const targetPath = normalizePathValue(String(tcArgs.path || ''))
-          context.writeHistory.push({
-            path: targetPath,
-            toolName: tc.name,
-            success: true,
-            step: context.steps + 1
-          })
-          markModified(
-            context.targetCoverage,
-            String(tcArgs.path || '')
-              .replace(context.projectPath, '')
-              .replace(/^\//, ''),
-            context.steps + 1
-          )
+          const mutationPaths: string[] = []
+          if (typeof tcArgs.path === 'string' && tcArgs.path) {
+            mutationPaths.push(normalizePathValue(tcArgs.path))
+          }
+
+          const batchEntries =
+            tc.name === 'createFiles' && Array.isArray(result.files)
+              ? result.files
+              : tc.name === 'createFolders' && Array.isArray(result.folders)
+                ? result.folders
+                : []
+          for (const entry of batchEntries) {
+            if (
+              entry &&
+              typeof entry === 'object' &&
+              (entry as Record<string, unknown>).success === true &&
+              typeof (entry as Record<string, unknown>).path === 'string'
+            ) {
+              mutationPaths.push(
+                normalizePathValue(String((entry as Record<string, unknown>).path))
+              )
+            }
+          }
+
+          for (const targetPath of mutationPaths) {
+            context.writeHistory.push({
+              path: targetPath,
+              toolName: tc.name,
+              success: true,
+              step: context.steps + 1
+            })
+            markModified(
+              context.targetCoverage,
+              targetPath.replace(context.projectPath, '').replace(/^\//, ''),
+              context.steps + 1
+            )
+          }
         }
 
         // Discover targets from listFiles and getProjectTree results
@@ -1428,8 +1660,9 @@ export async function dispatchToolCalls(
         ? 'skipped'
         : result &&
             typeof result === 'object' &&
-            'error' in result &&
-            Boolean((result as Record<string, unknown>).error)
+            (Boolean((result as Record<string, unknown>).error) ||
+              (result as Record<string, unknown>).success === false ||
+              (result as Record<string, unknown>).timedOut === true)
           ? 'failed'
           : 'completed'
     const resultSizeBytes = Buffer.byteLength(JSON.stringify(result ?? null), 'utf8')
@@ -1508,8 +1741,7 @@ export async function dispatchToolCalls(
 
   for (let i = 0; i < effectiveToolCalls.length; i++) {
     const tc = effectiveToolCalls[i]
-    const category = getToolCategory(tc.name)
-    if (['read', 'web', 'mcp'].includes(category)) {
+    if (canRunToolCallInParallel(tc.name)) {
       parallelizable.push({ tc, index: i })
     } else {
       sequential.push(tc)

@@ -10,6 +10,9 @@ interface SessionTokenBase {
   baseTokens: number
   contextLimit: number
   budget: number
+  autoCompactTriggerBudget?: number
+  autoCompactTargetBudget?: number
+  manualCompactTargetBudget?: number
 }
 
 function estimateDraftTokens(text: string): number {
@@ -74,7 +77,10 @@ export function useSessionTokens({ sessionId, selectedModel, messageCount }: Ses
         setSessionTokenBase({
           baseTokens: result.baseTokens,
           contextLimit: result.contextLimit,
-          budget: result.budget
+          budget: result.budget,
+          autoCompactTriggerBudget: result.autoCompactTriggerBudget,
+          autoCompactTargetBudget: result.autoCompactTargetBudget,
+          manualCompactTargetBudget: result.manualCompactTargetBudget
         })
       }
     } catch (error) {

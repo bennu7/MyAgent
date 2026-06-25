@@ -4,7 +4,14 @@ interface Props {
   modelName: string
   availableModels: any[]
   usage: { inputTokens: number; outputTokens: number } | null
-  sessionBase: { baseTokens: number; contextLimit: number; budget: number } | null
+  sessionBase: {
+    baseTokens: number
+    contextLimit: number
+    budget: number
+    autoCompactTriggerBudget?: number
+    autoCompactTargetBudget?: number
+    manualCompactTargetBudget?: number
+  } | null
   inputTokens: number
 }
 
@@ -190,6 +197,14 @@ export default function TokenUsageIndicator({
               <div className="flex justify-between">
                 <span className="text-muted-foreground">Safe Budget:</span>
                 <span className="font-medium">{formatNum(sessionBase.budget)} tkn</span>
+              </div>
+            )}
+            {sessionBase?.autoCompactTargetBudget !== undefined && (
+              <div className="flex justify-between">
+                <span className="text-muted-foreground">Compact Target:</span>
+                <span className="font-medium">
+                  {formatNum(sessionBase.autoCompactTargetBudget)} tkn
+                </span>
               </div>
             )}
             <div className="flex justify-between mt-0.5">

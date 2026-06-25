@@ -11,6 +11,7 @@ import {
   INTERACTIVE_PROMPT_REGEX,
   SYSTEM_SHELL_PROMPT_REGEX,
   DB_CLI_PROMPT_REGEX,
+  inferTerminalFailureFromOutput,
   looksLikeShellCommand,
   looksLikeSqlInput
 } from './terminal-output-parser'
@@ -206,22 +207,28 @@ export async function handleTerminalExec(
           }
         }
 
+        const promptInfo = getPromptInfo(session.buffer)
         const cleanOutput = cleanTerminalOutputText(maskSecrets(outputBuffer))
         const logPath = saveLogFile(cleanOutput)
-        updateCommandDb(null, true, cleanOutput, logPath)
+        const waitingForManualInput = MANUAL_INPUT_PROMPT_REGEX.test(promptInfo.currentPrompt)
+        updateCommandDb(null, !waitingForManualInput, cleanOutput, logPath)
 
-        const promptInfo = getPromptInfo(session.buffer)
         resolvePromise({
           success: false,
           sessionId,
           commandId,
           command: decodedCommand,
           exitCode: null,
-          timedOut: true,
-          output: cleanOutput,
-          outputTruncated: true,
+          timedOut: !waitingForManualInput,
+          output: waitingForManualInput
+            ? `${cleanOutput}\n\n[System Info: Terminal is waiting for manual user input/confirmation. The agent must not emit pseudo tool-call markup; use terminal_send_input only as a real tool call if it is available and approved.]`.trim()
+            : cleanOutput,
+          outputTruncated: !waitingForManualInput,
           startedAt,
           endedAt: new Date().toISOString(),
+          ...(waitingForManualInput
+            ? { waitingForManualInput: true, error: 'Terminal is waiting for manual input.' }
+            : {}),
           ...promptInfo
         })
       }, timeoutMs)
@@ -319,8 +326,12 @@ export async function handleTerminalExec(
           const currentCleanOutput = cleanTerminalOutputText(maskSecrets(outputBuffer))
           const currentLines = currentCleanOutput.split('\n')
           const lastLineText = (currentLines[currentLines.length - 1] || '').trim()
+          const promptInfoFromBuffer = getPromptInfo(session.buffer)
 
-          if (MANUAL_INPUT_PROMPT_REGEX.test(lastLineText)) {
+          if (
+            MANUAL_INPUT_PROMPT_REGEX.test(lastLineText) ||
+            MANUAL_INPUT_PROMPT_REGEX.test(promptInfoFromBuffer.currentPrompt)
+          ) {
             clearTimeout(timeoutTimer)
             clearInterval(intervalTimer)
             cleanup()
@@ -331,20 +342,20 @@ export async function handleTerminalExec(
             const logPath = saveLogFile(currentCleanOutput)
             updateCommandDb(0, false, currentCleanOutput, logPath)
 
-            const promptInfo = getPromptInfo(session.buffer)
             resolvePromise({
-              success: true,
+              success: false,
               sessionId,
               commandId,
               command: decodedCommand,
-              exitCode: 0,
+              exitCode: null,
               timedOut: false,
               output: `${currentCleanOutput}\n\n[System Info: Terminal is waiting for manual user input/password. Control has been successfully returned to the user.]`,
               outputTruncated: false,
               startedAt,
               endedAt: new Date().toISOString(),
               waitingForManualInput: true,
-              ...promptInfo
+              error: 'Terminal is waiting for manual input.',
+              ...promptInfoFromBuffer
             })
             return
           }
@@ -431,20 +442,24 @@ export async function handleTerminalExec(
                 )
               )
               const logPath = saveLogFile(cleanOutput)
-              updateCommandDb(exitCode, false, cleanOutput, logPath)
+              const inferredFailure =
+                exitCode === 0 ? inferTerminalFailureFromOutput(cleanOutput) : null
+              const effectiveExitCode = inferredFailure ? 1 : exitCode
+              updateCommandDb(effectiveExitCode, false, cleanOutput, logPath)
 
               const promptInfo = getPromptInfo(session.buffer)
               resolvePromise({
-                success: exitCode === 0,
+                success: effectiveExitCode === 0,
                 sessionId,
                 commandId,
                 command: decodedCommand,
-                exitCode,
+                exitCode: effectiveExitCode,
                 timedOut: false,
                 output: cleanOutput,
                 outputTruncated: false,
                 startedAt,
                 endedAt: new Date().toISOString(),
+                ...(inferredFailure || {}),
                 ...promptInfo
               })
             } else {
@@ -471,15 +486,20 @@ export async function handleTerminalExec(
                   // Reset timeout counter on success
                   sessionTimeoutCounters.set(sessionId, 0)
 
-                  const partialMatch = outputBuffer.match(/__CMD_FINISHED_CODE_[a-z0-9]+__(_\d+)?/)
-                  const exitCode = partialMatch ? 0 : 0 // Assume success on fallback
+                  const partialMatch = outputBuffer.match(
+                    /__CMD_FINISHED_CODE_[a-z0-9]+__(?:_(\d+))?/
+                  )
+                  const parsedExitCode = partialMatch?.[1] ? parseInt(partialMatch[1], 10) : 0
+                  const inferredFailure =
+                    parsedExitCode === 0 ? inferTerminalFailureFromOutput(cleanOutput) : null
+                  const exitCode = inferredFailure ? 1 : parsedExitCode
 
                   const logPath = saveLogFile(cleanOutput)
                   updateCommandDb(exitCode, false, cleanOutput, logPath)
 
                   const promptInfo = getPromptInfo(session.buffer)
                   resolvePromise({
-                    success: true,
+                    success: exitCode === 0,
                     sessionId,
                     commandId,
                     command: decodedCommand,
@@ -489,6 +509,7 @@ export async function handleTerminalExec(
                     outputTruncated: false,
                     startedAt,
                     endedAt: new Date().toISOString(),
+                    ...(inferredFailure || {}),
                     ...promptInfo
                   })
                 }

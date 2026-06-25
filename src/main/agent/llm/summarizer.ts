@@ -23,6 +23,72 @@ export interface SummarizeRowsInput {
   projectRoot?: string | null
 }
 
+function excerpt(text: string, maxChars: number): string {
+  const normalized = text.replace(/\s+/g, ' ').trim()
+  if (normalized.length <= maxChars) return normalized
+  return `${normalized.slice(0, maxChars).trim()}...`
+}
+
+function extractLikelyPaths(text: string): string[] {
+  const matches = text.match(
+    /(?:^|[\s`"'])((?:\.{0,2}\/)?(?:[\w.-]+\/)+[\w.-]+\.[A-Za-z0-9]+)(?=$|[\s`"',):])/g
+  )
+  if (!matches) return []
+  return [...new Set(matches.map((match) => match.trim().replace(/^[`"']|[`"',):]$/g, '')))].slice(
+    0,
+    12
+  )
+}
+
+/**
+ * Builds a deterministic compact note when the provider cannot summarize.
+ *
+ * This is intentionally lossy but safe: it preserves the active objective,
+ * recent user requests, assistant status messages, and likely file paths so the
+ * session can continue instead of failing compaction due to provider rate caps.
+ */
+export function buildLocalCompactSummary(
+  rows: ConversationRow[],
+  projectRoot?: string | null,
+  reason = 'model summarizer unavailable'
+): string {
+  const userRows = rows.filter((row) => row.role === 'user')
+  const assistantRows = rows.filter((row) => row.role === 'assistant')
+  const pathCandidates = extractLikelyPaths(rows.map((row) => row.content || '').join('\n'))
+  const recentUserRequests = userRows.slice(-5).map((row) => `- ${excerpt(row.content || '', 220)}`)
+  const recentAssistantState = assistantRows
+    .slice(-4)
+    .map((row) => `- ${excerpt(row.content || '', 260)}`)
+
+  return addProjectRootToSummary(
+    [
+      '## Goal',
+      recentUserRequests.at(-1) || '- Continue the current engineering task.',
+      '',
+      '## Decisions',
+      '- This compact summary was generated locally because the model summarizer was unavailable.',
+      `- Fallback reason: ${reason}`,
+      '',
+      '## Current State',
+      recentAssistantState.length
+        ? recentAssistantState.join('\n')
+        : '- Previous assistant details were compacted; inspect project files if exact state is needed.',
+      '',
+      '## Next Steps',
+      recentUserRequests.length
+        ? recentUserRequests.join('\n')
+        : '- Continue from the latest user request in this session.',
+      '',
+      '## Notes',
+      `- Compacted ${rows.length} older conversation messages to recover context budget.`,
+      pathCandidates.length
+        ? `- Likely referenced paths: ${pathCandidates.join(', ')}`
+        : '- No file paths were confidently extracted from compacted messages.'
+    ].join('\n'),
+    projectRoot
+  )
+}
+
 /**
  * Summarizes the given conversation rows to condense context length.
  */
@@ -34,13 +100,21 @@ export async function summarizeRows({
   const provider = providerGateway.getProviderForModel(selectedModel)
   if (!provider) {
     return {
-      summary: null,
+      summary: buildLocalCompactSummary(
+        rows,
+        projectRoot,
+        `No provider mapped for model "${selectedModel}".`
+      ),
       lastError: `No provider mapped for model "${selectedModel}". Select a model from the model dropdown.`
     }
   }
   if (!provider.isConfigured()) {
     return {
-      summary: null,
+      summary: buildLocalCompactSummary(
+        rows,
+        projectRoot,
+        `API key for ${provider.name} is not configured.`
+      ),
       lastError: `API key for ${provider.name} is not configured. Open Settings and add the key for your active model.`
     }
   }
@@ -104,13 +178,16 @@ export async function summarizeRows({
       return { summary: addProjectRootToSummary(response.text, projectRoot) }
     }
     return {
-      summary: null,
+      summary: buildLocalCompactSummary(rows, projectRoot, `Empty summary from ${provider.name}.`),
       lastError: `Empty summary from ${provider.name} (${selectedModel}).`
     }
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error)
     console.warn(`Summarizer failed for ${provider.id}/${selectedModel}:`, error)
-    return { summary: null, lastError: message }
+    return {
+      summary: buildLocalCompactSummary(rows, projectRoot, message),
+      lastError: message
+    }
   }
 }
 

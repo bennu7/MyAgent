@@ -265,6 +265,10 @@ describe('Filesystem Tools', () => {
       )
       expect(result).not.toHaveProperty('error')
       expect(result.success).toBe(true)
+      expect(result.operation).toBe('createFile')
+      expect(result.changed).toBe(true)
+      expect(result.beforeExists).toBe(false)
+      expect(result.afterExists).toBe(true)
       expect(existsSync(join(testRoot, 'new_created.txt'))).toBe(true)
     })
 
@@ -286,6 +290,10 @@ describe('Filesystem Tools', () => {
       )
       expect(result).not.toHaveProperty('error')
       expect(result.success).toBe(true)
+      expect(result.operation).toBe('editFile')
+      expect(result.changed).toBe(true)
+      expect(result.beforeExists).toBe(true)
+      expect(result.afterExists).toBe(true)
       expect(existsSync(join(testRoot, 'file1.txt'))).toBe(true)
     })
 
@@ -297,6 +305,172 @@ describe('Filesystem Tools', () => {
       )
       expect(result).toHaveProperty('error')
       expect(result.error).toContain('not found')
+    })
+  })
+
+  describe('folder mutation tools', () => {
+    it('creates a folder and returns a normalized mutation result', async () => {
+      const result = await toolRegistry.execute(
+        'createFolder',
+        { path: 'features/auth' },
+        { projectRoot: testRoot }
+      )
+
+      expect(result).not.toHaveProperty('error')
+      expect(result.success).toBe(true)
+      expect(result.operation).toBe('createFolder')
+      expect(result.changed).toBe(true)
+      expect(result.beforeExists).toBe(false)
+      expect(result.afterExists).toBe(true)
+      expect(existsSync(join(testRoot, 'features/auth'))).toBe(true)
+    })
+
+    it('treats existing folders as idempotent success', async () => {
+      mkdirSync(join(testRoot, 'existing-folder'), { recursive: true })
+
+      const result = await toolRegistry.execute(
+        'createFolder',
+        { path: 'existing-folder' },
+        { projectRoot: testRoot }
+      )
+
+      expect(result).not.toHaveProperty('error')
+      expect(result.success).toBe(true)
+      expect(result.changed).toBe(false)
+      expect(result.beforeExists).toBe(true)
+      expect(result.afterExists).toBe(true)
+    })
+
+    it('fails createFolder when an existing file uses the target path', async () => {
+      const result = await toolRegistry.execute(
+        'createFolder',
+        { path: 'file1.txt' },
+        { projectRoot: testRoot }
+      )
+
+      expect(result).toHaveProperty('error')
+      expect(result.success).toBe(false)
+      expect(result.error).toContain('not a folder')
+    })
+
+    it('creates multiple folders in one batch', async () => {
+      const result = await toolRegistry.execute(
+        'createFolders',
+        {
+          folders: [{ path: 'features/auth' }, { path: 'features/billing' }]
+        },
+        { projectRoot: testRoot }
+      )
+
+      expect(result).not.toHaveProperty('error')
+      expect(result.success).toBe(true)
+      expect(result.operation).toBe('createFolders')
+      expect(result.count).toBe(2)
+      expect(result.changedCount).toBe(2)
+      expect(existsSync(join(testRoot, 'features/auth'))).toBe(true)
+      expect(existsSync(join(testRoot, 'features/billing'))).toBe(true)
+    })
+
+    it('creates multiple files in one batch', async () => {
+      const result = await toolRegistry.execute(
+        'createFiles',
+        {
+          files: [
+            { path: 'src/main.ts', content: 'export const app = true\n' },
+            { path: 'src/config.ts', content: 'export const port = 3000\n' }
+          ]
+        },
+        { projectRoot: testRoot }
+      )
+
+      expect(result).not.toHaveProperty('error')
+      expect(result.success).toBe(true)
+      expect(result.operation).toBe('createFiles')
+      expect(result.count).toBe(2)
+      expect(result.changedCount).toBe(2)
+      expect(readFileSync(join(testRoot, 'src/main.ts'), 'utf-8')).toContain('app')
+      expect(readFileSync(join(testRoot, 'src/config.ts'), 'utf-8')).toContain('3000')
+    })
+
+    it('reports partial failure for createFiles without hiding successful writes', async () => {
+      writeFileSync(join(testRoot, 'existing.ts'), 'already here', 'utf-8')
+
+      const result = await toolRegistry.execute(
+        'createFiles',
+        {
+          files: [
+            { path: 'existing.ts', content: 'new content' },
+            { path: 'new-file.ts', content: 'export const ok = true\n' }
+          ]
+        },
+        { projectRoot: testRoot }
+      )
+
+      expect(result.success).toBe(false)
+      expect(result.error).toContain('1 file(s) failed')
+      expect(result.count).toBe(2)
+      expect(result.failedCount).toBe(1)
+      expect(result.changedCount).toBe(1)
+      expect(readFileSync(join(testRoot, 'existing.ts'), 'utf-8')).toBe('already here')
+      expect(readFileSync(join(testRoot, 'new-file.ts'), 'utf-8')).toContain('ok')
+    })
+
+    it('deletes an empty folder', async () => {
+      mkdirSync(join(testRoot, 'empty-folder'), { recursive: true })
+
+      const result = await toolRegistry.execute(
+        'deleteFolder',
+        { path: 'empty-folder' },
+        { projectRoot: testRoot }
+      )
+
+      expect(result).not.toHaveProperty('error')
+      expect(result.success).toBe(true)
+      expect(result.operation).toBe('deleteFolder')
+      expect(result.changed).toBe(true)
+      expect(result.beforeExists).toBe(true)
+      expect(result.afterExists).toBe(false)
+      expect(existsSync(join(testRoot, 'empty-folder'))).toBe(false)
+    })
+
+    it('blocks non-empty folder deletion unless recursive=true', async () => {
+      const result = await toolRegistry.execute(
+        'deleteFolder',
+        { path: 'subdir' },
+        { projectRoot: testRoot }
+      )
+
+      expect(result).toHaveProperty('error')
+      expect(result.success).toBe(false)
+      expect(result.error).toContain('not empty')
+      expect(existsSync(join(testRoot, 'subdir'))).toBe(true)
+    })
+
+    it('deletes a non-empty folder when recursive=true', async () => {
+      const result = await toolRegistry.execute(
+        'deleteFolder',
+        { path: 'subdir', recursive: true },
+        { projectRoot: testRoot }
+      )
+
+      expect(result).not.toHaveProperty('error')
+      expect(result.success).toBe(true)
+      expect(result.changed).toBe(true)
+      expect(result.afterExists).toBe(false)
+      expect(existsSync(join(testRoot, 'subdir'))).toBe(false)
+    })
+
+    it('refuses to delete the project root', async () => {
+      const result = await toolRegistry.execute(
+        'deleteFolder',
+        { path: '.', recursive: true },
+        { projectRoot: testRoot }
+      )
+
+      expect(result).toHaveProperty('error')
+      expect(result.success).toBe(false)
+      expect(result.error).toContain('protected project path')
+      expect(existsSync(testRoot)).toBe(true)
     })
   })
 

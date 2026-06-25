@@ -161,12 +161,15 @@ export const RichFenceBlock = memo(
       setRenderState('rendered_visual')
     }, [previewKey])
 
-    const handlePreviewError = useCallback((message?: string) => {
-      setFailedPreviewKey(previewKey)
-      setRenderedPreviewKey(null)
-      setErrorMessage(message || 'Visual renderer returned an unknown error.')
-      setRenderState('invalid_visual')
-    }, [previewKey])
+    const handlePreviewError = useCallback(
+      (message?: string) => {
+        setFailedPreviewKey(previewKey)
+        setRenderedPreviewKey(null)
+        setErrorMessage(message || 'Visual renderer returned an unknown error.')
+        setRenderState('invalid_visual')
+      },
+      [previewKey]
+    )
 
     if (!isMermaid && !isChart) {
       return <>{children}</>

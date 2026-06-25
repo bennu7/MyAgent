@@ -6,7 +6,12 @@ export const INTERACTIVE_PROMPT_REGEX =
   /(?:mysql|mariadb)(?:\s+\[[^\]]+\])?>\s*$|(?:mysql|mariadb)\s+->\s*$|[\w.-]+(?:=>|=\#)\s*$|sqlite\d*>\s*$|>>>\s*$|^\s*>\s*$/i
 export const SYSTEM_SHELL_PROMPT_REGEX = /[%$#❯➜→▶]\s*$|[\w.-]+(?:>\s*$)|^\s*>\s*$/iu
 export const MANUAL_INPUT_PROMPT_REGEX =
-  /password(?:\s+for\s+[\w.-]+)?:\s*$|passphrase:\s*$|[?\[\((](?:y\/n|yes\/no)[\)\]?]\s*$/i
+  /password(?:\s+for\s+[\w.-]+)?:\s*$|passphrase:\s*$|[?\[\((](?:y\/n|yes\/no)[\)\]?]\s*$|\bok\s+to\s+proceed\?\s*\(?y(?:es)?\)?\s*$|\bproceed\?\s*\(?y(?:es)?\)?\s*$/i
+
+export interface InferredTerminalFailure {
+  failureKind: string
+  error: string
+}
 
 /**
  * Prompt patterns specific to interactive database CLIs (mysql/mariadb/psql/sqlite).
@@ -53,6 +58,40 @@ export function looksLikeSqlInput(command: string): boolean {
   // A statement terminated by a semicolon is almost certainly SQL.
   if (trimmed.endsWith(';')) return true
   return false
+}
+
+/**
+ * Infers command failure from well-known CLI output when a shell integration
+ * sentinel is lost and the terminal reports a misleading zero exit code.
+ */
+export function inferTerminalFailureFromOutput(output: string): InferredTerminalFailure | null {
+  const normalized = output.replace(/\s+/g, ' ').trim()
+  if (!normalized) return null
+
+  if (/contains files that could conflict/i.test(normalized)) {
+    return {
+      failureKind: 'scaffold_directory_conflict',
+      error: 'Scaffold command failed because the target directory contains conflicting files.'
+    }
+  }
+
+  if (/could not create a project called/i.test(normalized)) {
+    return {
+      failureKind: 'scaffold_invalid_project_name',
+      error: 'Scaffold command failed because the project directory name is invalid.'
+    }
+  }
+
+  if (
+    /\bnpm\s+error\b|\berror:\s|command\s+not\s+found|no such file or directory/i.test(normalized)
+  ) {
+    return {
+      failureKind: 'terminal_output_error',
+      error: 'Terminal output contains an error even though the shell exit code was unavailable.'
+    }
+  }
+
+  return null
 }
 
 /**

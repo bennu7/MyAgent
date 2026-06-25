@@ -403,6 +403,54 @@ export function initDb(): void {
         ALTER TABLE custom_models ADD COLUMN context_window INTEGER;
         UPDATE custom_models SET context_window = 128000 WHERE context_window IS NULL;
       `
+    },
+    {
+      name: '028_ensure_folder_mutation_tools',
+      sql: `
+        -- Expose native filesystem mutation tools so agents do not fall back to
+        -- terminal mkdir/rm for common folder workflows.
+        UPDATE agents
+        SET tools = REPLACE(tools, ']', ',"createFolder","createFolders","createFiles"]')
+        WHERE id IN ('executor-agent', 'planner-agent', 'coder-worker')
+          AND tools NOT LIKE '%"createFolder"%';
+
+        UPDATE agents
+        SET tools = REPLACE(tools, ']', ',"createFolders"]')
+        WHERE id IN ('executor-agent', 'planner-agent', 'coder-worker')
+          AND tools NOT LIKE '%"createFolders"%';
+
+        UPDATE agents
+        SET tools = REPLACE(tools, ']', ',"createFiles"]')
+        WHERE id IN ('executor-agent', 'planner-agent', 'coder-worker')
+          AND tools NOT LIKE '%"createFiles"%';
+
+        UPDATE agents
+        SET tools = REPLACE(tools, ']', ',"moveFile"]')
+        WHERE id IN ('executor-agent', 'planner-agent')
+          AND tools NOT LIKE '%"moveFile"%';
+
+        UPDATE agents
+        SET tools = REPLACE(tools, ']', ',"deleteFile","deleteFolder"]')
+        WHERE id = 'executor-agent'
+          AND tools NOT LIKE '%"deleteFolder"%';
+      `
+    },
+    {
+      name: '029_ensure_batch_scaffold_tools',
+      sql: `
+        -- Existing databases may already have migration 028 applied before the
+        -- batch tools existed. Keep this additive migration separate so agents
+        -- receive the new scaffold tools after upgrade.
+        UPDATE agents
+        SET tools = REPLACE(tools, ']', ',"createFolders"]')
+        WHERE id IN ('executor-agent', 'planner-agent', 'coder-worker')
+          AND tools NOT LIKE '%"createFolders"%';
+
+        UPDATE agents
+        SET tools = REPLACE(tools, ']', ',"createFiles"]')
+        WHERE id IN ('executor-agent', 'planner-agent', 'coder-worker')
+          AND tools NOT LIKE '%"createFiles"%';
+      `
     }
   ]
 

@@ -10,6 +10,7 @@ import {
 import type { Message } from '../../providers/types'
 import { trimMessagesToBudget, pruneOlderToolResults } from '../budget'
 import { summarizeRows } from './summarizer'
+import { selectAutoCompactCandidates } from './compaction-selection'
 import * as fs from 'fs'
 import { join } from 'path'
 import * as os from 'os'
@@ -192,6 +193,8 @@ export async function prepareMessagesWithinBudget({
 }: PrepareMessagesWithinBudgetOptions): Promise<Message[]> {
   const contextLimit = tokenManager.getModelContextLimit(selectedModel, availableModels)
   const budget = tokenManager.getTokenBudget(contextLimit)
+  const autoCompactTriggerBudget = tokenManager.getAutoCompactTriggerBudget(contextLimit)
+  const autoCompactTargetBudget = tokenManager.getAutoCompactTargetBudget(contextLimit)
 
   const userMessage: Message = {
     role: 'user' as const,
@@ -212,7 +215,10 @@ export async function prepareMessagesWithinBudget({
   let messages = [...rehydrateHistory(history), userMessage]
   messages = pruneOlderToolResults(messages)
 
-  if (tokenManager.estimateRequestTokens({ system: systemPrompt, messages, tools }) <= budget) {
+  if (
+    tokenManager.estimateRequestTokens({ system: systemPrompt, messages, tools }) <=
+    autoCompactTriggerBudget
+  ) {
     return messages
   }
 
@@ -221,12 +227,24 @@ export async function prepareMessagesWithinBudget({
     status: 'started',
     contextLimit,
     reserve: OUTPUT_TOKEN_RESERVE,
+    targetBudget: autoCompactTargetBudget,
     sessionId
   })
 
   if (projectId && sessionId) {
     const compressible = history.filter((row) => row.is_summary !== 1 && row.role !== 'tool')
-    const candidates = compressible.slice(0, Math.max(0, compressible.length - 8))
+    const selection = selectAutoCompactCandidates({
+      history,
+      compressible,
+      targetBudget: autoCompactTargetBudget,
+      estimateAfterCompaction: (remainingHistory) =>
+        tokenManager.estimateRequestTokens({
+          system: systemPrompt,
+          messages: [...rehydrateHistory(remainingHistory), userMessage],
+          tools
+        })
+    })
+    const candidates = selection?.candidates ?? []
 
     if (candidates.length > 0) {
       const { summary } = await summarizeRows({
@@ -236,9 +254,7 @@ export async function prepareMessagesWithinBudget({
       })
       if (summary) {
         const newestCreatedAt = candidates[candidates.length - 1].created_at
-        const lastCompactedMsg = candidates[candidates.length - 1]
-        const lastIdx = history.findIndex((row) => row.id === lastCompactedMsg.id)
-        const allCompactedRows = lastIdx !== -1 ? history.slice(0, lastIdx + 1) : candidates
+        const allCompactedRows = selection?.allCompactedRows ?? candidates
 
         const summaryId = conversationService.saveMessage({
           sessionId,
@@ -273,6 +289,7 @@ export async function prepareMessagesWithinBudget({
       tools
     }),
     contextLimit,
+    targetBudget: autoCompactTargetBudget,
     sessionId
   })
 

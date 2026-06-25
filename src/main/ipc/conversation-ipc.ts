@@ -4,6 +4,7 @@ import { conversationService, type ConversationRow } from '../services/conversat
 import { MANUAL_COMPACT_MIN_USAGE_RATIO, tokenManager } from '../services/token-manager'
 import { providerGateway } from '../providers/provider-gateway'
 import { toolRegistry } from '../tools/tool-registry'
+import { selectAutoCompactCandidates } from '../agent/llm/compaction-selection'
 import type { Message } from '../providers/types'
 
 interface RegisterConversationIpcHandlersDeps {
@@ -96,6 +97,7 @@ export function registerConversationIpcHandlers(deps: RegisterConversationIpcHan
         })
         const usageRatio = contextLimit > 0 ? baseTokens / contextLimit : 0
         const minPct = Math.round(MANUAL_COMPACT_MIN_USAGE_RATIO * 100)
+        const targetBudget = tokenManager.getManualCompactTargetBudget(contextLimit)
 
         if (usageRatio < MANUAL_COMPACT_MIN_USAGE_RATIO) {
           return {
@@ -105,31 +107,19 @@ export function registerConversationIpcHandlers(deps: RegisterConversationIpcHan
         }
 
         const compressible = history.filter((row) => row.is_summary !== 1 && row.role !== 'tool')
-        const keepRecentOptions = [6, 4, 2, 1, 0]
-        let candidates: ConversationRow[] = []
-        let projectedTokens = baseTokens
-
-        for (const keepRecent of keepRecentOptions) {
-          const currentCandidates = compressible.slice(
-            0,
-            Math.max(0, compressible.length - keepRecent)
-          )
-          if (currentCandidates.length === 0) continue
-
-          const lastCompactedMsg = currentCandidates[currentCandidates.length - 1]
-          const lastIdx = history.findIndex((row) => row.id === lastCompactedMsg.id)
-          const simulatedHistory = lastIdx !== -1 ? history.slice(lastIdx + 1) : history
-          const simulatedTokens = tokenManager.estimateRequestTokens({
-            system: systemPrompt,
-            messages: rehydrateHistory(simulatedHistory),
-            tools
-          })
-
-          if (!candidates.length || simulatedTokens < projectedTokens) {
-            candidates = currentCandidates
-            projectedTokens = simulatedTokens
-          }
-        }
+        const selection = selectAutoCompactCandidates({
+          history,
+          compressible,
+          targetBudget,
+          keepRecentOptions: [6, 4, 2, 1, 0],
+          estimateAfterCompaction: (remainingHistory) =>
+            tokenManager.estimateRequestTokens({
+              system: systemPrompt,
+              messages: rehydrateHistory(remainingHistory),
+              tools
+            })
+        })
+        const candidates: ConversationRow[] = selection?.candidates ?? []
 
         if (candidates.length === 0) {
           return {
@@ -154,7 +144,9 @@ export function registerConversationIpcHandlers(deps: RegisterConversationIpcHan
 
         const lastCompactedMsg = candidates[candidates.length - 1]
         const lastIdx = history.findIndex((row) => row.id === lastCompactedMsg.id)
-        const allCompactedRows = lastIdx !== -1 ? history.slice(0, lastIdx + 1) : candidates
+        const allCompactedRows =
+          selection?.allCompactedRows ??
+          (lastIdx !== -1 ? history.slice(0, lastIdx + 1) : candidates)
 
         conversationService.saveMessage({
           sessionId,
@@ -180,6 +172,7 @@ export function registerConversationIpcHandlers(deps: RegisterConversationIpcHan
           summary,
           preCompactTokens: baseTokens,
           postCompactTokens,
+          targetBudget,
           reductionTokens,
           reductionPercent,
           archivedCount: allCompactedRows.length

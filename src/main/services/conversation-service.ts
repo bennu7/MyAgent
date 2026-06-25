@@ -8,7 +8,7 @@ import * as fs from 'fs'
 import { join } from 'path'
 import * as os from 'os'
 import { clampConversationSearchLimit, escapeConversationSearchQuery } from './conversation-search'
-import { normalizeRichVisualOutput } from '../../../packages/shared/src/visual-output-normalizer'
+import { sanitizeAssistantOutput } from '../../../packages/shared/src/assistant-output-sanitizer'
 
 export interface ConversationRow {
   id: string
@@ -121,7 +121,7 @@ export class ConversationService {
       })
     }
 
-    const normalizedContent = role === 'assistant' ? normalizeRichVisualOutput(content) : content
+    const normalizedContent = role === 'assistant' ? sanitizeAssistantOutput(content) : content
     const id = messageId ?? randomUUID()
     db.prepare(
       'INSERT INTO conversations (id, session_id, project_id, agent_id, role, content, input_tokens, output_tokens, is_summary, is_archived, duration_ms, reasoning, reasoning_parts, attachments, model_id, provider_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)'

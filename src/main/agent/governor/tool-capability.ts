@@ -1,7 +1,14 @@
 import type { TaskType } from '../runtime/model-routing'
 import type { ToolDefinition } from '../../providers/types'
 
-const WRITE_TOOL_NAMES = new Set(['createFile', 'editFile', 'patchFile'])
+const WRITE_TOOL_NAMES = new Set([
+  'createFile',
+  'createFiles',
+  'createFolder',
+  'createFolders',
+  'editFile',
+  'patchFile'
+])
 
 export interface CapabilityPreflightResult {
   allowed: boolean
@@ -14,7 +21,11 @@ export interface CapabilityPreflightResult {
  * must mutate the workspace before the run can be considered successful.
  */
 export function requiresWorkspaceMutation(taskType: TaskType): boolean {
-  return taskType === 'targeted_edit' || taskType === 'large_refactor'
+  return (
+    taskType === 'targeted_edit' ||
+    taskType === 'large_refactor' ||
+    taskType === 'greenfield_scaffold'
+  )
 }
 
 /**
@@ -37,7 +48,7 @@ export function evaluateCapabilityPreflight({
     return {
       allowed: false,
       reason:
-        'This task requires source changes, but the active agent has no createFile, editFile, or patchFile capability.',
+        'This task requires source changes, but the active agent has no createFile/createFiles, editFile, or patchFile capability.',
       availableWriteTools
     }
   }

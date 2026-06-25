@@ -6,6 +6,12 @@ export const TOOL_LOOP_TOKEN_RESERVE = 12000
 export const MAX_TOOL_RESULT_CHARS = 12000
 /** Minimum session context fill (vs model window) before manual `/compact` is allowed */
 export const MANUAL_COMPACT_MIN_USAGE_RATIO = 0.1
+/** Auto compact starts before the safe call budget is exhausted to avoid cliff-edge runs. */
+export const AUTO_COMPACT_TRIGGER_RATIO = 0.65
+/** Auto compact aims for a healthy working set, not merely "under max context". */
+export const AUTO_COMPACT_TARGET_RATIO = 0.35
+/** Manual `/compact` is explicit cleanup, so it can compact more aggressively. */
+export const MANUAL_COMPACT_TARGET_RATIO = 0.3
 
 const INDONESIAN_HINTS = [
   'yang',
@@ -99,6 +105,18 @@ export class TokenManager {
 
   getTokenBudget(contextLimit: number): number {
     return Math.max(1000, contextLimit - OUTPUT_TOKEN_RESERVE - TOOL_LOOP_TOKEN_RESERVE)
+  }
+
+  getAutoCompactTriggerBudget(contextLimit: number): number {
+    return Math.max(1000, Math.floor(contextLimit * AUTO_COMPACT_TRIGGER_RATIO))
+  }
+
+  getAutoCompactTargetBudget(contextLimit: number): number {
+    return Math.max(1000, Math.floor(contextLimit * AUTO_COMPACT_TARGET_RATIO))
+  }
+
+  getManualCompactTargetBudget(contextLimit: number): number {
+    return Math.max(1000, Math.floor(contextLimit * MANUAL_COMPACT_TARGET_RATIO))
   }
 
   estimateRequestTokens(req: Pick<GenerateRequest, 'system' | 'messages' | 'tools'>): number {

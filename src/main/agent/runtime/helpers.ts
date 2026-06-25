@@ -159,12 +159,12 @@ export function buildMaxStepsWrapUpMessage({ useEnglish, maxSteps }: WrapUpMessa
   if (useEnglish) {
     return (
       `Maximum tool steps reached (${maxSteps}). ` +
-      'Summarize what you found so far and answer the user. Do not request or use any more tools.'
+      'You must clearly state that the requested work may be incomplete. Summarize completed writes/checks, list unfinished or unverified parts, and do not claim the app is fully working unless build/test commands succeeded. Do not request or use any more tools.'
     )
   }
   return (
     `Batas maksimum tool steps tercapai (${maxSteps}). ` +
-    'Ringkas temuan sejauh ini dan jawab user. Jangan minta atau gunakan tool lagi.'
+    'Wajib jelaskan bahwa pekerjaan yang diminta mungkin belum lengkap. Ringkas write/check yang sudah selesai, sebutkan bagian yang belum selesai atau belum terverifikasi, dan jangan klaim aplikasi sudah berjalan penuh kecuali build/test berhasil. Jangan minta atau gunakan tool lagi.'
   )
 }
 

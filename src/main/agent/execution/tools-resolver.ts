@@ -3,7 +3,14 @@ import type { TaskType } from '../runtime/model-routing'
 import { requiresWorkspaceMutation } from '../governor/tool-capability'
 
 const LEGACY_TOOL_ALIASES: Record<string, string[]> = {
-  writeFile: ['createFile', 'editFile', 'patchFile'],
+  writeFile: [
+    'createFile',
+    'editFile',
+    'patchFile',
+    'createFolder',
+    'createFolders',
+    'createFiles'
+  ],
   executeCommand: ['terminal_exec'],
   readMemory: [],
   writeMemory: [],
@@ -21,6 +28,19 @@ const GIT_INSPECTION_TOOL_NAMES = [
 ]
 const GIT_MUTATION_VERIFICATION_TOOL_NAMES = ['gitStatus', 'gitDiff', 'gitCompare']
 const BOUNDED_FILE_ANALYSIS_TOOL_NAMES = new Set(['readFile', 'readFileLines', 'grepFile'])
+const GREENFIELD_SCAFFOLD_TOOL_NAMES = [
+  'getProjectTree',
+  'listFiles',
+  'createFolder',
+  'createFolders',
+  'createFile',
+  'createFiles',
+  'editFile',
+  'patchFile',
+  'terminal_exec',
+  'gitStatus',
+  'gitDiff'
+]
 
 export interface ResolveAgentToolsInput {
   agentRowTools: string | null
@@ -121,6 +141,19 @@ export function resolveAgentTools({
 
   if (taskType === 'bounded_file_analysis') {
     tools = tools.filter((tool) => BOUNDED_FILE_ANALYSIS_TOOL_NAMES.has(tool.name))
+  }
+
+  if (taskType === 'greenfield_scaffold') {
+    const visibleNames = new Set(tools.map((tool) => tool.name))
+    const scaffoldTools = allTools.filter((tool) =>
+      GREENFIELD_SCAFFOLD_TOOL_NAMES.includes(tool.name)
+    )
+    for (const tool of scaffoldTools) {
+      if (!visibleNames.has(tool.name)) {
+        tools.push(tool)
+        visibleNames.add(tool.name)
+      }
+    }
   }
 
   // 2. Filter out tools belonging to disabled MCP servers

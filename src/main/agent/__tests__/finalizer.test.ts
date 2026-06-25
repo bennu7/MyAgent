@@ -154,4 +154,65 @@ describe('finalizeAgentExecution', () => {
     expect(result.response).toContain('Implementasi yang diminta belum selesai')
     expect(result.response).toContain('Belum ada perubahan.')
   })
+
+  it('prepends an incomplete warning for mutation tasks stopped by max steps', async () => {
+    const context = createContext('greenfield_scaffold')
+    context.stoppedReason = 'max_steps'
+    context.steps = 50
+    context.maxSteps = 50
+    context.writeHistory = [
+      { path: 'src/main.ts', toolName: 'createFiles', success: true, step: 2 }
+    ]
+
+    const result = await finalizeAgentExecution({
+      context,
+      response: { text: 'Aplikasi sudah dibuat.' },
+      tools: [],
+      availableModels: [],
+      generateWithFallback: vi.fn().mockResolvedValue({
+        text: 'Aplikasi sudah dibuat.',
+        usage: { inputTokens: 0, outputTokens: 0 }
+      }),
+      toolCallsToSave: [],
+      forcedFinalSynthesis: false,
+      responseAddedToMessages: false,
+      executionStartTime: Date.now(),
+      runId: 'run-3',
+      projectId: 'project-1',
+      sessionId: 'session-1',
+      agentId: 'agent-1'
+    })
+
+    expect(result.response).toContain('Belum lengkap karena batas tool-step')
+    expect(result.response).toContain('penyelesaian belum sepenuhnya terverifikasi')
+  })
+
+  it('removes pseudo non-visual tool call markup from final assistant output', async () => {
+    const context = createContext('simple_question')
+
+    const result = await finalizeAgentExecution({
+      context,
+      response: {
+        text: [
+          'Saya kirimkan konfirmasi "y":',
+          '<tool_call><function=terminal_send_input><parameter=data>y</parameter></function></tool_call>'
+        ].join('\n')
+      },
+      tools: [],
+      availableModels: [],
+      generateWithFallback: vi.fn(),
+      toolCallsToSave: [],
+      forcedFinalSynthesis: false,
+      responseAddedToMessages: false,
+      executionStartTime: Date.now(),
+      runId: 'run-4',
+      projectId: 'project-1',
+      sessionId: 'session-1',
+      agentId: 'agent-1'
+    })
+
+    expect(result.response).toContain('Internal tool-call markup was removed')
+    expect(result.response).not.toContain('<tool_call>')
+    expect(result.response).not.toContain('terminal_send_input')
+  })
 })

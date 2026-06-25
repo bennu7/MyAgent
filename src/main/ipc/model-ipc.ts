@@ -50,6 +50,9 @@ export function registerModelIpcHandlers(deps: RegisterModelIpcHandlersDeps): vo
       baseTokens,
       contextLimit,
       budget: tokenManager.getTokenBudget(contextLimit),
+      autoCompactTriggerBudget: tokenManager.getAutoCompactTriggerBudget(contextLimit),
+      autoCompactTargetBudget: tokenManager.getAutoCompactTargetBudget(contextLimit),
+      manualCompactTargetBudget: tokenManager.getManualCompactTargetBudget(contextLimit),
       reserve: OUTPUT_TOKEN_RESERVE
     }
   })

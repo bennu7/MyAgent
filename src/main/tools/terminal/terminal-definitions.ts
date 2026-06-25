@@ -38,7 +38,8 @@ export const TERMINAL_TOOLS: ToolDefinition[] = [
   },
   {
     name: 'terminal_read_output',
-    description: 'Read the latest output lines from the active terminal session.',
+    description:
+      'Read latest output from a previously-started long-running/background terminal process. Do not call this immediately after terminal_exec because terminal_exec already returns command output and prompt state.',
     parameters: {
       type: 'object',
       properties: {

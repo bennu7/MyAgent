@@ -1,5 +1,5 @@
 import { vi, describe, expect, it, beforeEach } from 'vitest'
-import { dispatchToolCalls } from '../execution'
+import { canRunToolCallInParallel, dispatchToolCalls } from '../execution'
 import { createToolGovernorState } from '../governor'
 import { RawResultStore } from '../compaction/raw-result-store'
 import type { AgentExecutionContext } from '../runtime'
@@ -109,6 +109,24 @@ describe('Agent Tool Call Hygiene & Redundancy Controls (Phase 3A)', () => {
     mockExecute.mockResolvedValue({ success: true })
   })
 
+  describe('Mutation sequencing policy', () => {
+    it('keeps local mutation tools out of the parallel execution batch', () => {
+      expect(canRunToolCallInParallel('readFile')).toBe(true)
+      expect(canRunToolCallInParallel('webResearch')).toBe(true)
+      expect(canRunToolCallInParallel('context7_query_docs')).toBe(true)
+      expect(canRunToolCallInParallel('terminal_read_output')).toBe(false)
+
+      expect(canRunToolCallInParallel('createFile')).toBe(false)
+      expect(canRunToolCallInParallel('createFolder')).toBe(false)
+      expect(canRunToolCallInParallel('createFolders')).toBe(false)
+      expect(canRunToolCallInParallel('createFiles')).toBe(false)
+      expect(canRunToolCallInParallel('patchFile')).toBe(false)
+      expect(canRunToolCallInParallel('moveFile')).toBe(false)
+      expect(canRunToolCallInParallel('deleteFile')).toBe(false)
+      expect(canRunToolCallInParallel('deleteFolder')).toBe(false)
+    })
+  })
+
   describe('Bounded file analysis controls', () => {
     it('forces synthesis after explicit file targets are fully read and redundant reads continue', async () => {
       context = createMockContext({
@@ -172,6 +190,164 @@ describe('Agent Tool Call Hygiene & Redundancy Controls (Phase 3A)', () => {
         reason: 'terminal_file_analysis_blocked'
       })
       expect(mockExecute).not.toHaveBeenCalled()
+    })
+
+    it('blocks repeated terminal_exec commands from the same timeout family', async () => {
+      context = createMockContext({
+        availableToolNames: new Set(['terminal_exec']),
+        lastToolResultsForFallback: [
+          {
+            name: 'terminal_exec',
+            result: {
+              timedOut: true,
+              command: 'cd packages/frontend && npm run build 2>&1 | head -50'
+            }
+          }
+        ]
+      })
+
+      const result = await dispatchToolCalls(context, [
+        {
+          id: 'retry-build',
+          name: 'terminal_exec',
+          args: { command: 'cd /mock/project/packages/frontend && npm run build 2>&1' }
+        }
+      ])
+
+      expect(result.toolResults[0].result).toMatchObject({
+        skipped: true,
+        reason: 'terminal_timeout_family_blocked'
+      })
+      expect(result.forceFinalSynthesis).toBe(true)
+      expect(mockExecute).not.toHaveBeenCalled()
+    })
+
+    it('blocks terminal_read_output immediately after terminal_exec returned output', async () => {
+      context = createMockContext({
+        availableToolNames: new Set(['terminal_read_output']),
+        lastToolResultsForFallback: [
+          {
+            name: 'terminal_exec',
+            result: {
+              commandId: 'cmd-1',
+              command: 'npm run build',
+              output: 'build failed'
+            }
+          }
+        ]
+      })
+
+      const result = await dispatchToolCalls(context, [
+        {
+          id: 'read-output',
+          name: 'terminal_read_output',
+          args: { sessionId: 'session-1' }
+        }
+      ])
+
+      expect(result.toolResults[0].result).toMatchObject({
+        skipped: true,
+        reason: 'terminal_read_after_exec_blocked'
+      })
+      expect(mockExecute).not.toHaveBeenCalled()
+    })
+
+    it('records timed-out terminal_exec as failed and forces final synthesis', async () => {
+      context = createMockContext({
+        projectId: 'project-1',
+        availableToolNames: new Set(['terminal_exec'])
+      })
+      mockExecute.mockResolvedValue({
+        success: false,
+        timedOut: true,
+        command: 'npm run build',
+        output: ''
+      })
+
+      const result = await dispatchToolCalls(context, [
+        {
+          id: 'build-timeout',
+          name: 'terminal_exec',
+          args: { command: 'npm run build', timeout: 30000 }
+        }
+      ])
+
+      expect(result.forceFinalSynthesis).toBe(true)
+      expect(result.toolCallsToSave[0].status).toBe('failed')
+      expect(result.toolResults[0].result).toMatchObject({
+        success: false,
+        timedOut: true
+      })
+    })
+
+    it('caps long verification command timeouts before execution', async () => {
+      context = createMockContext({
+        availableToolNames: new Set(['terminal_exec'])
+      })
+
+      await dispatchToolCalls(context, [
+        {
+          id: 'long-test',
+          name: 'terminal_exec',
+          args: { command: 'npx vitest run --reporter=verbose', timeout: 120000 }
+        }
+      ])
+
+      expect(mockExecute).toHaveBeenCalledWith(
+        'terminal_exec',
+        { command: 'npx vitest run --reporter=verbose', timeout: 30000 },
+        expect.any(Object)
+      )
+    })
+
+    it('blocks terminal filesystem mutation when native filesystem tools are available', async () => {
+      context = createMockContext({
+        availableToolNames: new Set(['terminal_exec', 'deleteFolder', 'deleteFile', 'moveFile'])
+      })
+
+      const result = await dispatchToolCalls(context, [
+        {
+          id: 'rm-rf',
+          name: 'terminal_exec',
+          args: {
+            command: 'cd /mock/project && rm -rf src prisma tests public docs 2>&1',
+            timeout: 10000
+          }
+        }
+      ])
+
+      expect(result.toolResults[0].result).toMatchObject({
+        skipped: true,
+        reason: 'terminal_filesystem_mutation_blocked'
+      })
+      expect(mockExecute).not.toHaveBeenCalled()
+    })
+
+    it('forces synthesis after terminal scaffold conflicts', async () => {
+      context = createMockContext({
+        availableToolNames: new Set(['terminal_exec'])
+      })
+      mockExecute.mockResolvedValue({
+        success: false,
+        failureKind: 'scaffold_directory_conflict',
+        error: 'Scaffold command failed because the target directory contains conflicting files.',
+        command: 'npx create-next-app@latest .',
+        output: 'The directory contains files that could conflict: .workspace/'
+      })
+
+      const result = await dispatchToolCalls(context, [
+        {
+          id: 'scaffold',
+          name: 'terminal_exec',
+          args: { command: 'npx create-next-app@latest .', timeout: 30000 }
+        }
+      ])
+
+      expect(result.forceFinalSynthesis).toBe(true)
+      expect(result.toolResults[0].result).toMatchObject({
+        success: false,
+        failureKind: 'scaffold_directory_conflict'
+      })
     })
 
     it('allows a small evidence-driven import read after explicit targets are inspected', async () => {
@@ -1324,6 +1500,35 @@ describe('Agent Tool Call Hygiene & Redundancy Controls (Phase 3A)', () => {
         success: true,
         step: 2
       })
+    })
+
+    it('records successful batch createFiles entries in writeHistory', async () => {
+      mockExecute.mockResolvedValue({
+        success: true,
+        operation: 'createFiles',
+        files: [
+          { success: true, path: '/mock/project/src/main.ts', changed: true },
+          { success: true, path: '/mock/project/src/config.ts', changed: true }
+        ]
+      })
+
+      await dispatchToolCalls(context, [
+        {
+          id: 'call-1',
+          name: 'createFiles',
+          args: {
+            files: [
+              { path: 'src/main.ts', content: 'main' },
+              { path: 'src/config.ts', content: 'config' }
+            ]
+          }
+        }
+      ])
+
+      expect(context.writeHistory).toEqual([
+        { path: '/mock/project/src/main.ts', toolName: 'createFiles', success: true, step: 2 },
+        { path: '/mock/project/src/config.ts', toolName: 'createFiles', success: true, step: 2 }
+      ])
     })
 
     it('records governor metrics and progress without changing execution behavior', async () => {

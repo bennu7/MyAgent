@@ -82,7 +82,14 @@ export interface ToolGovernorState {
   skippedSupportingPaths: Set<string>
 }
 
-const WRITE_TOOL_NAMES = new Set(['patchFile', 'editFile', 'createFile'])
+const WRITE_TOOL_NAMES = new Set([
+  'patchFile',
+  'editFile',
+  'createFile',
+  'createFolder',
+  'createFolders',
+  'createFiles'
+])
 
 export function createToolGovernorState(
   visibleTools: number,

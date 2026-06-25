@@ -8,9 +8,11 @@ import {
   mkdirSync,
   renameSync,
   unlinkSync,
-  rmdirSync
+  rmdirSync,
+  rmSync
 } from 'fs'
 import { join, resolve, dirname } from 'path'
+import { randomUUID } from 'crypto'
 import type { ToolDefinition } from '../providers/types'
 import { toolRegistry } from './tool-registry'
 
@@ -214,6 +216,93 @@ function resolveSafePath(inputPath: string, projectRoot: string): string {
   }
 
   return resolved
+}
+
+interface MutationResultInput {
+  operation: string
+  path?: string
+  changed: boolean
+  beforeExists?: boolean
+  afterExists?: boolean
+  details?: Record<string, unknown>
+}
+
+interface MutationErrorInput {
+  operation: string
+  path?: string
+  error: string
+  changed?: boolean
+  beforeExists?: boolean
+  afterExists?: boolean
+  details?: Record<string, unknown>
+}
+
+function buildMutationSuccessResult({
+  operation,
+  path,
+  changed,
+  beforeExists,
+  afterExists,
+  details
+}: MutationResultInput): Record<string, unknown> {
+  return {
+    success: true,
+    operation,
+    ...(path ? { path } : {}),
+    changed,
+    ...(typeof beforeExists === 'boolean' ? { beforeExists } : {}),
+    ...(typeof afterExists === 'boolean' ? { afterExists } : {}),
+    ...(details || {})
+  }
+}
+
+function buildMutationErrorResult({
+  operation,
+  path,
+  error,
+  changed = false,
+  beforeExists,
+  afterExists,
+  details
+}: MutationErrorInput): Record<string, unknown> {
+  return {
+    success: false,
+    operation,
+    ...(path ? { path } : {}),
+    error,
+    changed,
+    ...(typeof beforeExists === 'boolean' ? { beforeExists } : {}),
+    ...(typeof afterExists === 'boolean' ? { afterExists } : {}),
+    ...(details || {})
+  }
+}
+
+/**
+ * Writes content through a same-directory temporary file before renaming it
+ * into place. This avoids leaving partially-written files when a write fails.
+ */
+function atomicWriteTextFile(targetPath: string, content: string): void {
+  const tempPath = join(dirname(targetPath), `.myagent-${randomUUID()}.tmp`)
+  try {
+    writeFileSync(tempPath, content, 'utf-8')
+    renameSync(tempPath, targetPath)
+  } catch (err) {
+    try {
+      if (existsSync(tempPath)) unlinkSync(tempPath)
+    } catch {
+      // Best-effort cleanup only; preserve the original write error.
+    }
+    throw err
+  }
+}
+
+function isProjectRootPath(path: string, projectRoot: string): boolean {
+  return resolve(path) === resolve(projectRoot)
+}
+
+function isProtectedProjectPath(path: string, projectRoot: string): boolean {
+  if (isProjectRootPath(path, projectRoot)) return true
+  return path === join(projectRoot, '.git') || path.startsWith(join(projectRoot, '.git') + '/')
 }
 
 function handleReadFile(
@@ -491,26 +580,51 @@ function handleCreateFile(
   args: Record<string, unknown>,
   context: Record<string, unknown>
 ): Record<string, unknown> {
+  const operation = 'createFile'
   const filePath = String(args.path ?? '')
-  if (!filePath) return { error: 'Parameter "path" is required' }
+  if (!filePath)
+    return buildMutationErrorResult({ operation, error: 'Parameter "path" is required' })
 
   const content = String(args.content ?? '')
 
   const projectRoot = String(context.projectRoot ?? '')
-  if (!projectRoot) return { error: 'Project root is not available' }
+  if (!projectRoot)
+    return buildMutationErrorResult({
+      operation,
+      path: filePath,
+      error: 'Project root is not available'
+    })
 
   try {
     const safePath = resolveSafePath(filePath, projectRoot)
+    const beforeExists = existsSync(safePath)
     if (existsSync(safePath)) {
-      return { error: `File already exists at: ${filePath}. Use editFile to modify it.` }
+      return buildMutationErrorResult({
+        operation,
+        path: safePath,
+        error: `File already exists at: ${filePath}. Use editFile to modify it.`,
+        beforeExists,
+        afterExists: true
+      })
     }
 
     mkdirSync(dirname(safePath), { recursive: true })
-    writeFileSync(safePath, content, 'utf-8')
+    atomicWriteTextFile(safePath, content)
 
-    return { success: true, path: safePath, message: `File created successfully at ${filePath}` }
+    return buildMutationSuccessResult({
+      operation,
+      path: safePath,
+      changed: true,
+      beforeExists,
+      afterExists: existsSync(safePath),
+      details: { message: `File created successfully at ${filePath}` }
+    })
   } catch (err) {
-    return { error: err instanceof Error ? err.message : String(err) }
+    return buildMutationErrorResult({
+      operation,
+      path: filePath,
+      error: err instanceof Error ? err.message : String(err)
+    })
   }
 }
 
@@ -518,21 +632,55 @@ function handlePatchFile(
   args: Record<string, unknown>,
   context: Record<string, unknown>
 ): Record<string, unknown> {
+  const operationName = 'patchFile'
   const filePath = String(args.path ?? '')
-  if (!filePath) return { error: 'Parameter "path" is required' }
+  if (!filePath)
+    return buildMutationErrorResult({
+      operation: operationName,
+      error: 'Parameter "path" is required'
+    })
 
   const operation = String(args.operation ?? '')
-  if (!operation) return { error: 'Parameter "operation" is required' }
+  if (!operation) {
+    return buildMutationErrorResult({
+      operation: operationName,
+      path: filePath,
+      error: 'Parameter "operation" is required'
+    })
+  }
 
   const projectRoot = String(context.projectRoot ?? '')
-  if (!projectRoot) return { error: 'Project root is not available' }
+  if (!projectRoot) {
+    return buildMutationErrorResult({
+      operation: operationName,
+      path: filePath,
+      error: 'Project root is not available'
+    })
+  }
 
   try {
     const safePath = resolveSafePath(filePath, projectRoot)
-    if (!existsSync(safePath)) return { error: `File not found: ${filePath}` }
+    const beforeExists = existsSync(safePath)
+    if (!beforeExists) {
+      return buildMutationErrorResult({
+        operation: operationName,
+        path: safePath,
+        error: `File not found: ${filePath}`,
+        beforeExists,
+        afterExists: false
+      })
+    }
 
     const stat = statSync(safePath)
-    if (stat.isDirectory()) return { error: `'${filePath}' is a directory, cannot patch it.` }
+    if (stat.isDirectory()) {
+      return buildMutationErrorResult({
+        operation: operationName,
+        path: safePath,
+        error: `'${filePath}' is a directory, cannot patch it.`,
+        beforeExists,
+        afterExists: true
+      })
+    }
 
     const original = readFileSync(safePath, 'utf-8')
 
@@ -560,54 +708,112 @@ function handlePatchFile(
 
     if (operation === 'str_replace') {
       const oldStr = String(args.old_str ?? '')
-      if (!oldStr) return { error: 'Parameter "old_str" is required for str_replace' }
+      if (!oldStr) {
+        return buildMutationErrorResult({
+          operation: operationName,
+          path: safePath,
+          error: 'Parameter "old_str" is required for str_replace',
+          beforeExists,
+          afterExists: true
+        })
+      }
       const newStr = String(args.new_str ?? '')
 
       const count = original.split(oldStr).length - 1
-      if (count === 0) return { error: `"old_str" not found in file: ${filePath}` }
+      if (count === 0) {
+        return buildMutationErrorResult({
+          operation: operationName,
+          path: safePath,
+          error: `"old_str" not found in file: ${filePath}`,
+          beforeExists,
+          afterExists: true
+        })
+      }
       // Reject out-of-range occurrence so the caller knows exactly which values
       // are valid, instead of silently clamping to a wrong match.
       if (occurrence > count) {
-        return {
-          error: `"old_str" matches ${count} occurrences but occurrence ${occurrence} was requested. Use occurrence 1-${count}.`
-        }
+        return buildMutationErrorResult({
+          operation: operationName,
+          path: safePath,
+          error: `"old_str" matches ${count} occurrences but occurrence ${occurrence} was requested. Use occurrence 1-${count}.`,
+          beforeExists,
+          afterExists: true
+        })
       }
 
       const idx = indexOfOccurrence(original, oldStr, occurrence)
       const patched = original.slice(0, idx) + newStr + original.slice(idx + oldStr.length)
-      writeFileSync(safePath, patched, 'utf-8')
-      return {
-        success: true,
+      atomicWriteTextFile(safePath, patched)
+      return buildMutationSuccessResult({
+        operation: operationName,
         path: safePath,
-        operation: 'str_replace',
-        replacements: 1,
-        matchCount: count
-      }
+        changed: true,
+        beforeExists,
+        afterExists: existsSync(safePath),
+        details: { patchOperation: 'str_replace', replacements: 1, matchCount: count }
+      })
     }
 
     if (operation === 'insert_after') {
       const anchorStr = String(args.anchor_str ?? '')
-      if (!anchorStr) return { error: 'Parameter "anchor_str" is required for insert_after' }
+      if (!anchorStr) {
+        return buildMutationErrorResult({
+          operation: operationName,
+          path: safePath,
+          error: 'Parameter "anchor_str" is required for insert_after',
+          beforeExists,
+          afterExists: true
+        })
+      }
       const content = String(args.content ?? '')
 
       const count = original.split(anchorStr).length - 1
-      if (count === 0) return { error: `"anchor_str" not found in file: ${filePath}` }
+      if (count === 0) {
+        return buildMutationErrorResult({
+          operation: operationName,
+          path: safePath,
+          error: `"anchor_str" not found in file: ${filePath}`,
+          beforeExists,
+          afterExists: true
+        })
+      }
       if (occurrence > count) {
-        return {
-          error: `"anchor_str" matches ${count} occurrences but occurrence ${occurrence} was requested. Use occurrence 1-${count}.`
-        }
+        return buildMutationErrorResult({
+          operation: operationName,
+          path: safePath,
+          error: `"anchor_str" matches ${count} occurrences but occurrence ${occurrence} was requested. Use occurrence 1-${count}.`,
+          beforeExists,
+          afterExists: true
+        })
       }
 
       const idx = indexOfOccurrence(original, anchorStr, occurrence)
       const insertAt = idx + anchorStr.length
       const patched = original.slice(0, insertAt) + content + original.slice(insertAt)
-      writeFileSync(safePath, patched, 'utf-8')
-      return { success: true, path: safePath, operation: 'insert_after', matchCount: count }
+      atomicWriteTextFile(safePath, patched)
+      return buildMutationSuccessResult({
+        operation: operationName,
+        path: safePath,
+        changed: true,
+        beforeExists,
+        afterExists: existsSync(safePath),
+        details: { patchOperation: 'insert_after', matchCount: count }
+      })
     }
 
-    return { error: `Unknown operation: ${operation}. Use "str_replace" or "insert_after"` }
+    return buildMutationErrorResult({
+      operation: operationName,
+      path: safePath,
+      error: `Unknown operation: ${operation}. Use "str_replace" or "insert_after"`,
+      beforeExists,
+      afterExists: true
+    })
   } catch (err) {
-    return { error: err instanceof Error ? err.message : String(err) }
+    return buildMutationErrorResult({
+      operation: operationName,
+      path: filePath,
+      error: err instanceof Error ? err.message : String(err)
+    })
   }
 }
 
@@ -615,30 +821,61 @@ function handleEditFile(
   args: Record<string, unknown>,
   context: Record<string, unknown>
 ): Record<string, unknown> {
+  const operation = 'editFile'
   const filePath = String(args.path ?? '')
-  if (!filePath) return { error: 'Parameter "path" is required' }
+  if (!filePath)
+    return buildMutationErrorResult({ operation, error: 'Parameter "path" is required' })
 
   const content = String(args.content ?? '')
 
   const projectRoot = String(context.projectRoot ?? '')
-  if (!projectRoot) return { error: 'Project root is not available' }
+  if (!projectRoot)
+    return buildMutationErrorResult({
+      operation,
+      path: filePath,
+      error: 'Project root is not available'
+    })
 
   try {
     const safePath = resolveSafePath(filePath, projectRoot)
-    if (!existsSync(safePath)) {
-      return { error: `File not found: ${filePath}. Use createFile to create it.` }
+    const beforeExists = existsSync(safePath)
+    if (!beforeExists) {
+      return buildMutationErrorResult({
+        operation,
+        path: safePath,
+        error: `File not found: ${filePath}. Use createFile to create it.`,
+        beforeExists,
+        afterExists: false
+      })
     }
 
     const stat = statSync(safePath)
     if (stat.isDirectory()) {
-      return { error: `'${filePath}' is a directory, cannot edit it.` }
+      return buildMutationErrorResult({
+        operation,
+        path: safePath,
+        error: `'${filePath}' is a directory, cannot edit it.`,
+        beforeExists,
+        afterExists: true
+      })
     }
 
-    writeFileSync(safePath, content, 'utf-8')
+    atomicWriteTextFile(safePath, content)
 
-    return { success: true, path: safePath, message: `File updated successfully at ${filePath}` }
+    return buildMutationSuccessResult({
+      operation,
+      path: safePath,
+      changed: true,
+      beforeExists,
+      afterExists: existsSync(safePath),
+      details: { message: `File updated successfully at ${filePath}` }
+    })
   } catch (err) {
-    return { error: err instanceof Error ? err.message : String(err) }
+    return buildMutationErrorResult({
+      operation,
+      path: filePath,
+      error: err instanceof Error ? err.message : String(err)
+    })
   }
 }
 
@@ -710,9 +947,90 @@ const EXTRA_TOOLS: ToolDefinition[] = [
     }
   },
   {
+    name: 'createFolder',
+    description:
+      'Create a folder within the project. Use this instead of terminal_exec mkdir. Existing folders are treated as success with changed=false.',
+    parameters: {
+      type: 'object',
+      properties: {
+        path: { type: 'string', description: 'Folder path to create.' },
+        recursive: {
+          type: 'boolean',
+          description: 'Create parent folders as needed (default: true).'
+        }
+      },
+      required: ['path']
+    }
+  },
+  {
+    name: 'createFolders',
+    description:
+      'Create multiple folders within the project in one tool call. Prefer this for scaffolding project structures instead of calling createFolder repeatedly.',
+    parameters: {
+      type: 'object',
+      properties: {
+        folders: {
+          type: 'array',
+          description: 'Folders to create.',
+          items: {
+            type: 'object',
+            properties: {
+              path: { type: 'string', description: 'Folder path to create.' },
+              recursive: {
+                type: 'boolean',
+                description: 'Create parent folders as needed (default: true).'
+              }
+            },
+            required: ['path']
+          }
+        }
+      },
+      required: ['folders']
+    }
+  },
+  {
+    name: 'createFiles',
+    description:
+      'Create multiple files within the project in one tool call. Prefer this for greenfield scaffolding instead of many one-file createFile calls. Each item is written atomically and reports its own result.',
+    parameters: {
+      type: 'object',
+      properties: {
+        files: {
+          type: 'array',
+          description: 'Files to create.',
+          items: {
+            type: 'object',
+            properties: {
+              path: { type: 'string', description: 'New file path.' },
+              content: { type: 'string', description: 'Initial text content.' }
+            },
+            required: ['path', 'content']
+          }
+        }
+      },
+      required: ['files']
+    }
+  },
+  {
+    name: 'deleteFolder',
+    description:
+      'Delete a folder within the project. Empty folders can be deleted by default. Non-empty folders require recursive=true and explicit delete approval.',
+    parameters: {
+      type: 'object',
+      properties: {
+        path: { type: 'string', description: 'Folder path to delete.' },
+        recursive: {
+          type: 'boolean',
+          description: 'Delete folder contents recursively. Default false.'
+        }
+      },
+      required: ['path']
+    }
+  },
+  {
     name: 'deleteFile',
     description:
-      'Delete a file or empty directory from the project. For non-empty directories, use terminal_exec with rm -rf instead.',
+      'Delete a file or empty directory from the project. For non-empty directories, use deleteFolder with recursive=true instead of terminal_exec.',
     parameters: {
       type: 'object',
       properties: {
@@ -957,25 +1275,305 @@ function handleMoveFile(
   args: Record<string, unknown>,
   context: Record<string, unknown>
 ): Record<string, unknown> {
+  const operation = 'moveFile'
   const src = String(args.source ?? '')
   const dst = String(args.destination ?? '')
-  if (!src) return { error: 'Parameter "source" is required' }
-  if (!dst) return { error: 'Parameter "destination" is required' }
+  if (!src) return buildMutationErrorResult({ operation, error: 'Parameter "source" is required' })
+  if (!dst)
+    return buildMutationErrorResult({
+      operation,
+      path: src,
+      error: 'Parameter "destination" is required'
+    })
 
   const projectRoot = String(context.projectRoot ?? '')
-  if (!projectRoot) return { error: 'Project root is not available' }
+  if (!projectRoot)
+    return buildMutationErrorResult({
+      operation,
+      path: src,
+      error: 'Project root is not available'
+    })
 
   try {
     const safeSrc = resolveSafePath(src, projectRoot)
     const safeDst = resolveSafePath(dst, projectRoot)
-    if (!existsSync(safeSrc)) return { error: `Source not found: ${src}` }
-    if (existsSync(safeDst)) return { error: `Destination already exists: ${dst}` }
+    const beforeExists = existsSync(safeSrc)
+    if (!beforeExists) {
+      return buildMutationErrorResult({
+        operation,
+        path: safeSrc,
+        error: `Source not found: ${src}`,
+        beforeExists,
+        afterExists: false,
+        details: { source: safeSrc, destination: safeDst }
+      })
+    }
+    if (existsSync(safeDst)) {
+      return buildMutationErrorResult({
+        operation,
+        path: safeDst,
+        error: `Destination already exists: ${dst}`,
+        beforeExists: true,
+        afterExists: true,
+        details: { source: safeSrc, destination: safeDst }
+      })
+    }
 
     mkdirSync(dirname(safeDst), { recursive: true })
     renameSync(safeSrc, safeDst)
-    return { success: true, source: safeSrc, destination: safeDst }
+    return buildMutationSuccessResult({
+      operation,
+      path: safeDst,
+      changed: true,
+      beforeExists,
+      afterExists: existsSync(safeDst),
+      details: { source: safeSrc, destination: safeDst }
+    })
   } catch (err) {
-    return { error: err instanceof Error ? err.message : String(err) }
+    return buildMutationErrorResult({
+      operation,
+      path: src,
+      error: err instanceof Error ? err.message : String(err),
+      details: { source: src, destination: dst }
+    })
+  }
+}
+
+function handleCreateFolder(
+  args: Record<string, unknown>,
+  context: Record<string, unknown>
+): Record<string, unknown> {
+  const operation = 'createFolder'
+  const folderPath = String(args.path ?? '')
+  if (!folderPath)
+    return buildMutationErrorResult({ operation, error: 'Parameter "path" is required' })
+
+  const projectRoot = String(context.projectRoot ?? '')
+  if (!projectRoot) {
+    return buildMutationErrorResult({
+      operation,
+      path: folderPath,
+      error: 'Project root is not available'
+    })
+  }
+
+  const recursive = args.recursive !== false
+
+  try {
+    const safePath = resolveSafePath(folderPath, projectRoot)
+    const beforeExists = existsSync(safePath)
+
+    if (beforeExists) {
+      const stat = statSync(safePath)
+      if (!stat.isDirectory()) {
+        return buildMutationErrorResult({
+          operation,
+          path: safePath,
+          error: `Path already exists and is not a folder: ${folderPath}`,
+          beforeExists,
+          afterExists: true
+        })
+      }
+
+      return buildMutationSuccessResult({
+        operation,
+        path: safePath,
+        changed: false,
+        beforeExists,
+        afterExists: true,
+        details: { message: `Folder already exists at ${folderPath}` }
+      })
+    }
+
+    mkdirSync(safePath, { recursive })
+
+    return buildMutationSuccessResult({
+      operation,
+      path: safePath,
+      changed: true,
+      beforeExists,
+      afterExists: existsSync(safePath),
+      details: { recursive, message: `Folder created successfully at ${folderPath}` }
+    })
+  } catch (err) {
+    return buildMutationErrorResult({
+      operation,
+      path: folderPath,
+      error: err instanceof Error ? err.message : String(err)
+    })
+  }
+}
+
+function handleCreateFolders(
+  args: Record<string, unknown>,
+  context: Record<string, unknown>
+): Record<string, unknown> {
+  const operation = 'createFolders'
+  const folders = Array.isArray(args.folders)
+    ? (args.folders as Array<Record<string, unknown>>)
+    : []
+  if (folders.length === 0) {
+    return buildMutationErrorResult({
+      operation,
+      error: 'Parameter "folders" must be a non-empty array.'
+    })
+  }
+
+  const results = folders.map((folder) =>
+    handleCreateFolder(
+      {
+        path: folder.path,
+        recursive: folder.recursive
+      },
+      context
+    )
+  )
+  const failed = results.filter((result) => result.success === false || result.error)
+  const changed = results.some((result) => result.changed === true)
+
+  return {
+    success: failed.length === 0,
+    operation,
+    changed,
+    folders: results,
+    count: results.length,
+    failedCount: failed.length,
+    changedCount: results.filter((result) => result.changed === true).length,
+    ...(failed.length > 0
+      ? { error: `${failed.length} folder(s) failed to create. See folders for details.` }
+      : {})
+  }
+}
+
+function handleCreateFiles(
+  args: Record<string, unknown>,
+  context: Record<string, unknown>
+): Record<string, unknown> {
+  const operation = 'createFiles'
+  const files = Array.isArray(args.files) ? (args.files as Array<Record<string, unknown>>) : []
+  if (files.length === 0) {
+    return buildMutationErrorResult({
+      operation,
+      error: 'Parameter "files" must be a non-empty array.'
+    })
+  }
+
+  const results = files.map((file) =>
+    handleCreateFile(
+      {
+        path: file.path,
+        content: file.content
+      },
+      context
+    )
+  )
+  const failed = results.filter((result) => result.success === false || result.error)
+  const changed = results.some((result) => result.changed === true)
+
+  return {
+    success: failed.length === 0,
+    operation,
+    changed,
+    files: results,
+    count: results.length,
+    failedCount: failed.length,
+    changedCount: results.filter((result) => result.changed === true).length,
+    ...(failed.length > 0
+      ? { error: `${failed.length} file(s) failed to create. See files for details.` }
+      : {})
+  }
+}
+
+function handleDeleteFolder(
+  args: Record<string, unknown>,
+  context: Record<string, unknown>
+): Record<string, unknown> {
+  const operation = 'deleteFolder'
+  const folderPath = String(args.path ?? '')
+  if (!folderPath)
+    return buildMutationErrorResult({ operation, error: 'Parameter "path" is required' })
+
+  const projectRoot = String(context.projectRoot ?? '')
+  if (!projectRoot) {
+    return buildMutationErrorResult({
+      operation,
+      path: folderPath,
+      error: 'Project root is not available'
+    })
+  }
+
+  const recursive = args.recursive === true
+
+  try {
+    const safePath = resolveSafePath(folderPath, projectRoot)
+    if (isProtectedProjectPath(safePath, projectRoot)) {
+      return buildMutationErrorResult({
+        operation,
+        path: safePath,
+        error: `Refusing to delete protected project path: ${folderPath}`,
+        beforeExists: existsSync(safePath),
+        afterExists: existsSync(safePath),
+        details: { recursive }
+      })
+    }
+
+    const beforeExists = existsSync(safePath)
+    if (!beforeExists) {
+      return buildMutationErrorResult({
+        operation,
+        path: safePath,
+        error: `Folder not found: ${folderPath}`,
+        beforeExists,
+        afterExists: false,
+        details: { recursive }
+      })
+    }
+
+    const stat = statSync(safePath)
+    if (!stat.isDirectory()) {
+      return buildMutationErrorResult({
+        operation,
+        path: safePath,
+        error: `'${folderPath}' is a file, not a folder. Use deleteFile instead.`,
+        beforeExists,
+        afterExists: true,
+        details: { recursive }
+      })
+    }
+
+    const entries = readdirSync(safePath)
+    if (entries.length > 0 && !recursive) {
+      return buildMutationErrorResult({
+        operation,
+        path: safePath,
+        error: `Folder is not empty: ${folderPath}. Set recursive=true to delete its contents.`,
+        beforeExists,
+        afterExists: true,
+        details: { recursive, entryCount: entries.length }
+      })
+    }
+
+    if (recursive) {
+      rmSync(safePath, { recursive: true, force: false })
+    } else {
+      rmdirSync(safePath)
+    }
+
+    return buildMutationSuccessResult({
+      operation,
+      path: safePath,
+      changed: true,
+      beforeExists,
+      afterExists: existsSync(safePath),
+      details: { recursive, deletedEntryCount: entries.length }
+    })
+  } catch (err) {
+    return buildMutationErrorResult({
+      operation,
+      path: folderPath,
+      error: err instanceof Error ? err.message : String(err),
+      details: { recursive }
+    })
   }
 }
 
@@ -983,31 +1581,73 @@ function handleDeleteFile(
   args: Record<string, unknown>,
   context: Record<string, unknown>
 ): Record<string, unknown> {
+  const operation = 'deleteFile'
   const filePath = String(args.path ?? '')
-  if (!filePath) return { error: 'Parameter "path" is required' }
+  if (!filePath)
+    return buildMutationErrorResult({ operation, error: 'Parameter "path" is required' })
 
   const projectRoot = String(context.projectRoot ?? '')
-  if (!projectRoot) return { error: 'Project root is not available' }
+  if (!projectRoot)
+    return buildMutationErrorResult({
+      operation,
+      path: filePath,
+      error: 'Project root is not available'
+    })
 
   try {
     const safePath = resolveSafePath(filePath, projectRoot)
-    if (!existsSync(safePath)) return { error: `Not found: ${filePath}` }
+    if (isProtectedProjectPath(safePath, projectRoot)) {
+      return buildMutationErrorResult({
+        operation,
+        path: safePath,
+        error: `Refusing to delete protected project path: ${filePath}`,
+        beforeExists: existsSync(safePath),
+        afterExists: existsSync(safePath)
+      })
+    }
+
+    const beforeExists = existsSync(safePath)
+    if (!beforeExists) {
+      return buildMutationErrorResult({
+        operation,
+        path: safePath,
+        error: `Not found: ${filePath}`,
+        beforeExists,
+        afterExists: false
+      })
+    }
 
     const s = statSync(safePath)
     if (s.isDirectory()) {
       const entries = readdirSync(safePath)
       if (entries.length > 0)
-        return {
-          error: `Directory is not empty: ${filePath}. Use terminal_exec with rm -rf for non-empty directories.`
-        }
+        return buildMutationErrorResult({
+          operation,
+          path: safePath,
+          error: `Directory is not empty: ${filePath}. Use deleteFolder with recursive=true for non-empty directories.`,
+          beforeExists,
+          afterExists: true,
+          details: { type: 'directory', entryCount: entries.length }
+        })
       rmdirSync(safePath)
     } else {
       unlinkSync(safePath)
     }
 
-    return { success: true, path: safePath, type: s.isDirectory() ? 'directory' : 'file' }
+    return buildMutationSuccessResult({
+      operation,
+      path: safePath,
+      changed: true,
+      beforeExists,
+      afterExists: existsSync(safePath),
+      details: { type: s.isDirectory() ? 'directory' : 'file' }
+    })
   } catch (err) {
-    return { error: err instanceof Error ? err.message : String(err) }
+    return buildMutationErrorResult({
+      operation,
+      path: filePath,
+      error: err instanceof Error ? err.message : String(err)
+    })
   }
 }
 
@@ -1047,6 +1687,18 @@ export function registerFilesystemTools(): void {
         break
       case 'moveFile':
         toolRegistry.register(tool, handleMoveFile)
+        break
+      case 'createFolder':
+        toolRegistry.register(tool, handleCreateFolder)
+        break
+      case 'createFolders':
+        toolRegistry.register(tool, handleCreateFolders)
+        break
+      case 'createFiles':
+        toolRegistry.register(tool, handleCreateFiles)
+        break
+      case 'deleteFolder':
+        toolRegistry.register(tool, handleDeleteFolder)
         break
       case 'deleteFile':
         toolRegistry.register(tool, handleDeleteFile)

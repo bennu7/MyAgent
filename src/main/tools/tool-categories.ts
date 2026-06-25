@@ -25,9 +25,13 @@ const TOOL_CATEGORY_MAP: Record<string, ToolCategory> = {
   editFile: 'write',
   patchFile: 'write',
   moveFile: 'write',
+  createFolder: 'write',
+  createFolders: 'write',
+  createFiles: 'write',
 
   // Filesystem — destructive
   deleteFile: 'delete',
+  deleteFolder: 'delete',
 
   // Filesystem — read-only extras
   grepFile: 'read',
@@ -117,8 +121,20 @@ export function describeToolAction(toolName: string, toolArgs: Record<string, un
       return `Send input to terminal session: ${String(toolArgs.input || '').slice(0, 80)}`
     case 'createFile':
       return `Create file: ${String(toolArgs.path || '')}`
+    case 'createFolder':
+      return `Create folder: ${String(toolArgs.path || '')}`
+    case 'createFolders':
+      return `Create folders: ${Array.isArray(toolArgs.folders) ? toolArgs.folders.length : 0} item(s)`
+    case 'createFiles':
+      return `Create files: ${Array.isArray(toolArgs.files) ? toolArgs.files.length : 0} item(s)`
     case 'editFile':
       return `Edit file: ${String(toolArgs.path || '')}`
+    case 'moveFile':
+      return `Move: ${String(toolArgs.source || '')} -> ${String(toolArgs.destination || '')}`
+    case 'deleteFile':
+      return `Delete file or empty directory: ${String(toolArgs.path || '')}`
+    case 'deleteFolder':
+      return `Delete folder${toolArgs.recursive === true ? ' recursively' : ''}: ${String(toolArgs.path || '')}`
     case 'gitAdd':
       return `Stage files: ${Array.isArray(toolArgs.files) ? toolArgs.files.join(', ') : String(toolArgs.files || '')}`
     case 'gitCommit':
