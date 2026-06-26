@@ -14,6 +14,7 @@ export class ModelService {
 
     this._cachedPromise = this._fetchModels()
     this._cachedAt = Date.now()
+    return this._cachedPromise
   }
 
   /**
