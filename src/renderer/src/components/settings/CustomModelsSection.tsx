@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react'
 import { AlertCircle, Check } from 'lucide-react'
+import { useSettings } from '../../hooks/useStores'
 
 interface CustomModel {
   model_id: string
@@ -14,6 +15,7 @@ interface Props {
 }
 
 export default function CustomModelsSection({ provider }: Props): React.JSX.Element {
+  const { providers } = useSettings()
   const [customModels, setCustomModels] = useState<CustomModel[]>([])
   const [newModelId, setNewModelId] = useState('')
   const [newModelName, setNewModelName] = useState('')
@@ -24,6 +26,20 @@ export default function CustomModelsSection({ provider }: Props): React.JSX.Elem
 
   const [error, setError] = useState('')
   const [saved, setSaved] = useState(false)
+
+  const customProviderIds = Object.keys(providers).filter(
+    (id) =>
+      ![
+        'gemini',
+        'openai',
+        'openrouter',
+        'agentrouter',
+        'opencode',
+        'exa',
+        'context7',
+        'custom'
+      ].includes(id)
+  )
 
   useEffect(() => {
     loadCustomModels()
@@ -153,7 +169,7 @@ export default function CustomModelsSection({ provider }: Props): React.JSX.Elem
     <div className="space-y-4 pt-2">
       <h3 className="text-xs font-semibold text-foreground">
         {provider === 'custom'
-          ? 'Manage Custom Models (AgentRouter, Gemini, OpenAI)'
+          ? 'Manage Manual Models (AgentRouter, Gemini, OpenAI, Custom Providers)'
           : `Manage Manual ${provider === 'opencode' ? 'OpenCode' : 'OpenRouter'} Models`}
       </h3>
 
@@ -230,6 +246,11 @@ export default function CustomModelsSection({ provider }: Props): React.JSX.Elem
               <option value="agentrouter">AgentRouter</option>
               <option value="openai">OpenAI</option>
               <option value="gemini">Gemini</option>
+              {customProviderIds.map((id) => (
+                <option key={id} value={id}>
+                  {providers[id]?.name || id}
+                </option>
+              ))}
             </select>
           </div>
         )}

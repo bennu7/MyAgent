@@ -2,15 +2,17 @@ import { useState } from 'react'
 import { Tabs, TabsList, TabsTrigger } from '../ui/tabs'
 import ProviderApiKeyForm from './ProviderApiKeyForm'
 import CustomModelsSection from './CustomModelsSection'
+import CustomProvidersSection from './CustomProvidersSection'
 import { useSettings } from '../../hooks/useStores'
 
 const AI_PROVIDERS = [
   { id: 'opencode', name: 'OpenCode' },
   { id: 'openrouter', name: 'OpenRouter' },
   { id: 'agentrouter', name: 'AgentRouter' },
-  { id: 'custom', name: 'Custom Models' },
-  { id: 'gemini', name: 'Google Gemini' },
-  { id: 'openai', name: 'OpenAI' }
+  // { id: 'gemini', name: 'Google Gemini' },
+  // { id: 'openai', name: 'OpenAI' },
+  // { id: 'manual-models', name: 'Manual Models' },
+  { id: 'custom-providers', name: 'Custom Providers' }
 ]
 
 export default function AIProvidersSettings(): React.JSX.Element {
@@ -18,7 +20,7 @@ export default function AIProvidersSettings(): React.JSX.Element {
   const [activeTab, setActiveTab] = useState('opencode')
 
   const getTabDotClass = (providerId: string): string => {
-    if (providerId === 'custom') return 'bg-transparent'
+    if (providerId === 'manual-models' || providerId === 'custom-providers') return 'bg-transparent'
     const isConfigured = !!providers[providerId]?.apiKey
     return isConfigured ? 'bg-green-500' : 'bg-muted-foreground/30'
   }
@@ -37,7 +39,7 @@ export default function AIProvidersSettings(): React.JSX.Element {
             value={provider.id}
             className="flex-1 min-w-[80px] px-3 py-3 text-[11px] font-medium transition-colors border-b-2 whitespace-nowrap rounded-none border-transparent data-[state=active]:border-accent data-[state=active]:text-accent data-[state=active]:bg-transparent hover:text-foreground text-muted-foreground bg-transparent shadow-none"
           >
-            {provider.id !== 'custom' && (
+            {provider.id !== 'manual-models' && provider.id !== 'custom-providers' && (
               <span
                 className={getTabDotClass(provider.id)}
                 style={{
@@ -57,8 +59,10 @@ export default function AIProvidersSettings(): React.JSX.Element {
 
       {/* Content */}
       <div className="p-6 overflow-y-auto flex-1 space-y-5 animate-in fade-in slide-in-from-right-2 duration-150">
-        {activeTab === 'custom' ? (
+        {activeTab === 'manual-models' ? (
           <CustomModelsSection provider="custom" />
+        ) : activeTab === 'custom-providers' ? (
+          <CustomProvidersSection />
         ) : (
           <div className="space-y-6">
             <ProviderApiKeyForm

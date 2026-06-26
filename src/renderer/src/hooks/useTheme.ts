@@ -5,7 +5,7 @@ import type { Theme } from '../lib/theme/theme-types'
 
 export function useTheme(): {
   theme: Theme
-  setTheme: (theme: Theme) => void
+  setTheme: (theme: Theme) => Promise<void>
 } {
   const theme = useSettingsStore((s) => s.theme)
   const setTheme = useSettingsStore((s) => s.setTheme)

@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef, useCallback } from 'react'
 import { useSettings } from './hooks/useStores'
 import { useSettingsStore } from './stores/settings-store'
+import { useTheme } from './hooks/useTheme'
 import Sidebar from './components/Sidebar'
 import ChatPanel from './components/chat/ChatPanel'
 import SettingsModal from './components/SettingsModal'
@@ -16,6 +17,7 @@ import {
 } from './lib/panel-layout-defaults'
 
 function App(): React.JSX.Element {
+  useTheme() // Initialize and sync theme on startup
   const { providers } = useSettings()
   const isSettingsLoaded = useSettingsStore((s) => s.isLoaded)
   const [activeTab, setActiveTab] = useState('chat')

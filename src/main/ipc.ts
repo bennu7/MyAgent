@@ -11,6 +11,7 @@ import { registerTerminalIpcHandlers } from './ipc/terminal-ipc'
 import { registerProjectIpcHandlers } from './ipc/project-ipc'
 import { registerChatSessionIpcHandlers } from './ipc/chat-session-ipc'
 import { registerCustomModelIpcHandlers } from './ipc/custom-model-ipc'
+import { registerCustomProviderIpcHandlers } from './ipc/custom-provider-ipc'
 import { registerToolCallIpcHandlers } from './ipc/tool-call-ipc'
 import { registerDebugIpcHandlers } from './ipc/debug-ipc'
 import { registerModelIpcHandlers } from './ipc/model-ipc'
@@ -46,6 +47,7 @@ export function registerIpcHandlers(): void {
   registerProjectIpcHandlers()
   registerChatSessionIpcHandlers()
   registerCustomModelIpcHandlers()
+  registerCustomProviderIpcHandlers()
   registerToolCallIpcHandlers()
   registerDebugIpcHandlers()
   registerExportIpcHandlers()

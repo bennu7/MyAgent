@@ -14,7 +14,14 @@ export class ModelService {
 
     this._cachedPromise = this._fetchModels()
     this._cachedAt = Date.now()
-    return this._cachedPromise
+  }
+
+  /**
+   * Clears the models cache to force a fresh fetch from providers next time.
+   */
+  clearCache(): void {
+    this._cachedPromise = null
+    this._cachedAt = 0
   }
 
   private async _fetchModels(): Promise<any> {

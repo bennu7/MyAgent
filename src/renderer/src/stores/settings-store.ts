@@ -40,7 +40,7 @@ const DEFAULT_PROVIDERS: Record<string, ProviderConfig> = {
 interface ThemeSlice {
   /** Active UI theme (e.g., 'light', 'dark', 'dim') */
   theme: Theme
-  setTheme: (theme: Theme) => void
+  setTheme: (theme: Theme) => Promise<void>
 }
 
 interface ProviderSlice {
@@ -157,7 +157,10 @@ export const useSettingsStore = create<SettingsState>()(
     (set, get) => ({
       // ── Theme ──────────────────────────────────────────────────────────
       theme: 'dark' as Theme,
-      setTheme: (theme) => set({ theme }),
+      setTheme: async (theme) => {
+        await window.api.settings.setSetting('theme', theme)
+        set({ theme })
+      },
 
       // ── Providers ──────────────────────────────────────────────────────
       selectedProvider: 'gemini',
@@ -341,6 +344,25 @@ export const useSettingsStore = create<SettingsState>()(
               }
             }
 
+            // Load custom providers from DB
+            try {
+              const result = await window.api.customProvider.list()
+              if (result.success) {
+                for (const cp of result.providers) {
+                  const apiKey = await window.api.settings.getApiKey(`${cp.id}-api-key`)
+                  providers[cp.id] = {
+                    id: cp.id,
+                    name: cp.name,
+                    apiKey: apiKey || null,
+                    kind: 'llm',
+                    base_url: cp.base_url
+                  }
+                }
+              }
+            } catch (e) {
+              console.error('Failed to load custom providers:', e)
+            }
+
             // Load terminal font settings
             let fontFamily = "Menlo, Monaco, 'Courier New', monospace"
             let fontSize = 12
@@ -423,8 +445,25 @@ export const useSettingsStore = create<SettingsState>()(
               console.error('Failed to load notifications settings from SQLite:', e)
             }
 
+            // Load theme settings from SQLite
+            let theme = get().theme
+            try {
+              const dbTheme = await window.api.settings.getSetting('theme')
+              if (
+                dbTheme === 'light' ||
+                dbTheme === 'dark' ||
+                dbTheme === 'system' ||
+                dbTheme === 'dim'
+              ) {
+                theme = dbTheme as Theme
+              }
+            } catch (e) {
+              console.error('Failed to load theme from SQLite:', e)
+            }
+
             set({
               providers,
+              theme,
               terminalFontFamily: fontFamily,
               terminalFontSize: fontSize,
               autoRouteEnabled,

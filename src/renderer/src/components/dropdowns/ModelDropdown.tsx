@@ -81,17 +81,8 @@ export default function ModelDropdown({ onOpen, compact }: Props): React.JSX.Ele
   )
   const filteredCustomModels = customModels.filter((m) => activeProviders.has(m.provider))
 
-  // Map custom models into their respective provider groups in groupedModels
-  const PROVIDER_NAMES: Record<string, string> = {
-    openrouter: 'OpenRouter',
-    opencode: 'OpenCode',
-    agentrouter: 'AgentRouter',
-    openai: 'OpenAI',
-    gemini: 'Google Gemini'
-  }
-
   filteredCustomModels.forEach((m) => {
-    const providerName = PROVIDER_NAMES[m.provider || ''] || 'Unknown'
+    const providerName = providers[m.provider || '']?.name || m.provider || 'Unknown'
     if (!groupedModels.has(providerName)) {
       groupedModels.set(providerName, [])
     }

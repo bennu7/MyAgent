@@ -40,7 +40,7 @@ export function useAgents(): {
 
 export function useSettings(): {
   theme: Theme
-  setTheme: (theme: Theme) => void
+  setTheme: (theme: Theme) => Promise<void>
   selectedProvider: string
   setSelectedProvider: (provider: string) => void
   selectedModel: string

@@ -4,8 +4,10 @@ import { OpenAIProvider } from './openai-provider'
 import { OpenRouterProvider } from './openrouter-provider'
 import { OpenCodeProvider } from './opencode-provider'
 import { AgentRouterProvider } from './agentrouter-provider'
+import { OpenAICompatibleProvider } from './openai-compatible-provider'
 
 import { customModelService } from '../services/custom-model-service'
+import { customProviderService } from '../services/custom-provider-service'
 
 class ProviderGateway {
   private providers: Map<string, ModelProvider> = new Map()
@@ -32,6 +34,8 @@ class ProviderGateway {
   }
 
   async init(): Promise<void> {
+    this.registerCustomProviders()
+
     // Load provider models
     for (const provider of this.providers.values()) {
       try {
@@ -55,6 +59,15 @@ class ProviderGateway {
 
   registerProvider(provider: ModelProvider): void {
     this.providers.set(provider.id, provider)
+  }
+
+  unregisterProvider(id: string): void {
+    this.providers.delete(id)
+    for (const [modelId, providerId] of this.modelToProvider.entries()) {
+      if (providerId === id) {
+        this.modelToProvider.delete(modelId)
+      }
+    }
   }
 
   getProvider(id: string): ModelProvider | null {
@@ -121,6 +134,16 @@ class ProviderGateway {
 
   listProviders(): ModelProvider[] {
     return Array.from(this.providers.values())
+  }
+
+  private registerCustomProviders(): void {
+    try {
+      for (const provider of customProviderService.listCustomProviders()) {
+        this.registerProvider(new OpenAICompatibleProvider(provider))
+      }
+    } catch (error) {
+      console.error('[gateway] Error loading custom providers:', error)
+    }
   }
 }
 

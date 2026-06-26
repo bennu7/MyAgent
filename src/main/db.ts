@@ -451,6 +451,17 @@ export function initDb(): void {
         WHERE id IN ('executor-agent', 'planner-agent', 'coder-worker')
           AND tools NOT LIKE '%"createFiles"%';
       `
+    },
+    {
+      name: '030_create_custom_providers_table',
+      sql: `
+        CREATE TABLE IF NOT EXISTS custom_providers (
+          id TEXT PRIMARY KEY,
+          name TEXT NOT NULL,
+          base_url TEXT NOT NULL,
+          created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+        );
+      `
     }
   ]
 

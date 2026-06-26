@@ -137,8 +137,12 @@ const api = {
     getApiKey: (keyName?: string) => ipcRenderer.invoke('settings:get-api-key', keyName),
     setApiKey: (key: string, keyName?: string) =>
       ipcRenderer.invoke('settings:set-api-key', key, keyName),
-    testApiKey: (provider: string, key: string) =>
-      ipcRenderer.invoke('settings:test-api-key', provider, key),
+    testApiKey: (
+      provider: string,
+      key: string,
+      customBaseUrl?: string,
+      customModels?: Array<{ modelId: string }>
+    ) => ipcRenderer.invoke('settings:test-api-key', provider, key, customBaseUrl, customModels),
     getSetting: (key: string) => ipcRenderer.invoke('settings:get-setting', key),
     setSetting: (key: string, value: string) =>
       ipcRenderer.invoke('settings:set-setting', key, value)
@@ -262,6 +266,32 @@ const api = {
       ipcRenderer.invoke('custom-model:update', params),
     remove: (modelId: string) => ipcRenderer.invoke('custom-model:remove', { modelId }),
     list: () => ipcRenderer.invoke('custom-model:list')
+  },
+  customProvider: {
+    add: (params: {
+      id: string
+      name: string
+      baseUrl: string
+      models: Array<{
+        modelId: string
+        displayName: string
+        capabilities?: string[]
+        contextWindow?: number
+      }>
+    }) => ipcRenderer.invoke('custom-provider:add', params),
+    update: (params: {
+      id: string
+      name: string
+      baseUrl: string
+      models: Array<{
+        modelId: string
+        displayName: string
+        capabilities?: string[]
+        contextWindow?: number
+      }>
+    }) => ipcRenderer.invoke('custom-provider:update', params),
+    remove: (id: string) => ipcRenderer.invoke('custom-provider:remove', { id }),
+    list: () => ipcRenderer.invoke('custom-provider:list')
   },
   workspace: {
     listFiles: (params: { projectPath: string; maxDepth?: number; limit?: number }) =>

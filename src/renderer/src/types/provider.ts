@@ -19,4 +19,5 @@ export interface ProviderConfig {
   kind: 'llm' | 'search' | 'mcp'
   enabled?: boolean
   description?: string
+  base_url?: string
 }

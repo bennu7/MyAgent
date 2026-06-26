@@ -243,7 +243,12 @@ export interface IpcApi {
   settings: {
     getApiKey: (keyName?: string) => Promise<string | null>
     setApiKey: (key: string, keyName?: string) => Promise<void>
-    testApiKey: (provider: string, key: string) => Promise<{ success: boolean; message: string }>
+    testApiKey: (
+      provider: string,
+      key: string,
+      customBaseUrl?: string,
+      customModels?: Array<{ modelId: string }>
+    ) => Promise<{ success: boolean; message: string }>
     getSetting: (key: string) => Promise<string | null>
     setSetting: (key: string, value: string) => Promise<{ success: boolean }>
   }
@@ -588,6 +593,41 @@ export interface IpcApi {
     }) => Promise<{ success: boolean }>
     remove: (modelId: string) => Promise<{ success: boolean }>
     list: () => Promise<{ success: boolean; models: unknown[] }>
+  }
+  customProvider: {
+    add: (params: {
+      id: string
+      name: string
+      baseUrl: string
+      models: Array<{
+        modelId: string
+        displayName: string
+        capabilities?: string[]
+        contextWindow?: number
+      }>
+    }) => Promise<{
+      success: boolean
+      provider: { id: string; name: string; base_url: string; created_at: string }
+    }>
+    update: (params: {
+      id: string
+      name: string
+      baseUrl: string
+      models: Array<{
+        modelId: string
+        displayName: string
+        capabilities?: string[]
+        contextWindow?: number
+      }>
+    }) => Promise<{
+      success: boolean
+      provider: { id: string; name: string; base_url: string; created_at: string } | null
+    }>
+    remove: (id: string) => Promise<{ success: boolean }>
+    list: () => Promise<{
+      success: boolean
+      providers: Array<{ id: string; name: string; base_url: string; created_at: string }>
+    }>
   }
   workspace: {
     listFiles: (params: { projectPath: string; maxDepth?: number; limit?: number }) => Promise<{

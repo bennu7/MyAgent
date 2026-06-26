@@ -43,6 +43,12 @@ export class CustomModelService {
     return result.changes > 0
   }
 
+  removeCustomModelsByProvider(provider: string): number {
+    const stmt = db.prepare('DELETE FROM custom_models WHERE provider = ?')
+    const result = stmt.run(provider)
+    return result.changes
+  }
+
   updateCustomModel(
     modelId: string,
     displayName: string,
