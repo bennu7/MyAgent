@@ -12,7 +12,7 @@ export interface BuildResolvedToolGuidanceInput {
 export function buildSystemPrompt(
   projectId?: string,
   providerId?: string,
-  sessionId?: string,
+  _sessionId?: string,
   customSystemPrompt?: string
 ): {
   systemPrompt: string
@@ -56,11 +56,8 @@ export function buildSystemPrompt(
     systemPrompt += `Tanggal dan Waktu Sekarang: ${dateStr}\n\n`
   }
 
-  if (sessionId) {
-    systemPrompt += useEnglish
-      ? `Current Chat Session ID: ${sessionId}\n\n`
-      : `ID Sesi Chat Saat Ini: ${sessionId}\n\n`
-  }
+  // Keep the chat UUID out of the model-visible prompt. The runtime already
+  // carries sessionId for persistence, events, and tool-call bookkeeping.
 
   if (projectPath && projectName) {
     if (useEnglish) {

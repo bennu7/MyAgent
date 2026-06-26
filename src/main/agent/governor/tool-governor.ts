@@ -7,11 +7,12 @@ import {
   normalizeSearchPattern
 } from './tool-hygiene'
 import { allTargetsInspectedOrResolved, getUninspectedTargets } from './target-coverage'
-import { getArchitectureContextPriority } from './target-coverage'
 import type { AgentExecutionContext } from '../runtime/context'
 import type { ToolCall } from '../../providers/types'
 import type { TaskType } from '../runtime/model-routing'
 import { logToolGovernorMetrics } from '../../logger'
+import { evaluateArchitectureSupportingRead } from './architecture-evaluator'
+import { evaluateBoundedFileAnalysisRead } from './bounded-analysis-evaluator'
 
 export type ToolGovernorAction =
   | 'allow'
@@ -130,134 +131,7 @@ export function createToolGovernorState(
   }
 }
 
-const ARCHITECTURE_SUPPORTING_READ_LIMIT = 5
-const FILE_INSPECTION_TOOLS = new Set(['readFile', 'readFileLines', 'grepFile', 'getFileOutline'])
-const BOUNDED_READ_TOOLS = new Set(['readFile', 'readFileLines', 'grepFile'])
-const BOUNDED_EXTERNAL_READ_LIMIT = 2
-const BOUNDED_RUNTIME_EVIDENCE_GUIDANCE_EN =
-  'Prioritize active runtime logic, active assignments, consumed configuration, and submitted payload construction over comments, documentation text, disabled markup, or inactive examples when deciding behavior.'
-const BOUNDED_RUNTIME_EVIDENCE_GUIDANCE_ID =
-  'Prioritaskan logic runtime yang aktif, assignment aktif, konfigurasi yang dikonsumsi, dan pembentukan payload yang dikirim dibanding komentar, teks dokumentasi, markup disabled, atau contoh inactive saat menentukan behavior.'
-
-function isArchitectureAnalysis(prompt: string): boolean {
-  const normalized = prompt.toLowerCase()
-  return (
-    normalized.includes('arsitektur') ||
-    normalized.includes('architecture') ||
-    normalized.includes('struktur project') ||
-    normalized.includes('project structure')
-  )
-}
-
-function hasEvidenceDrivenImportIntent(prompt: string): boolean {
-  const normalized = prompt.toLowerCase()
-  return (
-    normalized.includes('import') ||
-    normalized.includes('dependency') ||
-    normalized.includes('dependencies') ||
-    normalized.includes('dependensi') ||
-    normalized.includes('service') ||
-    normalized.includes('terkait') ||
-    normalized.includes('related') ||
-    normalized.includes('alur') ||
-    normalized.includes('flow') ||
-    normalized.includes('trace') ||
-    normalized.includes('tracing')
-  )
-}
-
-/**
- * Controls optional architecture exploration after explicit targets are known.
- *
- * Required files always win. Supporting reads are restricted to a small set of
- * high-signal files so implementation details such as auth helpers do not crowd
- * out README, entry points, configuration, types, or core orchestrators.
- */
-function evaluateArchitectureSupportingRead({
-  toolCall,
-  context
-}: {
-  toolCall: ToolCall
-  context: AgentExecutionContext
-}): ToolGovernorDecision | undefined {
-  if (
-    context.toolGovernor.taskType !== 'codebase_analysis' ||
-    !isArchitectureAnalysis(context.prompt) ||
-    !FILE_INSPECTION_TOOLS.has(toolCall.name)
-  ) {
-    return undefined
-  }
-
-  const path = normalizePathValue(String((toolCall.args as Record<string, unknown>).path || ''))
-  if (!path) return undefined
-
-  const existingTarget = context.targetCoverage.find((target) => target.path === path)
-  if (existingTarget?.obligation === 'required') return undefined
-
-  const focusedRoot = normalizePathValue(context.focusedRoot || '')
-  if (focusedRoot && path !== focusedRoot && !path.startsWith(`${focusedRoot}/`)) {
-    return undefined
-  }
-
-  // A path already deferred as low-priority cannot re-enter through a different
-  // inspection tool (e.g. grepFile after a skipped readFile). Rejecting it here
-  // keeps a single skip decision authoritative for the rest of the run.
-  if (context.toolGovernor.skippedSupportingPaths.has(path)) {
-    return skipDecision({
-      reason: 'low_priority_supporting_context',
-      message: context.useEnglishPrompt
-        ? `Skipped low-priority architecture context "${path}". This path was already deferred — prefer README, entry points, configuration, shared types, or core orchestrators.`
-        : `Konteks arsitektur berprioritas rendah "${path}" dilewati. Path ini sudah ditunda sebelumnya — prioritaskan README, entry point, konfigurasi, shared types, atau orchestrator inti.`
-    })
-  }
-
-  const uninspectedRequired = getUninspectedTargets(context.targetCoverage)
-  if (uninspectedRequired.length > 0) {
-    return skipDecision({
-      reason: 'required_targets_first',
-      message: context.useEnglishPrompt
-        ? `Supporting read "${path}" was deferred. Inspect the ${uninspectedRequired.length} remaining required targets first.`
-        : `Pembacaan pendukung "${path}" ditunda. Inspeksi ${uninspectedRequired.length} target wajib yang tersisa terlebih dahulu.`
-    })
-  }
-
-  const priority = existingTarget?.priority ?? getArchitectureContextPriority(path)
-  if (priority === 'low') {
-    // Remember the deferral so the same low-signal path cannot return through a
-    // different inspection tool later in the run.
-    context.toolGovernor.skippedSupportingPaths.add(path)
-    return skipDecision({
-      reason: 'low_priority_supporting_context',
-      message: context.useEnglishPrompt
-        ? `Skipped low-priority architecture context "${path}". Prefer README, entry points, configuration, shared types, or core orchestrators.`
-        : `Konteks arsitektur berprioritas rendah "${path}" dilewati. Prioritaskan README, entry point, konfigurasi, shared types, atau orchestrator inti.`
-    })
-  }
-
-  // High-signal documents (README, entry points, configuration, shared types,
-  // core orchestrators) must not lose to arrival order. The numeric budget only
-  // caps mid-signal `normal` files, so these always pass and never consume a slot.
-  if (priority === 'high') {
-    return undefined
-  }
-
-  if (
-    !context.toolGovernor.supportingReadPaths.has(path) &&
-    context.toolGovernor.supportingReadPaths.size >= ARCHITECTURE_SUPPORTING_READ_LIMIT
-  ) {
-    return skipDecision({
-      reason: 'supporting_context_budget_exhausted',
-      message: context.useEnglishPrompt
-        ? `Supporting-context budget is complete (${ARCHITECTURE_SUPPORTING_READ_LIMIT} files). Synthesize the architecture from required targets and the supporting files already inspected.`
-        : `Budget konteks pendukung sudah terpenuhi (${ARCHITECTURE_SUPPORTING_READ_LIMIT} file). Susun arsitektur dari target wajib dan file pendukung yang sudah diinspeksi.`
-    })
-  }
-
-  context.toolGovernor.supportingReadPaths.add(path)
-  return undefined
-}
-
-function skipDecision({
+export function skipDecision({
   reason,
   message,
   extra
@@ -272,96 +146,6 @@ function skipDecision({
     message,
     result: { skipped: true, reason, message, ...extra }
   }
-}
-
-function evaluateBoundedFileAnalysisRead({
-  toolCall,
-  context
-}: {
-  toolCall: ToolCall
-  context: AgentExecutionContext
-}): ToolGovernorDecision | undefined {
-  if (
-    context.toolGovernor.taskType !== 'bounded_file_analysis' ||
-    !BOUNDED_READ_TOOLS.has(toolCall.name)
-  ) {
-    return undefined
-  }
-
-  const requiredTargets = context.targetCoverage.filter(
-    (target) => target.obligation === 'required'
-  )
-  if (requiredTargets.length === 0 || !allTargetsInspectedOrResolved(context.targetCoverage)) {
-    return undefined
-  }
-
-  const path = normalizePathValue(String((toolCall.args as Record<string, unknown>).path || ''))
-  const target = requiredTargets.find((entry) => entry.path === path)
-  if (!target) {
-    if (
-      hasEvidenceDrivenImportIntent(context.prompt) &&
-      toolCall.name === 'readFile' &&
-      context.toolGovernor.boundedExternalReadCount < BOUNDED_EXTERNAL_READ_LIMIT
-    ) {
-      context.toolGovernor.boundedExternalReadCount++
-      return undefined
-    }
-
-    return {
-      action: 'force_synthesis',
-      reason: 'bounded_scope_complete_external_read',
-      message: context.useEnglishPrompt
-        ? `"${path}" is outside the explicit file targets. The requested files are already inspected, so synthesize from all explicit targets. ${BOUNDED_RUNTIME_EVIDENCE_GUIDANCE_EN}`
-        : `"${path}" berada di luar target file eksplisit. File yang diminta sudah diinspeksi, jadi susun jawaban dari semua target eksplisit. ${BOUNDED_RUNTIME_EVIDENCE_GUIDANCE_ID}`,
-      result: {
-        skipped: true,
-        reason: 'bounded_scope_complete_external_read',
-        message: context.useEnglishPrompt
-          ? `"${path}" is outside the explicit file targets. The requested files are already inspected, so synthesize from all explicit targets. ${BOUNDED_RUNTIME_EVIDENCE_GUIDANCE_EN}`
-          : `"${path}" berada di luar target file eksplisit. File yang diminta sudah diinspeksi, jadi susun jawaban dari semua target eksplisit. ${BOUNDED_RUNTIME_EVIDENCE_GUIDANCE_ID}`
-      }
-    }
-  }
-
-  if (toolCall.name === 'grepFile') {
-    const grepCount = context.executedToolCalls.filter((past) => {
-      if (past.name !== 'grepFile') return false
-      try {
-        const pastArgs = JSON.parse(past.args) as Record<string, unknown>
-        return normalizePathValue(String(pastArgs.path || '')) === path
-      } catch {
-        return false
-      }
-    }).length
-    if (grepCount <= 1) {
-      return undefined
-    }
-  }
-
-  if (context.toolGovernor.boundedRedundantReadCount > 0) {
-    return {
-      action: 'force_synthesis',
-      reason: 'bounded_scope_complete',
-      message: context.useEnglishPrompt
-        ? `All explicit file targets are already inspected and one redundant read batch has already been skipped. Stop reading and answer from all explicit targets. ${BOUNDED_RUNTIME_EVIDENCE_GUIDANCE_EN}`
-        : `Semua target file eksplisit sudah diinspeksi dan satu batch read redundan sudah dilewati. Hentikan pembacaan dan jawab dari semua target eksplisit. ${BOUNDED_RUNTIME_EVIDENCE_GUIDANCE_ID}`,
-      result: {
-        skipped: true,
-        reason: 'bounded_scope_complete',
-        message: context.useEnglishPrompt
-          ? `All explicit file targets are already inspected and one redundant read batch has already been skipped. Stop reading and answer from all explicit targets. ${BOUNDED_RUNTIME_EVIDENCE_GUIDANCE_EN}`
-          : `Semua target file eksplisit sudah diinspeksi dan satu batch read redundan sudah dilewati. Hentikan pembacaan dan jawab dari semua target eksplisit. ${BOUNDED_RUNTIME_EVIDENCE_GUIDANCE_ID}`
-      }
-    }
-  }
-
-  context.toolGovernor.boundedRedundantReadCount++
-  return skipDecision({
-    reason: 'bounded_redundant_read',
-    message: context.useEnglishPrompt
-      ? `All explicit file targets have already been inspected. Use all existing target file contents and synthesize the answer. ${BOUNDED_RUNTIME_EVIDENCE_GUIDANCE_EN}`
-      : `Semua target file eksplisit sudah diinspeksi. Gunakan semua konten file target yang sudah ada dan susun jawaban. ${BOUNDED_RUNTIME_EVIDENCE_GUIDANCE_ID}`
-  })
 }
 
 /**

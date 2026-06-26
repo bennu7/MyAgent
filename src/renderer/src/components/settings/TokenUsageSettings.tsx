@@ -13,27 +13,29 @@ import {
   MessageSquare,
   RefreshCw
 } from 'lucide-react'
-import TokenUsageExpandedModal, {
-  type DailyUsage,
-  type Granularity,
-  type ModelProviderUsage,
-  type ModelUsage,
-  type ProjectUsage,
-  type ProviderUsage,
-  type SessionUsage,
-  type Summary,
+import TokenUsageExpandedModal from './TokenUsageExpandedModal'
+import type {
+  DailyUsage,
+  Granularity,
+  ModelProviderUsage,
+  ModelUsage,
+  ProjectUsage,
+  ProviderUsage,
+  SessionUsage,
+  Summary,
+  DateRange,
+  BreakdownTab
+} from '@renderer/types/token-usage'
+import {
   formatNumber,
   formatChartLabel,
   getRangeDates,
   RANGE_OPTIONS,
   resolveChartGranularity,
   shouldShowHourlyLabel
-} from './TokenUsageExpandedModal'
+} from '@renderer/lib/token-usage-utils'
 
 registerChartComponents()
-
-type DateRange = '3d' | '7d' | '30d' | '90d' | 'all'
-type BreakdownTab = 'project' | 'session' | 'model' | 'provider'
 
 function useTokenUsage(range: DateRange) {
   const [summary, setSummary] = useState<Summary | null>(null)

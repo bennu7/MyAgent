@@ -61,6 +61,22 @@ describe('pruneOlderToolResults', () => {
       {
         role: 'tool',
         content: JSON.stringify([
+          { callId: '1.5', name: 'readFile', result: { content: 'b'.repeat(10) } }
+        ]),
+        toolResults: [{ callId: '1.5', name: 'readFile', result: { content: 'b'.repeat(10) } }]
+      },
+      { role: 'assistant', content: 'next' },
+      {
+        role: 'tool',
+        content: JSON.stringify([
+          { callId: '1.6', name: 'readFile', result: { content: 'b'.repeat(10) } }
+        ]),
+        toolResults: [{ callId: '1.6', name: 'readFile', result: { content: 'b'.repeat(10) } }]
+      },
+      { role: 'assistant', content: 'next' },
+      {
+        role: 'tool',
+        content: JSON.stringify([
           { callId: '2', name: 'readFile', result: { content: 'b'.repeat(10) } }
         ]),
         toolResults: [{ callId: '2', name: 'readFile', result: { content: 'b'.repeat(10) } }]
@@ -77,7 +93,7 @@ describe('pruneOlderToolResults', () => {
     expect(firstResult.truncated).toBe(true)
 
     // The second tool message is the most recent one, so it remains intact
-    const secondResult = processed[2].toolResults?.[0].result as any
+    const secondResult = processed[6].toolResults?.[0].result as any
     expect(secondResult.content).toBe('b'.repeat(10))
     expect(secondResult.truncated).toBeUndefined()
   })
@@ -89,6 +105,18 @@ describe('pruneOlderToolResults', () => {
         role: 'tool',
         content: JSON.stringify([{ callId: '1', name: 'grepFile', result: largeObject }]),
         toolResults: [{ callId: '1', name: 'grepFile', result: largeObject }]
+      },
+      { role: 'assistant', content: 'next' },
+      {
+        role: 'tool',
+        content: JSON.stringify([{ callId: '1.5', name: 'grepFile', result: { foo: 'bar' } }]),
+        toolResults: [{ callId: '1.5', name: 'grepFile', result: { foo: 'bar' } }]
+      },
+      { role: 'assistant', content: 'next' },
+      {
+        role: 'tool',
+        content: JSON.stringify([{ callId: '1.6', name: 'grepFile', result: { foo: 'bar' } }]),
+        toolResults: [{ callId: '1.6', name: 'grepFile', result: { foo: 'bar' } }]
       },
       { role: 'assistant', content: 'next' },
       {
@@ -199,9 +227,9 @@ describe('pruneOlderToolCallArgs', () => {
       {
         role: 'tool',
         content: JSON.stringify([
-          { callId: '1', name: 'editFile', result: { content: 'y'.repeat(2000) } }
+          { callId: '1', name: 'editFile', result: { content: 'y'.repeat(4000) } }
         ]),
-        toolResults: [{ callId: '1', name: 'editFile', result: { content: 'y'.repeat(2000) } }]
+        toolResults: [{ callId: '1', name: 'editFile', result: { content: 'y'.repeat(4000) } }]
       },
       { role: 'user', content: 'continue' },
       // Second assistant turn — this one is the "most recent" and stays intact.

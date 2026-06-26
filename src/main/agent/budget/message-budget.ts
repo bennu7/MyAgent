@@ -92,7 +92,9 @@ export function pruneOlderToolResults(messages: Message[]): Message[] {
     if (msg.role !== 'tool' || idx === lastToolMsgIdx) return msg
     if (!msg.toolResults || msg.toolResults.length === 0) return msg
 
-    const maxChars = OLD_TOOL_RESULT_MAX_CHARS
+    const toolMsgIdxInList = toolMsgIndices.indexOf(idx)
+    const stepsFromEnd = toolMsgIndices.length - 1 - toolMsgIdxInList
+    const maxChars = stepsFromEnd < 3 ? 3000 : OLD_TOOL_RESULT_MAX_CHARS
 
     // Hashes seen in messages after this one (for dedup).
     const newerHashes = hashesFromIndex(idx)
