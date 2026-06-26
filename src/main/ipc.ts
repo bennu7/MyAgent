@@ -18,6 +18,7 @@ import { registerModelIpcHandlers } from './ipc/model-ipc'
 import { registerConversationIpcHandlers } from './ipc/conversation-ipc'
 import { registerAgentIpcHandlers } from './ipc/agent-ipc'
 import { registerExportIpcHandlers } from './ipc/export-ipc'
+import { registerCheckpointHandlers } from './ipc/checkpoint-handlers'
 import { registerWorkspaceIpcHandlers } from './ipc/workspace-ipc'
 import { registerTokenUsageIpcHandlers } from './ipc/token-usage-ipc'
 
@@ -63,6 +64,7 @@ export function registerIpcHandlers(): void {
     summarizeRows
   })
   registerAgentIpcHandlers()
+  registerCheckpointHandlers()
   registerWorkspaceIpcHandlers()
   registerTokenUsageIpcHandlers()
 }

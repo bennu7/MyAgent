@@ -17,6 +17,7 @@ import { executeSingleAgentStep } from './execution'
 import { runMultiAgentPipelineIfEnabled } from './multi-agent'
 import { generateWithFallback as generateWithFallbackLLM, loadAvailableModels } from './llm'
 import { evaluateCapabilityPreflight } from './governor'
+import { detectContinueIntent } from './checkpoint'
 
 /**
  * Orchestrator class managing the agentic loop execution run.
@@ -71,6 +72,7 @@ class AgentRuntime {
     agentSessionManager.register(messageId, abortController, parentRunId)
 
     const runId = messageId
+    let context: any = null
 
     try {
       const selectedModel = resolveExecutionModel({
@@ -110,8 +112,19 @@ class AgentRuntime {
         return multiAgentResult
       }
 
+      // ── 0.05 Phase 6A: Checkpoint Continuation Detection ──
+      const continueIntent = await detectContinueIntent(prompt, sessionId || messageId, projectId)
+
+      if (continueIntent.detected && continueIntent.checkpointId) {
+        eventEmitter.emit('agent:checkpoint', {
+          type: 'detected',
+          checkpointId: continueIntent.checkpointId,
+          action: continueIntent.action
+        })
+      }
+
       // ── 0.1 Prepare context, tools, and configurations ────────
-      const { context, tools, agentRow } = await prepareAgentExecutionContext({
+      const prepResult = await prepareAgentExecutionContext({
         agentId,
         prompt,
         model: selectedModel,
@@ -128,6 +141,28 @@ class AgentRuntime {
         availableModels,
         providerId: provider.id
       })
+      context = prepResult.context
+      const tools = prepResult.tools
+      const agentRow = prepResult.agentRow
+
+      // ── 0.15 Phase 6A: Inject Checkpoint Context if resuming ──
+      if (
+        continueIntent.detected &&
+        continueIntent.checkpointId &&
+        continueIntent.action === 'continue'
+      ) {
+        try {
+          const { checkpointManager, injectCheckpointIntoContext } = await import('./checkpoint')
+          const checkpoint = await checkpointManager.loadCheckpoint(continueIntent.checkpointId)
+          if (checkpoint && checkpoint.status === 'active') {
+            injectCheckpointIntoContext(context, checkpoint)
+            // Mark checkpoint as completed/consumed
+            await checkpointManager.updateCheckpointStatus(checkpoint.id, 'completed')
+          }
+        } catch (checkpointErr) {
+          console.error('Failed to load or inject checkpoint:', checkpointErr)
+        }
+      }
 
       const capabilityPreflight = evaluateCapabilityPreflight({
         taskType: context.toolGovernor.taskType,
@@ -214,6 +249,18 @@ class AgentRuntime {
           console.error('Failed to update execution run status to failed:', e)
         }
       }
+
+      // Phase 6A: Save execution state as active checkpoint on cancellation or failure
+      if (context) {
+        try {
+          const { saveCheckpointFromContext } = await import('./checkpoint')
+          const reason = error instanceof Error ? error.message : String(error)
+          await saveCheckpointFromContext(context, reason)
+        } catch (checkpointErr) {
+          console.error('Failed to save checkpoint on execution error:', checkpointErr)
+        }
+      }
+
       if (agentSessionManager.isCancelled(messageId)) {
         throw new Error('Agent execution cancelled by user')
       }
