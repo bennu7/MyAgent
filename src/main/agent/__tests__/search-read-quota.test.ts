@@ -93,10 +93,10 @@ describe('resolveSearchReadQuota', () => {
   it('returns corresponding quota and recommendedTier by task type', () => {
     const res = resolveSearchReadQuota({
       prompt: 'jelaskan arsitektur project ini',
-      maxSteps: 50
+      maxSteps: 100
     })
     expect(res.taskType).toBe('codebase_analysis')
-    expect(res.quota).toBe(35)
+    expect(res.quota).toBe(75)
     expect(res.recommendedTier).toBe('powerful')
 
     const res2 = resolveSearchReadQuota({
@@ -118,7 +118,7 @@ describe('resolveSearchReadQuota', () => {
       maxSteps: 50
     })
     expect(res4.taskType).toBe('greenfield_scaffold')
-    expect(res4.quota).toBe(8)
+    expect(res4.quota).toBe(25)
     expect(res4.recommendedTier).toBe('powerful')
   })
 
@@ -137,7 +137,7 @@ describe('resolveSearchReadQuota', () => {
       prompt: 'security audit codebase',
       maxSteps: 100
     })
-    expect(res.quota).toBe(50) // explicit_audit is 50, capped by MAX_SEARCH_READ_HARD_CAP
+    expect(res.quota).toBe(100) // explicit_audit is 100, capped by MAX_SEARCH_READ_HARD_CAP
     expect(res.recommendedTier).toBe('powerful')
   })
 

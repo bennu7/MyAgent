@@ -11,14 +11,14 @@ export type TaskType =
 export type ModelTier = 'fast' | 'standard' | 'powerful'
 
 export const SEARCH_READ_QUOTA_BY_TASK: Record<TaskType, number> = {
-  simple_question: 8,
-  bounded_file_analysis: 5,
-  greenfield_scaffold: 8,
-  targeted_edit: 16,
-  debugging: 18,
-  codebase_analysis: 35,
-  large_refactor: 45,
-  explicit_audit: 50
+  simple_question: 15,
+  bounded_file_analysis: 12,
+  greenfield_scaffold: 25,
+  targeted_edit: 35,
+  debugging: 50,
+  codebase_analysis: 75,
+  large_refactor: 90,
+  explicit_audit: 100
 }
 
 export const MODEL_TIER_BY_TASK: Record<TaskType, ModelTier> = {
@@ -32,17 +32,17 @@ export const MODEL_TIER_BY_TASK: Record<TaskType, ModelTier> = {
   explicit_audit: 'powerful'
 }
 
-export const MAX_SEARCH_READ_HARD_CAP = 50
+export const MAX_SEARCH_READ_HARD_CAP = 100
 
 export const MAX_TOTAL_TOOL_CALLS_BY_TASK: Record<TaskType, number> = {
-  simple_question: 8,
-  bounded_file_analysis: 6,
-  greenfield_scaffold: 20,
-  targeted_edit: 12,
-  debugging: 18,
-  codebase_analysis: 40,
-  large_refactor: 50,
-  explicit_audit: 60
+  simple_question: 20,
+  bounded_file_analysis: 15,
+  greenfield_scaffold: 45,
+  targeted_edit: 45,
+  debugging: 60,
+  codebase_analysis: 90,
+  large_refactor: 110,
+  explicit_audit: 120
 }
 
 const ANALYSIS_KEYWORDS = [
