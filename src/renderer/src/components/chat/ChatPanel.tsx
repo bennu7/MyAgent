@@ -312,8 +312,24 @@ export default function ChatPanel({
   const sessionName = activeSessionObj ? activeSessionObj.title : 'MyAgent Workspace'
 
   // Resolve model display name if available
-  const activeModelObj = availableModels.find((m) => m.name === selectedModel)
-  const modelDisplayName = activeModelObj?.displayName || selectedModel
+  const parseModelComposite = (compositeId: string) => {
+    if (compositeId.includes(':')) {
+      const parts = compositeId.split(':')
+      const providerId = parts[0]
+      const modelName = parts.slice(1).join(':')
+      return { providerId, modelName }
+    }
+    return { providerId: undefined, modelName: compositeId }
+  }
+
+  const { providerId: selProviderId, modelName: selModelName } = parseModelComposite(selectedModel)
+  const activeModelObj = availableModels.find((m) => {
+    if (selProviderId && (m as any).provider) {
+      return (m as any).provider === selProviderId && m.name === selModelName
+    }
+    return m.name === selModelName
+  })
+  const modelDisplayName = activeModelObj?.displayName || selModelName
 
   return (
     <div className="flex flex-col h-full bg-background overflow-hidden">
@@ -365,6 +381,8 @@ export default function ChatPanel({
 
                 <CheckpointBanner
                   conversationId={activeSessionId || ''}
+                  messageId={messages.filter((m) => m.role === 'assistant').at(-1)?.id}
+                  isLoading={isLoading}
                   onContinue={(checkpointId) => {
                     console.log('Continue from checkpoint:', checkpointId)
                     handleSendMessage('lanjutin')

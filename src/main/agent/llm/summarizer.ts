@@ -21,6 +21,7 @@ export interface SummarizeRowsInput {
   rows: ConversationRow[]
   selectedModel: string
   projectRoot?: string | null
+  providerId?: string
 }
 
 function excerpt(text: string, maxChars: number): string {
@@ -95,9 +96,13 @@ export function buildLocalCompactSummary(
 export async function summarizeRows({
   rows,
   selectedModel,
-  projectRoot
+  projectRoot,
+  providerId
 }: SummarizeRowsInput): Promise<{ summary: string | null; lastError?: string }> {
-  const provider = providerGateway.getProviderForModel(selectedModel)
+  let provider = providerId ? providerGateway.getProvider(providerId) : null
+  if (!provider) {
+    provider = providerGateway.getProviderForModel(selectedModel)
+  }
   if (!provider) {
     return {
       summary: buildLocalCompactSummary(

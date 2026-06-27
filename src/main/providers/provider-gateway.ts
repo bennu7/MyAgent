@@ -96,34 +96,75 @@ class ProviderGateway {
     this.modelToProvider.set(modelId, providerId)
   }
 
+  cleanModelId(modelId: string): string {
+    if (modelId.includes(':')) {
+      const parts = modelId.split(':')
+      const possibleProvider = parts[0]
+      if (this.providers.has(possibleProvider)) {
+        return parts.slice(1).join(':')
+      }
+    }
+    return modelId
+  }
+
   getProviderForModel(modelId: string): ModelProvider | null {
-    let providerId = this.modelToProvider.get(modelId)
+    let providerId: string | undefined
+    let cleanId = modelId
+
+    if (modelId.includes(':')) {
+      const parts = modelId.split(':')
+      const possibleProvider = parts[0]
+      if (this.providers.has(possibleProvider)) {
+        providerId = possibleProvider
+        cleanId = parts.slice(1).join(':')
+      }
+    }
+
+    if (!providerId) {
+      providerId = this.modelToProvider.get(cleanId)
+    }
+
     if (!providerId) {
       try {
-        const customModel = customModelService.getCustomModel(modelId)
+        const customModel = customModelService.getCustomModel(cleanId)
         if (customModel) {
           providerId = customModel.provider
-          this.modelToProvider.set(modelId, providerId)
+          this.modelToProvider.set(cleanId, providerId)
         }
       } catch (error) {
         console.error('Error fetching custom model fallback:', error)
       }
     }
     if (!providerId) {
-      console.warn(`No provider found for model: ${modelId}`)
+      console.warn(`No provider found for model: ${cleanId}`)
       return null
     }
     return this.getProvider(providerId)
   }
 
   getProviderIdForModel(modelId: string): string | null {
-    let providerId = this.modelToProvider.get(modelId)
+    let providerId: string | undefined
+    let cleanId = modelId
+
+    if (modelId.includes(':')) {
+      const parts = modelId.split(':')
+      const possibleProvider = parts[0]
+      if (this.providers.has(possibleProvider)) {
+        providerId = possibleProvider
+        cleanId = parts.slice(1).join(':')
+      }
+    }
+
+    if (!providerId) {
+      providerId = this.modelToProvider.get(cleanId)
+    }
+
     if (!providerId) {
       try {
-        const customModel = customModelService.getCustomModel(modelId)
+        const customModel = customModelService.getCustomModel(cleanId)
         if (customModel) {
           providerId = customModel.provider
-          this.modelToProvider.set(modelId, providerId)
+          this.modelToProvider.set(cleanId, providerId)
         }
       } catch (error) {
         console.error('Error fetching custom model ID fallback:', error)

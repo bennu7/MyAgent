@@ -104,11 +104,27 @@ export default function ModelDropdown({ onOpen, compact }: Props): React.JSX.Ele
     } as any)
   })
 
-  const currentModel = [...availableModels, ...filteredCustomModels].find(
-    (m) => m.name === selectedModel
-  ) ?? {
-    name: selectedModel,
-    displayName: selectedModel,
+  const parseModelComposite = (compositeId: string) => {
+    if (compositeId.includes(':')) {
+      const parts = compositeId.split(':')
+      const providerId = parts[0]
+      const modelName = parts.slice(1).join(':')
+      return { providerId, modelName }
+    }
+    return { providerId: undefined, modelName: compositeId }
+  }
+
+  const { providerId: selProviderId, modelName: selModelName } = parseModelComposite(selectedModel)
+
+  const currentModel = [...availableModels, ...filteredCustomModels].find((m) => {
+    const mProv = (m as any).provider
+    if (selProviderId && mProv) {
+      return mProv === selProviderId && m.name === selModelName
+    }
+    return m.name === selModelName
+  }) ?? {
+    name: selModelName,
+    displayName: selModelName,
     type: 'text' as const
   }
 
@@ -135,11 +151,12 @@ export default function ModelDropdown({ onOpen, compact }: Props): React.JSX.Ele
     onOpen?.()
   }
 
-  const handleSelect = (modelName: string) => {
-    setSelectedModel(modelName)
+  const handleSelect = (model: Model) => {
+    const compositeKey = model.provider ? `${model.provider}:${model.name}` : model.name
+    setSelectedModel(compositeKey)
     const activeSessionId = useChatSessionStore.getState().activeSessionId
     if (activeSessionId) {
-      useChatSessionStore.getState().updateSessionModel(activeSessionId, modelName)
+      useChatSessionStore.getState().updateSessionModel(activeSessionId, compositeKey)
     }
     setOpen(false)
   }
@@ -185,7 +202,9 @@ export default function ModelDropdown({ onOpen, compact }: Props): React.JSX.Ele
                 {providerName}
               </p>
               {models.map((model) => {
-                const isSelected = model.name === selectedModel
+                const isSelected = selectedModel.includes(':')
+                  ? selectedModel === `${model.provider}:${model.name}`
+                  : selectedModel === model.name
                 const cw = (model as any).contextWindow
                 const mo = (model as any).maxOutput
 
@@ -214,7 +233,7 @@ export default function ModelDropdown({ onOpen, compact }: Props): React.JSX.Ele
                 return (
                   <button
                     key={model.name}
-                    onClick={() => handleSelect(model.name)}
+                    onClick={() => handleSelect(model)}
                     className={`flex items-center gap-2 w-full px-2 py-1.5 rounded-md text-left cursor-pointer transition-colors ${
                       isSelected ? 'bg-muted/60' : 'bg-transparent hover:bg-muted/60'
                     }`}

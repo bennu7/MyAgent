@@ -128,6 +128,11 @@ interface NotificationsSlice {
   setNotificationsEnabled: (enabled: boolean) => Promise<void>
 }
 
+interface QuotaSlice {
+  disableQuotaLimits: boolean
+  setDisableQuotaLimits: (enabled: boolean) => Promise<void>
+}
+
 interface SettingsLoadingSlice {
   /** Indicates whether settings and keys have finished loading from storage */
   isLoaded: boolean
@@ -148,6 +153,7 @@ type SettingsState = ThemeSlice &
   GeneralFallbackSlice &
   MultiAgentSlice &
   NotificationsSlice &
+  QuotaSlice &
   SettingsLoadingSlice
 
 // ── Store implementation ────────────────────────────────────────────────────
@@ -316,6 +322,13 @@ export const useSettingsStore = create<SettingsState>()(
         set({ notificationsEnabled: enabled })
       },
 
+      // ── Quota Limits ──────────────────────────────────────────────────
+      disableQuotaLimits: false,
+      setDisableQuotaLimits: async (enabled) => {
+        await window.api.settings.setSetting('disable-quota-limits', String(enabled))
+        set({ disableQuotaLimits: enabled })
+      },
+
       // ── Settings loading ───────────────────────────────────────────────
       isLoaded: false,
       loadSettings: async () => {
@@ -445,6 +458,17 @@ export const useSettingsStore = create<SettingsState>()(
               console.error('Failed to load notifications settings from SQLite:', e)
             }
 
+            // Load quota limits settings
+            let disableQuotaLimits = false
+            try {
+              const dbDisableQuota = await window.api.settings.getSetting('disable-quota-limits')
+              if (dbDisableQuota !== null) {
+                disableQuotaLimits = dbDisableQuota === 'true'
+              }
+            } catch (e) {
+              console.error('Failed to load disable-quota-limits settings from SQLite:', e)
+            }
+
             // Load theme settings from SQLite
             let theme = get().theme
             try {
@@ -478,6 +502,7 @@ export const useSettingsStore = create<SettingsState>()(
               generalFallbackModel,
               multiAgentEnabled,
               notificationsEnabled,
+              disableQuotaLimits,
               isLoaded: true
             })
 
@@ -503,7 +528,8 @@ export const useSettingsStore = create<SettingsState>()(
         theme: state.theme,
         congestedModels: state.congestedModels,
         terminalFontFamily: state.terminalFontFamily,
-        terminalFontSize: state.terminalFontSize
+        terminalFontSize: state.terminalFontSize,
+        disableQuotaLimits: state.disableQuotaLimits
       })
     }
   )

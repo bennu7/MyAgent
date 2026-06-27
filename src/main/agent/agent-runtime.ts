@@ -88,6 +88,10 @@ class AgentRuntime {
         throw new Error(`No provider found for model: ${selectedModel}`)
       }
 
+      const cleanModel = typeof providerGateway.cleanModelId === 'function'
+        ? providerGateway.cleanModelId(selectedModel)
+        : selectedModel
+
       // ── 0. Load models ─────────
       const availableModels = await loadAvailableModels()
 
@@ -97,7 +101,7 @@ class AgentRuntime {
         projectId,
         sessionId,
         messageId,
-        selectedModel,
+        selectedModel: cleanModel,
         agentId,
         agentTier,
         images,
@@ -113,7 +117,19 @@ class AgentRuntime {
       }
 
       // ── 0.05 Phase 6A: Checkpoint Continuation Detection ──
-      const continueIntent = await detectContinueIntent(prompt, sessionId || messageId, projectId)
+      console.log('[AgentRuntime] continue intent lookup', {
+        prompt,
+        sessionId,
+        messageId,
+        effectiveConversationId: sessionId || messageId,
+        projectId
+      })
+      const continueIntent = await detectContinueIntent(
+        prompt,
+        sessionId || messageId,
+        projectId,
+        messageId
+      )
 
       if (continueIntent.detected && continueIntent.checkpointId) {
         eventEmitter.emit('agent:checkpoint', {
@@ -127,7 +143,7 @@ class AgentRuntime {
       const prepResult = await prepareAgentExecutionContext({
         agentId,
         prompt,
-        model: selectedModel,
+        model: cleanModel,
         projectId,
         messageId,
         sessionId,

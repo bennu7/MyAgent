@@ -70,12 +70,26 @@ export default function TokenUsageIndicator({
     return 128000
   }
 
-  const foundModel = availableModels.find((m) => m.name === modelName)
+  const parseModelName = (modelId: string) => {
+    if (modelId.includes(':')) {
+      return modelId.split(':').slice(1).join(':')
+    }
+    return modelId
+  }
+  const cleanModelName = parseModelName(modelName)
+  const foundModel = availableModels.find((m) => {
+    if (modelName.includes(':')) {
+      const parts = modelName.split(':')
+      return (m as any).provider === parts[0] && m.name === parts.slice(1).join(':')
+    }
+    return m.name === modelName
+  })
   const maxOutput = foundModel?.maxOutput
   const displayName =
-    foundModel?.displayName?.replace('models/', '') || modelName.replace('models/', '')
+    foundModel?.displayName?.replace('models/', '') || cleanModelName.replace('models/', '')
 
-  const contextWindow = sessionBase?.contextLimit || getContextWindow(modelName, availableModels)
+  const contextWindow =
+    sessionBase?.contextLimit || getContextWindow(cleanModelName, availableModels)
   const totalTokens = sessionBase
     ? sessionBase.baseTokens + inputTokens
     : (usage?.inputTokens || 0) + (usage?.outputTokens || 0)

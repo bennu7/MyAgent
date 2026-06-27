@@ -78,11 +78,28 @@ export async function prepareAgentExecutionContext({
 
   // ── 0. Register execution run in DB ──────────────────────
   const maxSteps = resolveMaxAgentSteps(maxStepsInput)
+
+  // Read disable-quota-limits setting
+  let disableQuotaLimits = false
+  try {
+    const row = db
+      .prepare("SELECT value FROM app_settings WHERE key = 'disable-quota-limits'")
+      .get() as { value: string } | undefined
+    disableQuotaLimits = row ? row.value === 'true' : false
+  } catch (e) {
+    console.error('Failed to read disable-quota-limits setting:', e)
+  }
+
   const quotaResolution = resolveSearchReadQuota({
     prompt: currentPrompt,
     maxSteps,
     model
   })
+
+  if (disableQuotaLimits) {
+    quotaResolution.quota = 9999
+  }
+
   const explicitFileTargets = extractExplicitFileMentions(currentPrompt)
   const resolvedTier = agentTier || quotaResolution.recommendedTier
 
@@ -144,7 +161,8 @@ export async function prepareAgentExecutionContext({
         prompt: currentPrompt,
         tools,
         availableModels,
-        images: currentImages
+        images: currentImages,
+        providerId
       })
 
   // Strip image parts from all messages if the model doesn't support vision
@@ -232,7 +250,8 @@ export async function prepareAgentExecutionContext({
     toolGovernor: createToolGovernorState(tools.length, quotaResolution.taskType),
     targetCoverage: [],
     availableToolNames: new Set(tools.map((tool) => tool.name)),
-    rawResults: new RawResultStore()
+    rawResults: new RawResultStore(),
+    disableQuotaLimits
   }
   if (quotaResolution.taskType === 'bounded_file_analysis') {
     discoverTargets(context.targetCoverage, explicitFileTargets, 0)

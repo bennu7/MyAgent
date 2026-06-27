@@ -27,7 +27,10 @@ async function generateWithLogging(
   requestTools: any[] | undefined,
   abortSignal: AbortSignal
 ): Promise<any> {
-  const provider = providerGateway.getProviderForModel(context.selectedModel)
+  let provider = context.providerId ? providerGateway.getProvider(context.providerId) : null
+  if (!provider) {
+    provider = providerGateway.getProviderForModel(context.selectedModel)
+  }
   if (!provider) {
     throw new Error(`No provider found for model: ${context.selectedModel}`)
   }

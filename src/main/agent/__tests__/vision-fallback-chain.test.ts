@@ -129,7 +129,15 @@ vi.mock('../../providers/provider-gateway', () => ({
       return mockTextProvider
     }),
     setModelProviderMapping: () => {},
-    getProvider: () => mockTextProvider,
+    getProvider: vi.fn().mockImplementation((id) => {
+      if (id === 'vision-provider-1') {
+        return mockVisionProvider1
+      }
+      if (id === 'vision-provider-2') {
+        return mockVisionProvider2
+      }
+      return mockTextProvider
+    }),
     listProviders: () => [mockTextProvider]
   }
 }))

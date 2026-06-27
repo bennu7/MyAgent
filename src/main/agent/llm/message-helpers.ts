@@ -172,6 +172,7 @@ interface PrepareMessagesWithinBudgetOptions {
   tools: any[]
   availableModels: any[]
   images?: Array<{ mimeType: string; data: string; fileName?: string }>
+  providerId?: string
 }
 
 /**
@@ -189,7 +190,8 @@ export async function prepareMessagesWithinBudget({
   prompt,
   tools,
   availableModels,
-  images
+  images,
+  providerId
 }: PrepareMessagesWithinBudgetOptions): Promise<Message[]> {
   const contextLimit = tokenManager.getModelContextLimit(selectedModel, availableModels)
   const budget = tokenManager.getTokenBudget(contextLimit)
@@ -250,7 +252,8 @@ export async function prepareMessagesWithinBudget({
       const { summary } = await summarizeRows({
         rows: candidates,
         selectedModel,
-        projectRoot: extractProjectRootFromSystemPrompt(systemPrompt)
+        projectRoot: extractProjectRootFromSystemPrompt(systemPrompt),
+        providerId
       })
       if (summary) {
         const newestCreatedAt = candidates[candidates.length - 1].created_at

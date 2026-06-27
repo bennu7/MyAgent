@@ -74,7 +74,12 @@ vi.mock('../../providers/provider-gateway', () => ({
       return mockPrimaryProvider
     }),
     setModelProviderMapping: () => {},
-    getProvider: () => mockPrimaryProvider,
+    getProvider: vi.fn().mockImplementation((id) => {
+      if (id === 'fallback-provider') {
+        return mockFallbackProvider
+      }
+      return mockPrimaryProvider
+    }),
     listProviders: () => [mockPrimaryProvider, mockFallbackProvider]
   }
 }))
