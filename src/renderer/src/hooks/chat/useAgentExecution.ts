@@ -212,10 +212,20 @@ export function useAgentExecution({
         errMsg.toLowerCase().includes('cancelled by user') ||
         errMsg.toLowerCase().includes('cancelled')
       ) {
-        // Remove placeholder and exit early
-        updateSessionMessages(activeSessionId, (prev) =>
-          prev.filter((msg) => msg.id !== assistantMsgId)
-        )
+        const sessionToolCalls = toolCallsRef.current[activeSessionId]
+        const hasToolCalls = sessionToolCalls && Object.keys(sessionToolCalls).length > 0
+        const assistantMsg = useChatSessionStore
+          .getState()
+          .messagesBySession[activeSessionId]?.find((msg) => msg.id === assistantMsgId)
+        const hasContent = assistantMsg?.content?.trim() || assistantMsg?.reasoning?.trim()
+        const hasActivity = hasToolCalls || hasContent
+
+        if (!hasActivity) {
+          // Remove placeholder and exit early
+          updateSessionMessages(activeSessionId, (prev) =>
+            prev.filter((msg) => msg.id !== assistantMsgId)
+          )
+        }
         clearExecutionRefs()
         return
       }

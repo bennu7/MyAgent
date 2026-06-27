@@ -183,4 +183,45 @@ export function registerConversationIpcHandlers(deps: RegisterConversationIpcHan
       }
     }
   )
+
+  ipcMain.handle(
+    'conversation:getToolCalls',
+    async (_, { conversationId, messageId }: { conversationId: string; messageId: string }) => {
+      console.log('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━')
+      console.log('🔍 [IPC] conversation:getToolCalls called')
+      console.log(`   Conversation ID: ${conversationId}`)
+      console.log(`   Message ID: ${messageId}`)
+
+      try {
+        const db = (await import('../db')).default
+        const query = `SELECT * FROM tool_calls 
+           WHERE conversation_id = ? OR conversation_id = ? OR session_id = ?
+           ORDER BY step ASC, created_at ASC`
+
+        console.log(`   📊 Executing query:`, query)
+        console.log(`   Parameters: [${conversationId}, ${messageId}, ${conversationId}]`)
+
+        const rows = db.prepare(query).all(conversationId, messageId, conversationId)
+
+        console.log(`   ✅ Query result: ${rows?.length || 0} tool calls found`)
+        if (rows && rows.length > 0) {
+          console.log('   Tool calls:')
+          rows.forEach((row: any, idx: number) => {
+            console.log(
+              `      ${idx + 1}. ${row.tool_name} (${row.id.substring(0, 8)}...) - status: ${row.status}`
+            )
+          })
+        } else {
+          console.log('   ⚠️ No tool calls found in DB')
+        }
+        console.log('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━')
+
+        return rows || []
+      } catch (error) {
+        console.error('   ❌ [IPC] Failed to get tool calls:', error)
+        console.log('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━')
+        return []
+      }
+    }
+  )
 }

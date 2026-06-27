@@ -1,5 +1,4 @@
 import { randomUUID, createHash } from 'crypto'
-import db from '../../db'
 import { toolRegistry } from '../../tools/tool-registry'
 import { trimToolResultForAgentRouter } from '../../providers/agentrouter-sanitize'
 import { tokenManager } from '../../services/token-manager'
@@ -238,9 +237,69 @@ export async function dispatchToolCalls(
   })
   recordGovernorRequests(context.toolGovernor, currentToolCalls.length)
 
+  // PHASE 1: Save running tool calls immediately to DB before execution
+  // This ensures tool calls persist even if cancelled mid-execution
+  console.log('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━')
+  console.log('🔵 [PHASE 1 START] Saving running tool calls to DB')
+  console.log(`   Total tool calls: ${currentToolCalls.length}`)
+  console.log(`   Conversation ID (Session): ${context.sessionId || 'none'}`)
+  console.log(`   Message ID: ${context.messageId}`)
+  console.log(`   Project ID: ${context.projectId || 'unknown'}`)
+  console.log(`   Agent ID: ${context.agentId}`)
+  console.log(`   Step: ${context.steps}`)
+
+  const db = (await import('../../db')).default
+
+  // CRITICAL: Identity resolution for tool-call persistence.
+  // Use messageId as conversation_id for FK compliance with conversations.id.
+  // The session_id column is used to query tool calls directly by session.
+  const effectiveConversationId = context.messageId
+
+  console.log(`   🔧 Effective Conversation ID (Message ID): ${effectiveConversationId}`)
+  console.log(`   🔧 Session ID: ${context.sessionId || 'none'}`)
+
+  const insertRunningToolCall = db.prepare(`
+    INSERT OR REPLACE INTO tool_calls (
+      id, conversation_id, session_id, project_id, agent_id, step,
+      tool_name, tool_args, tool_result, status
+    )
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, 'running')
+  `)
+
+  let savedCount = 0
+  let failedCount = 0
+
+  for (const toolCall of currentToolCalls) {
+    try {
+      const result = insertRunningToolCall.run(
+        toolCall.id,
+        effectiveConversationId,
+        context.sessionId || null,
+        context.projectId || 'unknown',
+        context.agentId,
+        context.steps,
+        toolCall.name,
+        JSON.stringify(toolCall.args)
+      )
+      savedCount++
+      console.log(
+        `   ✅ [${savedCount}/${currentToolCalls.length}] Saved: ${toolCall.name} (${toolCall.id.substring(0, 8)}...)`
+      )
+      console.log(`      Changes: ${result.changes}, Last Insert ID: ${result.lastInsertRowid}`)
+    } catch (error) {
+      failedCount++
+      console.error(`   ❌ [FAILED] ${toolCall.name} (${toolCall.id}):`, error)
+    }
+  }
+
+  console.log(`🔵 [PHASE 1 END] Summary: ${savedCount} saved, ${failedCount} failed`)
+  console.log('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━')
+
   // D. Cumulative tool call budget: prevent multi-batch workaround (e.g., 2 batches
   // of 4 calls = 8 total). If the run already used too many calls, force synthesis.
-  const maxTotalCalls = MAX_TOTAL_TOOL_CALLS_BY_TASK[context.toolGovernor.taskType] || 12
+  const maxTotalCalls = context.disableQuotaLimits
+    ? 9999
+    : MAX_TOTAL_TOOL_CALLS_BY_TASK[context.toolGovernor.taskType] || 12
   if (context.executedToolCalls.length >= maxTotalCalls) {
     console.warn(
       `Cumulative tool call limit reached: ${context.executedToolCalls.length}/${maxTotalCalls}. Forcing synthesis.`
@@ -1109,7 +1168,7 @@ export async function dispatchToolCalls(
       }
     }
 
-    const toolDuration = isBlockedOrDenied ? 0 : Date.now() - toolStartTime
+    const durationMs = isBlockedOrDenied ? 0 : Date.now() - toolStartTime
     const toolStatus =
       result &&
       typeof result === 'object' &&
@@ -1141,7 +1200,7 @@ export async function dispatchToolCalls(
         `[TOOL_GOVERNOR_PROGRESS] step=${context.steps + 1} tool=${tc.name} events=${progressEvents.join(',')}`
       )
     }
-    logToolResult(context.agentId, context.steps + 1, tc.name, result, toolDuration)
+    logToolResult(context.agentId, context.steps + 1, tc.name, result, durationMs)
 
     context.event.emit('agent:tool-call-complete', {
       toolCallId: tc.id,
@@ -1151,7 +1210,7 @@ export async function dispatchToolCalls(
       messageId: context.messageId,
       status: toolStatus,
       result,
-      durationMs: toolDuration,
+      durationMs: durationMs,
       resultSizeBytes,
       sessionId: context.sessionId
     })
@@ -1175,6 +1234,27 @@ export async function dispatchToolCalls(
     })
 
     if (context.projectId) {
+      // Update existing running tool call with result
+      try {
+        console.log(
+          `🟢 [UPDATE] Updating tool call to success: ${tc.name} (${tc.id.substring(0, 8)}...)`
+        )
+        const updateToolCall = db.prepare(`
+          UPDATE tool_calls 
+          SET tool_result = ?, status = ?
+          WHERE id = ?
+        `)
+        const updateResult = updateToolCall.run(
+          resultForContext === undefined ? null : JSON.stringify(resultForContext),
+          'success',
+          tc.id
+        )
+        console.log(`   ✅ Updated: ${updateResult.changes} rows affected`)
+        console.log(`   Duration: ${durationMs}ms, Result size: ${resultSizeBytes} bytes`)
+      } catch (error) {
+        console.error(`   ❌ Failed to update tool call:`, error)
+      }
+
       toolCallsToSave.push({
         id: tc.id,
         conversationId: context.messageId,
@@ -1185,7 +1265,7 @@ export async function dispatchToolCalls(
         toolArgs: compressArgsForDB(tc.name, tc.args as Record<string, unknown>),
         toolResult: resultForContext,
         status: toolStatus,
-        durationMs: toolDuration,
+        durationMs: durationMs,
         resultSizeBytes,
         agentTier: context.agentTier,
         parentRunId: context.parentRunId
@@ -1280,7 +1360,7 @@ export async function dispatchToolCalls(
         ].includes(tc.name)
       ) {
         context.searchToolCount++
-        if (context.searchToolCount > context.maxSearchQuota) {
+        if (context.searchToolCount > context.maxSearchQuota && !context.disableQuotaLimits) {
           quotaBlocked = true
         }
       }

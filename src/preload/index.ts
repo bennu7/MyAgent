@@ -226,7 +226,9 @@ const api = {
       reductionTokens?: number
       reductionPercent?: number
       archivedCount?: number
-    }> => ipcRenderer.invoke('conversation:compact', params)
+    }> => ipcRenderer.invoke('conversation:compact', params),
+    getToolCalls: (conversationId: string, messageId: string) =>
+      ipcRenderer.invoke('conversation:getToolCalls', { conversationId, messageId })
   },
   chatSession: {
     list: (projectId: string) => ipcRenderer.invoke('chat-session:list', { projectId }),

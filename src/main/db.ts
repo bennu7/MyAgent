@@ -506,6 +506,13 @@ export function initDb(): void {
         CREATE INDEX IF NOT EXISTS idx_checkpoints_created 
           ON tool_execution_checkpoints(created_at);
       `
+    },
+    {
+      name: '032_add_session_id_to_tool_calls',
+      sql: `
+        ALTER TABLE tool_calls ADD COLUMN session_id TEXT;
+        CREATE INDEX IF NOT EXISTS idx_tool_calls_session ON tool_calls(session_id);
+      `
     }
   ]
 

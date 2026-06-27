@@ -125,4 +125,6 @@ export interface AgentExecutionContext {
   availableToolNames?: Set<string>
   /** In-memory store for raw tool results, used by the compaction layer (Phase 3C-A). */
   rawResults: RawResultStore
+  /** Whether the user has disabled search/read and total tool call limits. */
+  disableQuotaLimits?: boolean
 }

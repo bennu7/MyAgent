@@ -66,6 +66,7 @@ export interface SaveToolCallInput {
 
 export interface SaveAssistantRunInput extends Omit<SaveMessageInput, 'role' | 'messageId'> {
   toolCalls: SaveToolCallInput[]
+  runId?: string
 }
 
 export class ConversationService {
@@ -166,7 +167,8 @@ export class ConversationService {
     reasoningParts,
     modelId,
     providerId,
-    toolCalls
+    toolCalls,
+    runId
   }: SaveAssistantRunInput): string {
     const assistantId = randomUUID()
     const transaction = db.transaction(() => {
@@ -186,18 +188,26 @@ export class ConversationService {
         providerId
       })
 
+      // Reassign tool_calls saved during execution with runId to the new assistantId
+      if (runId) {
+        db.prepare(
+          'UPDATE tool_calls SET conversation_id = ? WHERE conversation_id = ? AND session_id = ?'
+        ).run(assistantId, runId, sessionId)
+      }
+
       const insertToolCall = db.prepare(`
-        INSERT INTO tool_calls (
-          id, conversation_id, project_id, agent_id, step,
+        INSERT OR REPLACE INTO tool_calls (
+          id, conversation_id, session_id, project_id, agent_id, step,
           tool_name, tool_args, tool_result, status, duration_ms, result_size_bytes,
           agent_tier, parent_run_id
         )
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       `)
       for (const toolCall of toolCalls) {
         insertToolCall.run(
           toolCall.id,
           assistantId,
+          sessionId,
           toolCall.projectId,
           toolCall.agentId,
           toolCall.step,

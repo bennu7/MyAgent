@@ -122,6 +122,7 @@ export function messageToAgentRouterMessages(msg: Message): Record<string, unkno
 
 const AGENTROUTER_MODEL_REGISTRY: Record<string, { contextWindow: number; maxOutput?: number }> = {
   'glm-5.1': { contextWindow: 200000, maxOutput: 128000 },
+  'glm-5.2': { contextWindow: 200000, maxOutput: 128000 },
   'deepseek-v4-flash': { contextWindow: 1000000, maxOutput: 128000 },
   'deepseek-v4-pro': { contextWindow: 1000000, maxOutput: 384000 },
   'claude-sonnet-4-5': { contextWindow: 200000, maxOutput: 64000 },

@@ -59,7 +59,7 @@ export async function handleTerminalExec(
 
   const projectId = context.projectId ? String(context.projectId) : ''
   const agentId = context.agentId ? String(context.agentId) : null
-  const conversationId = context.conversationId ? String(context.conversationId) : null
+  const conversationId = context.sessionId ? String(context.sessionId) : null
   const toolCallId = context.toolCallId ? String(context.toolCallId) : null
 
   const timeoutMs = Number(args.timeout ?? 30000)

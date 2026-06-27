@@ -129,3 +129,133 @@ exports[`classifyTaskIntent stability snapshot > matches classification snapshot
   },
 ]
 `;
+
+exports[`classifyTaskIntent stability snapshot matches classification snapshots 1`] = `
+[
+  {
+    "prompt": "halo MyAgent, apa kabar?",
+    "recommendedTier": "fast",
+    "taskType": "simple_question",
+  },
+  {
+    "prompt": "jelaskan perbedaan Antara typescript dan javascript",
+    "recommendedTier": "fast",
+    "taskType": "simple_question",
+  },
+  {
+    "prompt": "buatkan file src/main/utils.ts yang berisi helper string capitalization",
+    "recommendedTier": "standard",
+    "taskType": "targeted_edit",
+  },
+  {
+    "prompt": "debug error TypeError: Cannot read properties of undefined (reading "map") di src/main/agent/agent-runtime.ts",
+    "recommendedTier": "standard",
+    "taskType": "debugging",
+  },
+  {
+    "prompt": "lakukan audit keamanan pada codebase untuk mendeteksi kerentanan SQL injection",
+    "recommendedTier": "powerful",
+    "taskType": "explicit_audit",
+  },
+  {
+    "prompt": "pecah class AgentRuntime di src/main/agent/agent-runtime.ts menjadi beberapa sub-modul kecil agar lebih maintainable",
+    "recommendedTier": "powerful",
+    "taskType": "large_refactor",
+  },
+  {
+    "prompt": "update background warna tombol utama di src/renderer/src/components/chat/ChatInputBar.tsx menjadi biru",
+    "recommendedTier": "standard",
+    "taskType": "targeted_edit",
+  },
+  {
+    "prompt": "apa itu better-sqlite3?",
+    "recommendedTier": "fast",
+    "taskType": "simple_question",
+  },
+  {
+    "prompt": "bagaimana cara kerja electron IPC?",
+    "recommendedTier": "fast",
+    "taskType": "simple_question",
+  },
+  {
+    "prompt": "perbaiki logic parsing JSON di src/main/ipc/settings-ipc.ts agar tidak crash saat menerima payload rusak",
+    "recommendedTier": "standard",
+    "taskType": "debugging",
+  },
+  {
+    "prompt": "tulis unit test komprehensif untuk git-tools.ts",
+    "recommendedTier": "standard",
+    "taskType": "targeted_edit",
+  },
+  {
+    "prompt": "jelaskan arsitektur data flow dari renderer ke main process pada project ini",
+    "recommendedTier": "powerful",
+    "taskType": "codebase_analysis",
+  },
+  {
+    "prompt": "restructure folder structure dari packages/shared agar lebih modular",
+    "recommendedTier": "powerful",
+    "taskType": "large_refactor",
+  },
+  {
+    "prompt": "vulnerability check for current dependency packages",
+    "recommendedTier": "powerful",
+    "taskType": "explicit_audit",
+  },
+  {
+    "prompt": "review security system pada file db.ts",
+    "recommendedTier": "powerful",
+    "taskType": "explicit_audit",
+  },
+  {
+    "prompt": "scan security leaks in env variables",
+    "recommendedTier": "powerful",
+    "taskType": "explicit_audit",
+  },
+  {
+    "prompt": "pecah file db.ts agar logic migrations terpisah",
+    "recommendedTier": "powerful",
+    "taskType": "large_refactor",
+  },
+  {
+    "prompt": "modularisasi parser markdown",
+    "recommendedTier": "powerful",
+    "taskType": "large_refactor",
+  },
+  {
+    "prompt": "kenapa runtime test fail?",
+    "recommendedTier": "standard",
+    "taskType": "debugging",
+  },
+  {
+    "prompt": "app crash on startup with stacktrace",
+    "recommendedTier": "standard",
+    "taskType": "debugging",
+  },
+  {
+    "prompt": "exception thrown at line 200 of ipc.ts",
+    "recommendedTier": "standard",
+    "taskType": "debugging",
+  },
+  {
+    "prompt": "tambah column attachments di table conversations",
+    "recommendedTier": "standard",
+    "taskType": "targeted_edit",
+  },
+  {
+    "prompt": "buat file schema.sql baru",
+    "recommendedTier": "standard",
+    "taskType": "targeted_edit",
+  },
+  {
+    "prompt": "update package.json dependencies",
+    "recommendedTier": "standard",
+    "taskType": "targeted_edit",
+  },
+  {
+    "prompt": "explore directory src/main/providers",
+    "recommendedTier": "powerful",
+    "taskType": "codebase_analysis",
+  },
+]
+`;

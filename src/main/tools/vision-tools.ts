@@ -47,7 +47,7 @@ export function registerVisionTools(): void {
         hash = imageHashOrName
       } else {
         // Look up session attachments in SQLite database
-        const convId = String(context.conversationId || '')
+        const convId = String(context.sessionId || '')
         if (convId) {
           const row = db
             .prepare('SELECT session_id FROM conversations WHERE id = ?')

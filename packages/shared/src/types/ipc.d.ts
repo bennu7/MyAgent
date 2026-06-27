@@ -498,6 +498,23 @@ export interface IpcApi {
       reductionPercent?: number
       archivedCount?: number
     }>
+    getToolCalls: (
+      conversationId: string,
+      messageId: string
+    ) => Promise<
+      Array<{
+        id: string
+        conversation_id: string
+        project_id: string
+        agent_id: string
+        step: number
+        tool_name: string
+        tool_args: string
+        tool_result: string | null
+        status: 'running' | 'success' | 'failed' | 'skipped'
+        created_at: string
+      }>
+    >
   }
   chatSession: {
     list: (projectId: string) => Promise<

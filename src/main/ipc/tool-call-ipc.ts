@@ -54,13 +54,17 @@ export function registerToolCallIpcHandlers(): void {
           `SELECT tc.id, tc.conversation_id, tc.project_id, tc.agent_id, tc.step, tc.tool_name,
                   tc.tool_args, tc.tool_result, tc.status, tc.duration_ms, tc.result_size_bytes, tc.created_at
            FROM tool_calls tc
+           WHERE tc.session_id = ?
+           UNION
+           SELECT tc.id, tc.conversation_id, tc.project_id, tc.agent_id, tc.step, tc.tool_name,
+                  tc.tool_args, tc.tool_result, tc.status, tc.duration_ms, tc.result_size_bytes, tc.created_at
+           FROM tool_calls tc
            INNER JOIN conversations c ON tc.conversation_id = c.id
            WHERE c.session_id = ?
-             AND c.role = 'assistant'
-             AND COALESCE(c.is_archived, 0) = 0
-           ORDER BY tc.conversation_id, tc.step ASC`
+             AND tc.session_id IS NULL
+           ORDER BY tc.step ASC`
         )
-        .all(sessionId) as any[]
+        .all(sessionId, sessionId) as any[]
 
       const grouped: Record<string, any[]> = {}
       for (const row of rows) {

@@ -98,7 +98,8 @@ export function saveAssistantRunAndEmitEnd(
       toolCalls: toolCallsToSave,
       isArchived: context.isWorker,
       modelId: context.selectedModel || undefined,
-      providerId: context.providerId || undefined
+      providerId: context.providerId || undefined,
+      runId: context.messageId
     })
   }
 
