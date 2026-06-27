@@ -136,7 +136,7 @@ export class OpenAICompatibleProvider implements ModelProvider {
     }
     if (req.onChunk) {
       requestBody.stream = true
-      requestBody.stream_options = { include_usage: true }
+      // Omit stream_options for custom providers to prevent errors on local servers (Ollama, LM Studio)
     }
 
     const response = await fetch(buildOpenAICompatibleChatUrl(this.baseUrl), {
@@ -221,8 +221,8 @@ export class OpenAICompatibleProvider implements ModelProvider {
 
         for (let line of lines) {
           line = line.trim()
-          if (!line || !line.startsWith('data: ')) continue
-          const dataStr = line.slice(6).trim()
+          if (!line || !line.startsWith('data:')) continue
+          const dataStr = line.substring(5).trim()
           if (dataStr === '[DONE]') break
 
           try {
