@@ -67,16 +67,17 @@ export class CheckpointManager {
    */
   async listCheckpoints(
     conversationId: string,
-    status?: ToolExecutionCheckpoint['status']
+    status?: ToolExecutionCheckpoint['status'],
+    messageId?: string
   ): Promise<CheckpointSummary[]> {
     let query = `
       SELECT id, conversation_id, created_at, status,
              success_count, total_tools, budget_used, user_prompt
       FROM tool_execution_checkpoints
-      WHERE conversation_id = ?
+      WHERE (conversation_id = ?${messageId ? ' OR conversation_id = ? OR message_id = ?' : ''})
     `
 
-    const params: any[] = [conversationId]
+    const params: any[] = messageId ? [conversationId, messageId, messageId] : [conversationId]
 
     if (status) {
       query += ` AND status = ?`
@@ -110,15 +111,21 @@ export class CheckpointManager {
   /**
    * Get latest active checkpoint for conversation
    */
-  async getLatestActiveCheckpoint(conversationId: string): Promise<ToolExecutionCheckpoint | null> {
+  async getLatestActiveCheckpoint(
+    conversationId: string,
+    messageId?: string
+  ): Promise<ToolExecutionCheckpoint | null> {
     const stmt = db.prepare(`
       SELECT * FROM tool_execution_checkpoints
-      WHERE conversation_id = ? AND status = 'active'
+      WHERE (conversation_id = ?${messageId ? ' OR conversation_id = ? OR message_id = ?' : ''})
+        AND status = 'active'
       ORDER BY created_at DESC
       LIMIT 1
     `)
 
-    const row = stmt.get(conversationId) as any
+    const row = (
+      messageId ? stmt.get(conversationId, messageId, messageId) : stmt.get(conversationId)
+    ) as any
 
     if (!row) return null
 

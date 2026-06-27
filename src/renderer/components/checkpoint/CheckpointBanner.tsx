@@ -3,29 +3,33 @@ import type { CheckpointSummary } from '../../../main/agent/checkpoint/types'
 
 interface CheckpointBannerProps {
   conversationId: string
+  messageId?: string
+  isLoading?: boolean
   onContinue: (checkpointId: string) => void
   onDiscard: (checkpointId: string) => void
 }
 
 export function CheckpointBanner({
   conversationId,
+  messageId,
+  isLoading,
   onContinue,
   onDiscard
 }: CheckpointBannerProps): ReactNode {
   const [checkpoint, setCheckpoint] = useState<CheckpointSummary | null>(null)
-  const [isLoading, setIsLoading] = useState(false)
+  const [isLoadingState, setIsLoadingState] = useState(false)
 
   useEffect(() => {
     loadActiveCheckpoint()
-  }, [conversationId])
+  }, [conversationId, messageId, isLoading])
 
   const loadActiveCheckpoint = async (): Promise<void> => {
     try {
       // Call IPC to get latest active checkpoint
-      const result = await window.electron.ipcRenderer.invoke(
-        'agent:checkpoint:get-active',
-        conversationId
-      )
+      const result = await window.electron.ipcRenderer.invoke('agent:checkpoint:get-active', {
+        conversationId,
+        messageId
+      })
       setCheckpoint(result as CheckpointSummary | null)
     } catch (error) {
       console.error('Failed to load checkpoint:', error)
@@ -34,51 +38,79 @@ export function CheckpointBanner({
 
   const handleContinue = async (): Promise<void> => {
     if (!checkpoint) return
-    setIsLoading(true)
+    setIsLoadingState(true)
     try {
       await onContinue(checkpoint.id)
     } finally {
-      setIsLoading(false)
+      setIsLoadingState(false)
     }
   }
 
   const handleDiscard = async (): Promise<void> => {
     if (!checkpoint) return
-    setIsLoading(true)
+    setIsLoadingState(true)
     try {
       await onDiscard(checkpoint.id)
       setCheckpoint(null)
     } finally {
-      setIsLoading(false)
+      setIsLoadingState(false)
     }
   }
 
-  if (!checkpoint || checkpoint.status !== 'active') {
+  if (!checkpoint) {
+    return null
+  }
+
+  // Show banner for both 'active' and 'cancelled' status
+  if (checkpoint.status !== 'active' && (checkpoint.status as string) !== 'cancelled') {
     return null
   }
 
   const pendingCount = checkpoint.totalTools - checkpoint.successCount
+  const isCancelled =
+    (checkpoint.status as string) === 'cancelled' ||
+    checkpoint.failureReason?.toLowerCase().includes('cancel') ||
+    false
 
   return (
     <div className="checkpoint-banner">
       <div className="checkpoint-banner-content">
-        <div className="checkpoint-icon">⏸️</div>
+        <div className="checkpoint-icon">{isCancelled ? '⚠️' : '⏸️'}</div>
         <div className="checkpoint-info">
-          <div className="checkpoint-title">Execution Paused</div>
+          <div className="checkpoint-title">
+            {isCancelled ? 'Execution Cancelled' : 'Execution Paused'}
+          </div>
           <div className="checkpoint-stats">
             <span className="stat-success">✅ {checkpoint.successCount} completed</span>
-            <span className="stat-pending">⏸️ {pendingCount} pending</span>
+            <span className="stat-pending">
+              {isCancelled ? '🚫' : '⏸️'} {pendingCount} pending
+            </span>
+            <span className="stat-tools">
+              🛠️ Tool calls: {checkpoint.successCount}/{checkpoint.totalTools} used
+            </span>
             <span className="stat-budget">📊 Budget: {checkpoint.budgetUsedPercent}% used</span>
           </div>
           <div className="checkpoint-prompt">
             Task: "{checkpoint.userPrompt.slice(0, 80)}
             {checkpoint.userPrompt.length > 80 ? '...' : ''}"
           </div>
+          {isCancelled && (
+            <div
+              style={{
+                marginTop: '8px',
+                fontSize: '12px',
+                color: 'rgba(255, 255, 255, 0.9)',
+                fontWeight: '500'
+              }}
+            >
+              💡 Progress saved. Click Continue to resume from where you left off.
+            </div>
+          )}
         </div>
         <div className="checkpoint-actions">
           <button
             onClick={handleContinue}
-            disabled={isLoading}
+            disabled={isLoading || isLoadingState}
             className="btn-continue"
             title="Continue from checkpoint"
           >
@@ -86,7 +118,7 @@ export function CheckpointBanner({
           </button>
           <button
             onClick={handleDiscard}
-            disabled={isLoading}
+            disabled={isLoading || isLoadingState}
             className="btn-discard"
             title="Discard checkpoint and start fresh"
           >

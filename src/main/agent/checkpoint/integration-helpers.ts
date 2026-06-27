@@ -5,6 +5,7 @@ import type { ToolExecutionCheckpoint, ExecutedTool, PendingTool } from './types
 import type { AgentExecutionContext } from '../runtime/context'
 import type { Message } from '../../providers/types'
 import { MAX_TOTAL_TOOL_CALLS_BY_TASK } from '../runtime/model-routing'
+import { compactToolResult } from '../compaction/compact-tool-result'
 
 /**
  * Detect if user wants to continue from checkpoint
@@ -13,13 +14,20 @@ import { MAX_TOTAL_TOOL_CALLS_BY_TASK } from '../runtime/model-routing'
 export async function detectContinueIntent(
   userMessage: string,
   conversationId: string,
-  _projectId?: string
+  projectId?: string,
+  messageId?: string
 ): Promise<{
   detected: boolean
   checkpointId?: string
   action: 'continue' | 'retry' | 'discard' | 'none'
 }> {
-  const intent = await intentDetector.detectIntent(userMessage, conversationId)
+  console.log('[CheckpointIntegration] detectContinueIntent', {
+    userMessage,
+    conversationId,
+    projectId,
+    messageId
+  })
+  const intent = await intentDetector.detectIntent(userMessage, conversationId, messageId)
 
   if (intent.action === 'discard' && intent.checkpointId) {
     await checkpointManager.updateCheckpointStatus(intent.checkpointId, 'discarded')
@@ -132,8 +140,10 @@ export async function saveCheckpointOnFailure(params: {
   }
   failureReason: string
 }): Promise<string> {
+  const effectiveConversationId = params.conversationId || params.messageId
+
   const checkpointId = await checkpointManager.saveCheckpoint({
-    conversationId: params.conversationId,
+    conversationId: effectiveConversationId,
     messageId: params.messageId,
     stepIndex: params.stepIndex,
     createdAt: new Date().toISOString(),
@@ -222,17 +232,23 @@ export function injectCheckpointIntoContext(
     const toolMessage: Message = {
       role: 'tool',
       content: JSON.stringify(
-        checkpoint.executedTools.map((t) => ({
+        checkpoint.executedTools.map((t) => {
+          const compResult = compactToolResult(t.name, t.result, t.args || {})
+          return {
+            callId: t.id,
+            name: t.name,
+            result: compResult.compact
+          }
+        })
+      ),
+      toolResults: checkpoint.executedTools.map((t) => {
+        const compResult = compactToolResult(t.name, t.result, t.args || {})
+        return {
           callId: t.id,
           name: t.name,
-          result: t.result
-        }))
-      ),
-      toolResults: checkpoint.executedTools.map((t) => ({
-        callId: t.id,
-        name: t.name,
-        result: t.result as any
-      }))
+          result: compResult.compact as any
+        }
+      })
     }
 
     // Inject before the last user message
@@ -260,7 +276,7 @@ export function injectCheckpointIntoContext(
     reads: checkpoint.budgetMax.reads - checkpoint.budgetUsed.reads,
     writes: checkpoint.budgetMax.writes - checkpoint.budgetUsed.writes
   }
-  context.maxSearchQuota = Math.max(1, remainingBudget.reads)
+  context.maxSearchQuota = context.disableQuotaLimits ? 9999 : Math.max(1, remainingBudget.reads)
 
   console.log(
     `[Checkpoint] Successfully injected checkpoint ${checkpoint.id} into execution context.`
@@ -391,8 +407,10 @@ export async function saveCheckpointFromContext(
     searches: context.maxSearchQuota
   }
 
+  const effectiveConversationId = context.sessionId || context.messageId
+
   const checkpointId = await checkpointManager.saveCheckpoint({
-    conversationId: context.sessionId || context.messageId,
+    conversationId: effectiveConversationId,
     messageId: context.messageId,
     stepIndex: context.steps,
     createdAt: new Date().toISOString(),

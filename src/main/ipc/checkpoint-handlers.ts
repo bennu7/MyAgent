@@ -3,40 +3,56 @@ import { checkpointManager } from '../agent/checkpoint'
 
 export function registerCheckpointHandlers(): void {
   // Get active checkpoint for conversation
-  ipcMain.handle('agent:checkpoint:get-active', async (_, conversationId: string) => {
-    try {
-      const checkpoint = await checkpointManager.getLatestActiveCheckpoint(conversationId)
+  ipcMain.handle(
+    'agent:checkpoint:get-active',
+    async (_, identifiers: string | { conversationId: string; messageId?: string }) => {
+      try {
+        const conversationId =
+          typeof identifiers === 'string' ? identifiers : identifiers.conversationId
+        const messageId = typeof identifiers === 'string' ? undefined : identifiers.messageId
+        const checkpoint = await checkpointManager.getLatestActiveCheckpoint(
+          conversationId,
+          messageId
+        )
 
-      if (!checkpoint) return null
+        if (!checkpoint) return null
 
-      // Return summary for UI
-      return {
-        id: checkpoint.id,
-        conversationId: checkpoint.conversationId,
-        createdAt: checkpoint.createdAt,
-        status: checkpoint.status,
-        successCount: checkpoint.successCount,
-        totalTools: checkpoint.totalTools,
-        budgetUsedPercent: Math.round(
-          (checkpoint.budgetUsed.toolCalls / checkpoint.budgetMax.toolCalls) * 100
-        ),
-        userPrompt: checkpoint.userPrompt
+        // Return summary for UI
+        return {
+          id: checkpoint.id,
+          conversationId: checkpoint.conversationId,
+          createdAt: checkpoint.createdAt,
+          status: checkpoint.status,
+          successCount: checkpoint.successCount,
+          totalTools: checkpoint.totalTools,
+          budgetUsedPercent: Math.round(
+            (checkpoint.budgetUsed.toolCalls / checkpoint.budgetMax.toolCalls) * 100
+          ),
+          userPrompt: checkpoint.userPrompt,
+          failureReason: checkpoint.failureReason
+        }
+      } catch (error) {
+        console.error('Failed to get active checkpoint:', error)
+        return null
       }
-    } catch (error) {
-      console.error('Failed to get active checkpoint:', error)
-      return null
     }
-  })
+  )
 
   // List checkpoints for conversation
-  ipcMain.handle('agent:checkpoint:list', async (_, conversationId: string) => {
-    try {
-      return await checkpointManager.listCheckpoints(conversationId)
-    } catch (error) {
-      console.error('Failed to list checkpoints:', error)
-      return []
+  ipcMain.handle(
+    'agent:checkpoint:list',
+    async (_, identifiers: string | { conversationId: string; messageId?: string }) => {
+      try {
+        const conversationId =
+          typeof identifiers === 'string' ? identifiers : identifiers.conversationId
+        const messageId = typeof identifiers === 'string' ? undefined : identifiers.messageId
+        return await checkpointManager.listCheckpoints(conversationId, undefined, messageId)
+      } catch (error) {
+        console.error('Failed to list checkpoints:', error)
+        return []
+      }
     }
-  })
+  )
 
   // Discard checkpoint
   ipcMain.handle('agent:checkpoint:discard', async (_, checkpointId: string) => {

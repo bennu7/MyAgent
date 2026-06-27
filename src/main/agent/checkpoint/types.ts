@@ -61,6 +61,7 @@ export interface CheckpointSummary {
   totalTools: number
   budgetUsedPercent: number
   userPrompt: string
+  failureReason?: string
 }
 
 export interface ContinueIntentMatch {
