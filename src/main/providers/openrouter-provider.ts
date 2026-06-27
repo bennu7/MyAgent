@@ -233,7 +233,12 @@ export class OpenRouterProvider implements ModelProvider {
       let reasoning = ''
       const reasoningDetails: unknown[] = []
       const toolCallsMap = new Map<number, { id: string; name: string; arguments: string }>()
-      let usage = { inputTokens: 0, outputTokens: 0 }
+      let usage = {
+        inputTokens: 0,
+        outputTokens: 0,
+        cachedReadTokens: undefined as number | undefined,
+        cacheCreationTokens: undefined as number | undefined
+      }
       let finishReason = 'stop'
 
       while (!done) {
@@ -259,7 +264,13 @@ export class OpenRouterProvider implements ModelProvider {
                 if (parsed.usage) {
                   usage = {
                     inputTokens: parsed.usage.prompt_tokens || usage.inputTokens,
-                    outputTokens: parsed.usage.completion_tokens || usage.outputTokens
+                    outputTokens: parsed.usage.completion_tokens || usage.outputTokens,
+                    cachedReadTokens:
+                      parsed.usage.prompt_tokens_details?.cached_tokens ||
+                      parsed.usage.cache_read_input_tokens ||
+                      usage.cachedReadTokens,
+                    cacheCreationTokens:
+                      parsed.usage.cache_creation_input_tokens || usage.cacheCreationTokens
                   }
                 }
 
@@ -381,7 +392,13 @@ export class OpenRouterProvider implements ModelProvider {
           }>
         }
       }>
-      usage?: { prompt_tokens: number; completion_tokens: number }
+      usage?: {
+        prompt_tokens: number
+        completion_tokens: number
+        prompt_tokens_details?: { cached_tokens?: number }
+        cache_read_input_tokens?: number
+        cache_creation_input_tokens?: number
+      }
     }
 
     const choice = data.choices[0]
@@ -420,7 +437,12 @@ export class OpenRouterProvider implements ModelProvider {
       finishReason: 'stop',
       usage: {
         inputTokens: data.usage?.prompt_tokens || 0,
-        outputTokens: data.usage?.completion_tokens || 0
+        outputTokens: data.usage?.completion_tokens || 0,
+        cachedReadTokens:
+          data.usage?.prompt_tokens_details?.cached_tokens ||
+          data.usage?.cache_read_input_tokens ||
+          undefined,
+        cacheCreationTokens: data.usage?.cache_creation_input_tokens || undefined
       }
     }
   }

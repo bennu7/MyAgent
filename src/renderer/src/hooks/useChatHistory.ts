@@ -72,6 +72,8 @@ function mapConversationRows(rows: any[]): Message[] {
       timestamp: parseSqliteTimestamp(row.created_at),
       inputTokens: row.input_tokens || undefined,
       outputTokens: row.output_tokens || undefined,
+      cachedReadTokens: row.cached_read_tokens || undefined,
+      cacheCreationTokens: row.cache_creation_tokens || undefined,
       isSummary,
       isCompacted: row.is_compacted === 1,
       compactBoundary: parsed?.compactBoundary,

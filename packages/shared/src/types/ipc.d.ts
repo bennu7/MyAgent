@@ -119,7 +119,12 @@ export interface IpcApi {
       callback: (data: {
         messageId: string
         assistantId?: string
-        usage?: { inputTokens: number; outputTokens: number }
+        usage?: {
+          inputTokens: number
+          outputTokens: number
+          cachedReadTokens?: number
+          cacheCreationTokens?: number
+        }
         durationMs?: number
         stoppedReason?:
           | 'completed'
@@ -278,6 +283,7 @@ export interface IpcApi {
       data?: {
         inputTokens: number
         outputTokens: number
+        cachedReadTokens: number
         totalTokens: number
         messageCount: number
         sessionCount: number
@@ -296,6 +302,7 @@ export interface IpcApi {
         projectName: string
         inputTokens: number
         outputTokens: number
+        cachedReadTokens: number
         totalTokens: number
         messageCount: number
       }>
@@ -315,6 +322,7 @@ export interface IpcApi {
         projectName: string
         inputTokens: number
         outputTokens: number
+        cachedReadTokens: number
         totalTokens: number
         messageCount: number
         lastUsedAt: string
@@ -332,6 +340,7 @@ export interface IpcApi {
         date: string
         inputTokens: number
         outputTokens: number
+        cachedReadTokens: number
         totalTokens: number
         messageCount: number
       }>
@@ -347,6 +356,7 @@ export interface IpcApi {
         modelId: string
         inputTokens: number
         outputTokens: number
+        cachedReadTokens: number
         totalTokens: number
         messageCount: number
       }>
@@ -362,6 +372,7 @@ export interface IpcApi {
         providerId: string
         inputTokens: number
         outputTokens: number
+        cachedReadTokens: number
         totalTokens: number
         messageCount: number
       }>
@@ -378,6 +389,7 @@ export interface IpcApi {
         providerId: string
         inputTokens: number
         outputTokens: number
+        cachedReadTokens: number
         totalTokens: number
         messageCount: number
       }>
@@ -396,6 +408,7 @@ export interface IpcApi {
         providerId: string
         inputTokens: number
         outputTokens: number
+        cachedReadTokens: number
         totalTokens: number
       }>
       error?: string

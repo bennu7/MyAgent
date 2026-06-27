@@ -33,7 +33,10 @@ interface ChatSessionState {
   messagesBySession: Record<string, Message[]>
 
   /** Per-session token usage from the last assistant response */
-  lastTokenUsageBySession: Record<string, { inputTokens: number; outputTokens: number } | null>
+  lastTokenUsageBySession: Record<
+    string,
+    { inputTokens: number; outputTokens: number; cachedReadTokens?: number } | null
+  >
 
   /** Map of session IDs currently undergoing conversation compression */
   compressingSessionIds: Record<string, boolean>
@@ -90,7 +93,7 @@ interface ChatSessionState {
   /** Sets the token usage for a specific session's last assistant response */
   setLastTokenUsage: (
     sessionId: string,
-    usage: { inputTokens: number; outputTokens: number } | null
+    usage: { inputTokens: number; outputTokens: number; cachedReadTokens?: number } | null
   ) => void
 
   /** Marks a session as currently compressing or idle */

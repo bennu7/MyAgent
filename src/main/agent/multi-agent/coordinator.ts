@@ -623,7 +623,9 @@ export class OrchestratorCoordinator {
     context.fullResponse = synthesisResponse.text || ''
     context.totalUsage = {
       inputTokens: totalInputTokens,
-      outputTokens: totalOutputTokens
+      outputTokens: totalOutputTokens,
+      cachedReadTokens: 0,
+      cacheCreationTokens: 0
     }
 
     try {

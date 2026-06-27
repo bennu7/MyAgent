@@ -76,7 +76,10 @@ async function generateWithLogging(
       context.selectedModel,
       Date.now() - providerStartedAt,
       providerResponse.finishReason,
-      { verbose: process.env.MYAGENT_VERBOSE_API === '1' }
+      {
+        verbose: process.env.MYAGENT_VERBOSE_API === '1',
+        usage: providerResponse.usage
+      }
     )
 
     if (hasStreamed) {

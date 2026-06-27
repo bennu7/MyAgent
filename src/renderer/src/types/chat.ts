@@ -65,6 +65,8 @@ export interface Message {
   toolCalls?: ToolCall[]
   inputTokens?: number
   outputTokens?: number
+  cachedReadTokens?: number
+  cacheCreationTokens?: number
   isSummary?: boolean
   isCompacted?: boolean
   compactBoundary?: {

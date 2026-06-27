@@ -120,6 +120,8 @@ export async function finalizeAgentExecution({
     }
     context.totalUsage.inputTokens += finalResponse.usage?.inputTokens || 0
     context.totalUsage.outputTokens += finalResponse.usage?.outputTokens || 0
+    context.totalUsage.cachedReadTokens += finalResponse.usage?.cachedReadTokens || 0
+    context.totalUsage.cacheCreationTokens += finalResponse.usage?.cacheCreationTokens || 0
     finalResponseObj = finalResponse
     addedToMessages = false
   }

@@ -117,15 +117,19 @@ function StatCard({
   label,
   value,
   icon: Icon,
-  subtext
+  subtext,
+  className
 }: {
   label: string
   value: string
   icon: React.ElementType
   subtext?: string
+  className?: string
 }) {
   return (
-    <div className="rounded-xl border border-border bg-panel/30 p-3 flex items-start gap-3">
+    <div
+      className={`rounded-xl border border-border bg-panel/30 p-3 flex items-start gap-3 ${className || ''}`}
+    >
       <div className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-accent/10 text-accent">
         <Icon className="size-4" />
       </div>
@@ -204,6 +208,21 @@ export default function TokenUsageSettings(): React.JSX.Element {
             const { chart } = context
             if (!chart.chartArea) return theme.semanticColors.accent
             return createAreaGradient(chart.ctx, chart.chartArea, theme.semanticColors.accent, 0.22)
+          },
+          fill: true,
+          tension: 0.35,
+          pointRadius: granularity === 'hour' ? 2 : 3,
+          pointHoverRadius: granularity === 'hour' ? 4 : 5,
+          borderWidth: 2
+        },
+        {
+          label: 'Cached tokens',
+          data: daily.map((d) => d.cachedReadTokens || 0),
+          borderColor: '#22d3ee',
+          backgroundColor: (context: any) => {
+            const { chart } = context
+            if (!chart.chartArea) return '#22d3ee'
+            return createAreaGradient(chart.ctx, chart.chartArea, '#22d3ee', 0.22)
           },
           fill: true,
           tension: 0.35,
@@ -359,6 +378,12 @@ export default function TokenUsageSettings(): React.JSX.Element {
               subtext={`${formatNumber(summary!.inputTokens)} in · ${formatNumber(summary!.outputTokens)} out`}
             />
             <StatCard
+              label="Cached Tokens"
+              value={formatNumber(summary!.cachedReadTokens || 0)}
+              icon={Layers}
+              subtext="Tokens saved via caching"
+            />
+            <StatCard
               label="Sessions"
               value={formatNumber(summary!.sessionCount)}
               icon={MessageSquare}
@@ -373,6 +398,7 @@ export default function TokenUsageSettings(): React.JSX.Element {
                   : '0'
               }
               icon={Layers}
+              className="col-span-2"
             />
           </div>
 
@@ -424,6 +450,7 @@ export default function TokenUsageSettings(): React.JSX.Element {
                     <tr>
                       <th className="px-3 py-2 text-left font-medium">Project</th>
                       <th className="px-3 py-2 text-right font-medium">Messages</th>
+                      <th className="px-3 py-2 text-right font-medium">Cached</th>
                       <th className="px-3 py-2 text-right font-medium">Tokens</th>
                     </tr>
                   </thead>
@@ -435,6 +462,9 @@ export default function TokenUsageSettings(): React.JSX.Element {
                         </td>
                         <td className="px-3 py-2 text-right text-muted-foreground">
                           {formatNumber(p.messageCount)}
+                        </td>
+                        <td className="px-3 py-2 text-right text-muted-foreground text-cyan-400">
+                          {formatNumber(p.cachedReadTokens || 0)}
                         </td>
                         <td className="px-3 py-2 text-right font-medium text-foreground">
                           {formatNumber(p.totalTokens)}
@@ -451,6 +481,7 @@ export default function TokenUsageSettings(): React.JSX.Element {
                     <tr>
                       <th className="px-3 py-2 text-left font-medium">Session</th>
                       <th className="px-3 py-2 text-right font-medium">Msgs</th>
+                      <th className="px-3 py-2 text-right font-medium">Cached</th>
                       <th className="px-3 py-2 text-right font-medium">Tokens</th>
                     </tr>
                   </thead>
@@ -468,6 +499,9 @@ export default function TokenUsageSettings(): React.JSX.Element {
                         <td className="px-3 py-2 text-right text-muted-foreground">
                           {formatNumber(s.messageCount)}
                         </td>
+                        <td className="px-3 py-2 text-right text-muted-foreground text-cyan-400">
+                          {formatNumber(s.cachedReadTokens || 0)}
+                        </td>
                         <td className="px-3 py-2 text-right font-medium text-foreground">
                           {formatNumber(s.totalTokens)}
                         </td>
@@ -484,6 +518,7 @@ export default function TokenUsageSettings(): React.JSX.Element {
                       <th className="px-3 py-2 text-left font-medium">Model</th>
                       <th className="px-3 py-2 text-right font-medium">In</th>
                       <th className="px-3 py-2 text-right font-medium">Out</th>
+                      <th className="px-3 py-2 text-right font-medium">Cached</th>
                       <th className="px-3 py-2 text-right font-medium">Total</th>
                     </tr>
                   </thead>
@@ -491,7 +526,7 @@ export default function TokenUsageSettings(): React.JSX.Element {
                     {byModel.length === 0 ? (
                       <tr>
                         <td
-                          colSpan={4}
+                          colSpan={5}
                           className="px-3 py-4 text-center text-muted-foreground text-[11px]"
                         >
                           No model data yet — send a chat to start tracking
@@ -508,6 +543,9 @@ export default function TokenUsageSettings(): React.JSX.Element {
                           </td>
                           <td className="px-3 py-2 text-right text-muted-foreground">
                             {formatNumber(m.outputTokens)}
+                          </td>
+                          <td className="px-3 py-2 text-right text-muted-foreground text-cyan-400">
+                            {formatNumber(m.cachedReadTokens || 0)}
                           </td>
                           <td className="px-3 py-2 text-right font-medium text-foreground">
                             {formatNumber(m.totalTokens)}
@@ -526,6 +564,7 @@ export default function TokenUsageSettings(): React.JSX.Element {
                       <th className="px-3 py-2 text-left font-medium">Provider</th>
                       <th className="px-3 py-2 text-right font-medium">In</th>
                       <th className="px-3 py-2 text-right font-medium">Out</th>
+                      <th className="px-3 py-2 text-right font-medium">Cached</th>
                       <th className="px-3 py-2 text-right font-medium">Total</th>
                     </tr>
                   </thead>
@@ -533,7 +572,7 @@ export default function TokenUsageSettings(): React.JSX.Element {
                     {byProvider.length === 0 ? (
                       <tr>
                         <td
-                          colSpan={4}
+                          colSpan={5}
                           className="px-3 py-4 text-center text-muted-foreground text-[11px]"
                         >
                           No provider data yet — send a chat to start tracking
@@ -548,6 +587,9 @@ export default function TokenUsageSettings(): React.JSX.Element {
                           </td>
                           <td className="px-3 py-2 text-right text-muted-foreground">
                             {formatNumber(p.outputTokens)}
+                          </td>
+                          <td className="px-3 py-2 text-right text-muted-foreground text-cyan-400">
+                            {formatNumber(p.cachedReadTokens || 0)}
                           </td>
                           <td className="px-3 py-2 text-right font-medium text-foreground">
                             {formatNumber(p.totalTokens)}

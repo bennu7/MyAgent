@@ -581,8 +581,4 @@ export function recordGovernorResult({
 
 export function logGovernorMetrics(context: AgentExecutionContext): void {
   logToolGovernorMetrics(context.agentId, context.messageId, context.toolGovernor.metrics)
-  console.log(
-    `[TOOL_GOVERNOR] run=${context.messageId} mode=${context.toolGovernor.mode}`,
-    context.toolGovernor.metrics
-  )
 }

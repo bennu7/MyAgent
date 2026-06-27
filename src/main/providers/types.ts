@@ -61,7 +61,12 @@ export interface GenerateResult {
   providerReasoning?: ProviderReasoningContinuation
   toolCalls?: ToolCall[]
   finishReason: string
-  usage?: { inputTokens: number; outputTokens: number }
+  usage?: {
+    inputTokens: number
+    outputTokens: number
+    cachedReadTokens?: number
+    cacheCreationTokens?: number
+  }
 }
 
 export type ReasoningKind = 'provider_summary' | 'provider_reasoning' | 'assistant_narration'

@@ -89,7 +89,7 @@ describe('Agent Tool Call Hygiene & Redundancy Controls (Phase 3A)', () => {
       reasoningParts: [],
       reasoningChars: 0,
       reasoningSequence: 1,
-      totalUsage: { inputTokens: 0, outputTokens: 0 },
+      totalUsage: { inputTokens: 0, outputTokens: 0, cachedReadTokens: 0, cacheCreationTokens: 0 },
       messages: [],
       readRangeHistory: [],
       fullReadHistory: new Set(),

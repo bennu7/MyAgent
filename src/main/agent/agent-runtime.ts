@@ -215,6 +215,8 @@ class AgentRuntime {
       }
       context.totalUsage.inputTokens = response.usage?.inputTokens || 0
       context.totalUsage.outputTokens = response.usage?.outputTokens || 0
+      context.totalUsage.cachedReadTokens = response.usage?.cachedReadTokens || 0
+      context.totalUsage.cacheCreationTokens = response.usage?.cacheCreationTokens || 0
 
       const toolCallsToSave: any[] = []
 

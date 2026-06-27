@@ -172,7 +172,11 @@ export class OpenAICompatibleProvider implements ModelProvider {
         }
         finish_reason?: string | null
       }>
-      usage?: { prompt_tokens: number; completion_tokens: number }
+      usage?: {
+        prompt_tokens: number
+        completion_tokens: number
+        prompt_tokens_details?: { cached_tokens?: number }
+      }
     }
 
     const choice = data.choices[0]
@@ -187,7 +191,8 @@ export class OpenAICompatibleProvider implements ModelProvider {
       finishReason: choice.finish_reason || 'stop',
       usage: {
         inputTokens: data.usage?.prompt_tokens || 0,
-        outputTokens: data.usage?.completion_tokens || 0
+        outputTokens: data.usage?.completion_tokens || 0,
+        cachedReadTokens: data.usage?.prompt_tokens_details?.cached_tokens || undefined
       }
     }
   }
@@ -209,7 +214,11 @@ export class OpenAICompatibleProvider implements ModelProvider {
     let text = ''
     let reasoning = ''
     let finishReason = 'stop'
-    let usage = { inputTokens: 0, outputTokens: 0 }
+    let usage = {
+      inputTokens: 0,
+      outputTokens: 0,
+      cachedReadTokens: undefined as number | undefined
+    }
     const toolCallsMap = new Map<number, { id: string; name: string; arguments: string }>()
 
     while (true) {
@@ -230,7 +239,9 @@ export class OpenAICompatibleProvider implements ModelProvider {
             if (parsed.usage) {
               usage = {
                 inputTokens: parsed.usage.prompt_tokens || usage.inputTokens,
-                outputTokens: parsed.usage.completion_tokens || usage.outputTokens
+                outputTokens: parsed.usage.completion_tokens || usage.outputTokens,
+                cachedReadTokens:
+                  parsed.usage.prompt_tokens_details?.cached_tokens || usage.cachedReadTokens
               }
             }
 

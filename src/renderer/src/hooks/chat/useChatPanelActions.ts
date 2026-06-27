@@ -228,7 +228,8 @@ export function useChatPanelActions({
         if (lastAssistantMsg) {
           setLastTokenUsage(activeSessionId, {
             inputTokens: lastAssistantMsg.inputTokens!,
-            outputTokens: lastAssistantMsg.outputTokens!
+            outputTokens: lastAssistantMsg.outputTokens!,
+            cachedReadTokens: lastAssistantMsg.cachedReadTokens
           })
         } else {
           setLastTokenUsage(activeSessionId, null)

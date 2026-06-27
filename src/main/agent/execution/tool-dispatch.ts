@@ -1187,7 +1187,7 @@ export async function dispatchToolCalls(
       JSON.stringify(finalResultForContext ?? null),
       'utf8'
     )
-    const progressEvents = recordGovernorResult({
+    recordGovernorResult({
       state: context.toolGovernor,
       toolCall: tc,
       result: (result || {}) as Record<string, unknown>,
@@ -1195,11 +1195,7 @@ export async function dispatchToolCalls(
       rawResultBytes: resultSizeBytes,
       contextResultBytes: contextResultSizeBytes
     })
-    if (progressEvents.length > 0) {
-      console.log(
-        `[TOOL_GOVERNOR_PROGRESS] step=${context.steps + 1} tool=${tc.name} events=${progressEvents.join(',')}`
-      )
-    }
+
     logToolResult(context.agentId, context.steps + 1, tc.name, result, durationMs)
 
     context.event.emit('agent:tool-call-complete', {

@@ -208,7 +208,8 @@ export class OpenAIProvider implements ModelProvider {
       finishReason: choice.finish_reason || 'unknown',
       usage: {
         inputTokens: response.usage?.prompt_tokens || 0,
-        outputTokens: response.usage?.completion_tokens || 0
+        outputTokens: response.usage?.completion_tokens || 0,
+        cachedReadTokens: (response.usage as any)?.prompt_tokens_details?.cached_tokens || undefined
       }
     }
   }

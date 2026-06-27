@@ -319,7 +319,17 @@ export function logProviderAPIResponse(
   model: string,
   responseTime: number,
   finishReason: string,
-  options?: { verbose?: boolean; isError?: boolean; payload?: unknown }
+  options?: {
+    verbose?: boolean
+    isError?: boolean
+    payload?: unknown
+    usage?: {
+      inputTokens: number
+      outputTokens: number
+      cachedReadTokens?: number
+      cacheCreationTokens?: number
+    }
+  }
 ): void {
   const level = options?.isError ? LogLevel.ERROR : LogLevel.INFO
   const entry: LogEntry = {
@@ -337,9 +347,14 @@ export function logProviderAPIResponse(
   }
   appendFileSync(LOG_FILE, formatLogEntry(entry))
 
+  let cacheInfo = ''
+  if (options?.usage?.cachedReadTokens && options.usage.cachedReadTokens > 0) {
+    cacheInfo = `, ⚡ Cached: ${options.usage.cachedReadTokens.toLocaleString()} tkn`
+  }
+
   if (options?.isError) {
     console.error(
-      `[PROVIDER_API_ERROR] ${providerId} - Model: ${model}, Time: ${responseTime}ms, Reason: ${finishReason}`
+      `[PROVIDER_API_ERROR] ${providerId} - Model: ${model}, Time: ${responseTime}ms, Reason: ${finishReason}${cacheInfo}`
     )
     if (options?.payload) {
       console.error(
@@ -349,12 +364,12 @@ export function logProviderAPIResponse(
     }
   } else if (options?.verbose) {
     console.log(
-      `[PROVIDER_API_RESPONSE] ${providerId} - Model: ${model}, Time: ${responseTime}ms, Reason: ${finishReason}`
+      `[PROVIDER_API_RESPONSE] ${providerId} - Model: ${model}, Time: ${responseTime}ms, Reason: ${finishReason}${cacheInfo}`
     )
     console.log('  Response:', JSON.stringify(options.payload, null, 2).substring(0, 1000) + '...')
   } else {
     console.log(
-      `[PROVIDER_API_RESPONSE] ${providerId} - Model: ${model}, Time: ${responseTime}ms, Reason: ${finishReason}`
+      `[PROVIDER_API_RESPONSE] ${providerId} - Model: ${model}, Time: ${responseTime}ms, Reason: ${finishReason}${cacheInfo}`
     )
   }
 }

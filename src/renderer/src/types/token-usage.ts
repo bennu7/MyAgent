@@ -5,6 +5,7 @@ export type BreakdownTab = 'project' | 'session' | 'model' | 'provider'
 export interface Summary {
   inputTokens: number
   outputTokens: number
+  cachedReadTokens: number
   totalTokens: number
   messageCount: number
   sessionCount: number
@@ -16,6 +17,7 @@ export interface ProjectUsage {
   projectName: string
   inputTokens: number
   outputTokens: number
+  cachedReadTokens: number
   totalTokens: number
   messageCount: number
 }
@@ -27,6 +29,7 @@ export interface SessionUsage {
   projectName: string
   inputTokens: number
   outputTokens: number
+  cachedReadTokens: number
   totalTokens: number
   messageCount: number
   lastUsedAt: string
@@ -36,6 +39,7 @@ export interface DailyUsage {
   date: string
   inputTokens: number
   outputTokens: number
+  cachedReadTokens: number
   totalTokens: number
   messageCount: number
 }
@@ -44,6 +48,7 @@ export interface ModelUsage {
   modelId: string
   inputTokens: number
   outputTokens: number
+  cachedReadTokens: number
   totalTokens: number
   messageCount: number
 }
@@ -52,6 +57,7 @@ export interface ProviderUsage {
   providerId: string
   inputTokens: number
   outputTokens: number
+  cachedReadTokens: number
   totalTokens: number
   messageCount: number
 }
@@ -61,6 +67,7 @@ export interface ModelProviderUsage {
   providerId: string
   inputTokens: number
   outputTokens: number
+  cachedReadTokens: number
   totalTokens: number
   messageCount: number
 }
@@ -71,5 +78,6 @@ export interface DailyModelUsage {
   providerId: string
   inputTokens: number
   outputTokens: number
+  cachedReadTokens: number
   totalTokens: number
 }

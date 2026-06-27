@@ -184,6 +184,8 @@ export async function executeSingleAgentStep({
 
   context.totalUsage.inputTokens += nextResponse.usage?.inputTokens || 0
   context.totalUsage.outputTokens += nextResponse.usage?.outputTokens || 0
+  context.totalUsage.cachedReadTokens += nextResponse.usage?.cachedReadTokens || 0
+  context.totalUsage.cacheCreationTokens += nextResponse.usage?.cacheCreationTokens || 0
 
   const textLength = nextResponse.text.length
   const callCount = nextResponse.toolCalls?.length || 0

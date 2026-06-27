@@ -78,7 +78,7 @@ function createContext(
     reasoningParts: [],
     reasoningChars: 0,
     reasoningSequence: 0,
-    totalUsage: { inputTokens: 0, outputTokens: 0 },
+    totalUsage: { inputTokens: 0, outputTokens: 0, cachedReadTokens: 0, cacheCreationTokens: 0 },
     messages: [],
     readRangeHistory: [],
     fullReadHistory: new Set(),

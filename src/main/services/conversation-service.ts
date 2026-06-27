@@ -21,6 +21,8 @@ export interface ConversationRow {
   created_at: string
   input_tokens?: number | null
   output_tokens?: number | null
+  cached_read_tokens?: number | null
+  cache_creation_tokens?: number | null
   is_summary?: number | null
   is_archived?: number | null
   is_compacted?: number | null
@@ -38,6 +40,8 @@ export interface SaveMessageInput {
   content: string
   inputTokens?: number
   outputTokens?: number
+  cachedReadTokens?: number
+  cacheCreationTokens?: number
   isSummary?: boolean
   isArchived?: boolean
   durationMs?: number
@@ -81,6 +85,8 @@ export class ConversationService {
     content,
     inputTokens,
     outputTokens,
+    cachedReadTokens,
+    cacheCreationTokens,
     isSummary = false,
     isArchived = false,
     durationMs,
@@ -125,7 +131,7 @@ export class ConversationService {
     const normalizedContent = role === 'assistant' ? sanitizeAssistantOutput(content) : content
     const id = messageId ?? randomUUID()
     db.prepare(
-      'INSERT INTO conversations (id, session_id, project_id, agent_id, role, content, input_tokens, output_tokens, is_summary, is_archived, duration_ms, reasoning, reasoning_parts, attachments, model_id, provider_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)'
+      'INSERT INTO conversations (id, session_id, project_id, agent_id, role, content, input_tokens, output_tokens, cached_read_tokens, cache_creation_tokens, is_summary, is_archived, duration_ms, reasoning, reasoning_parts, attachments, model_id, provider_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)'
     ).run(
       id,
       sessionId,
@@ -135,6 +141,8 @@ export class ConversationService {
       normalizedContent,
       inputTokens ?? null,
       outputTokens ?? null,
+      cachedReadTokens ?? null,
+      cacheCreationTokens ?? null,
       isSummary ? 1 : 0,
       isArchived ? 1 : 0,
       durationMs ?? null,
@@ -162,6 +170,8 @@ export class ConversationService {
     content,
     inputTokens,
     outputTokens,
+    cachedReadTokens,
+    cacheCreationTokens,
     durationMs,
     reasoning,
     reasoningParts,
@@ -180,6 +190,8 @@ export class ConversationService {
         content,
         inputTokens,
         outputTokens,
+        cachedReadTokens,
+        cacheCreationTokens,
         durationMs,
         messageId: assistantId,
         reasoning,

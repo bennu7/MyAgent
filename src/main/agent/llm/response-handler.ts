@@ -92,6 +92,8 @@ export function saveAssistantRunAndEmitEnd(
       content: context.fullResponse,
       inputTokens: context.totalUsage.inputTokens,
       outputTokens: context.totalUsage.outputTokens,
+      cachedReadTokens: context.totalUsage.cachedReadTokens,
+      cacheCreationTokens: context.totalUsage.cacheCreationTokens,
       durationMs: executionDuration,
       reasoning: fullReasoning || undefined,
       reasoningParts: context.reasoningParts,

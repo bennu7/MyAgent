@@ -150,6 +150,21 @@ export default function TokenUsageExpandedModal({
           pointRadius: 3,
           pointHoverRadius: 5,
           borderWidth: 2
+        },
+        {
+          label: 'Cached tokens',
+          data: daily.map((d) => (d as any).cachedReadTokens || 0),
+          borderColor: '#22d3ee',
+          backgroundColor: (context: any) => {
+            const { chart } = context
+            if (!chart.chartArea) return adjustOpacity('#22d3ee', 0.2)
+            return createAreaGradient(chart.ctx, chart.chartArea, '#22d3ee', 0.22)
+          },
+          fill: true,
+          tension: 0.4,
+          pointRadius: 3,
+          pointHoverRadius: 5,
+          borderWidth: 2
         }
       ]
     }),
@@ -712,6 +727,8 @@ export default function TokenUsageExpandedModal({
                       <th className="px-4 py-2.5 text-right font-medium">Requests</th>
                       <th className="px-4 py-2.5 text-right font-medium">Input</th>
                       <th className="px-4 py-2.5 text-right font-medium">Output</th>
+                      <th className="px-4 py-2.5 text-right font-medium">Cached</th>
+                      <th className="px-4 py-2.5 text-right font-medium">Cache %</th>
                       <th className="px-4 py-2.5 text-right font-medium">Total</th>
                     </tr>
                   </thead>
@@ -736,6 +753,14 @@ export default function TokenUsageExpandedModal({
                             </td>
                             <td className="px-4 py-2.5 text-right text-muted-foreground">
                               {formatNumber(m.outputTokens)}
+                            </td>
+                            <td className="px-4 py-2.5 text-right text-muted-foreground text-cyan-400">
+                              {formatNumber(m.cachedReadTokens || 0)}
+                            </td>
+                            <td className="px-4 py-2.5 text-right text-cyan-400 font-medium">
+                              {m.inputTokens > 0
+                                ? `${Math.round(((m.cachedReadTokens || 0) / m.inputTokens) * 100)}%`
+                                : '0%'}
                             </td>
                             <td className="px-4 py-2.5 text-right font-medium text-foreground">
                               {formatNumber(m.totalTokens)}
@@ -763,6 +788,14 @@ export default function TokenUsageExpandedModal({
                             <td className="px-4 py-2.5 text-right text-muted-foreground">
                               {formatNumber(m.outputTokens)}
                             </td>
+                            <td className="px-4 py-2.5 text-right text-muted-foreground text-cyan-400">
+                              {formatNumber(m.cachedReadTokens || 0)}
+                            </td>
+                            <td className="px-4 py-2.5 text-right text-cyan-400 font-medium">
+                              {m.inputTokens > 0
+                                ? `${Math.round(((m.cachedReadTokens || 0) / m.inputTokens) * 100)}%`
+                                : '0%'}
+                            </td>
                             <td className="px-4 py-2.5 text-right font-medium text-foreground">
                               {formatNumber(m.totalTokens)}
                             </td>
@@ -771,7 +804,7 @@ export default function TokenUsageExpandedModal({
                     ) : (
                       <tr>
                         <td
-                          colSpan={6}
+                          colSpan={8}
                           className="px-4 py-6 text-center text-[11px] text-muted-foreground"
                         >
                           No model data yet — send a chat to start tracking
@@ -790,6 +823,8 @@ export default function TokenUsageExpandedModal({
                       <th className="px-4 py-2.5 text-right font-medium">Requests</th>
                       <th className="px-4 py-2.5 text-right font-medium">Input</th>
                       <th className="px-4 py-2.5 text-right font-medium">Output</th>
+                      <th className="px-4 py-2.5 text-right font-medium">Cached</th>
+                      <th className="px-4 py-2.5 text-right font-medium">Cache %</th>
                       <th className="px-4 py-2.5 text-right font-medium">Total</th>
                     </tr>
                   </thead>
@@ -812,6 +847,14 @@ export default function TokenUsageExpandedModal({
                             <td className="px-4 py-2.5 text-right text-muted-foreground">
                               {formatNumber(p.outputTokens)}
                             </td>
+                            <td className="px-4 py-2.5 text-right text-muted-foreground text-cyan-400">
+                              {formatNumber(p.cachedReadTokens || 0)}
+                            </td>
+                            <td className="px-4 py-2.5 text-right text-cyan-400 font-medium">
+                              {p.inputTokens > 0
+                                ? `${Math.round(((p.cachedReadTokens || 0) / p.inputTokens) * 100)}%`
+                                : '0%'}
+                            </td>
                             <td className="px-4 py-2.5 text-right font-medium text-foreground">
                               {formatNumber(p.totalTokens)}
                             </td>
@@ -820,7 +863,7 @@ export default function TokenUsageExpandedModal({
                     ) : (
                       <tr>
                         <td
-                          colSpan={5}
+                          colSpan={7}
                           className="px-4 py-6 text-center text-[11px] text-muted-foreground"
                         >
                           No provider data yet — send a chat to start tracking

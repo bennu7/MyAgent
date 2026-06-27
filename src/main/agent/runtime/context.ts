@@ -104,7 +104,12 @@ export interface AgentExecutionContext {
   /** Monotonically increasing counter for reasoning display IDs. */
   reasoningSequence: number
   /** Total token usage accumulated across all provider calls. */
-  totalUsage: { inputTokens: number; outputTokens: number }
+  totalUsage: {
+    inputTokens: number
+    outputTokens: number
+    cachedReadTokens: number
+    cacheCreationTokens: number
+  }
   /** The accumulated list of message history for the active LLM context. */
   messages: Message[]
   /** History of read line ranges for readFileLines tool redundancy checks. */

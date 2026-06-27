@@ -18,9 +18,10 @@ export function useChatPanelState({ loadHistory }: UseChatPanelStateProps) {
   const sessions = useChatSessionStore((s) => s.sessions)
   const activeSessionId = useChatSessionStore((s) => s.activeSessionId)
   const isSessionsLoaded = useChatSessionStore((s) => s.isLoaded)
-  const activeSessionModel = useChatSessionStore(
-    (state) => state.sessions.find((s) => s.id === state.activeSessionId)?.selected_model
+  const activeSession = useChatSessionStore((state) =>
+    state.sessions.find((s) => s.id === state.activeSessionId)
   )
+  const activeSessionModel = activeSession?.selected_model
   // Select only the active session's messages — avoids re-rendering when other sessions update.
   const messages = useChatSessionStore((s) =>
     s.activeSessionId ? (s.messagesBySession[s.activeSessionId] ?? EMPTY_MESSAGES) : EMPTY_MESSAGES
@@ -73,11 +74,11 @@ export function useChatPanelState({ loadHistory }: UseChatPanelStateProps) {
   )
 
   // Sync active session's model to settings store or initialize it.
-  // Guard behind isSessionsLoaded: without it, activeSessionModel is undefined on first
-  // render and the else-branch would overwrite the session's saved model with the stale
-  // global default from persisted settings.
+  // Guard behind isSessionsLoaded and activeSession presence: without it, activeSessionModel is
+  // undefined during transitions and the else-branch would overwrite the session's saved model
+  // with the stale global default from persisted settings.
   useEffect(() => {
-    if (!activeSessionId || !isSessionsLoaded) return
+    if (!activeSessionId || !isSessionsLoaded || !activeSession) return
     if (activeSessionModel) {
       if (selectedModel !== activeSessionModel) {
         setSelectedModel(activeSessionModel)
@@ -86,7 +87,14 @@ export function useChatPanelState({ loadHistory }: UseChatPanelStateProps) {
       // Session has no saved model yet — initialize it with the current global model
       useChatSessionStore.getState().updateSessionModel(activeSessionId, selectedModel)
     }
-  }, [activeSessionId, activeSessionModel, isSessionsLoaded, selectedModel, setSelectedModel])
+  }, [
+    activeSessionId,
+    activeSessionModel,
+    isSessionsLoaded,
+    selectedModel,
+    setSelectedModel,
+    activeSession
+  ])
 
   // Load the latest page only when the active session changes.
   useEffect(() => {
@@ -116,7 +124,8 @@ export function useChatPanelState({ loadHistory }: UseChatPanelStateProps) {
           if (lastAssistantMsg) {
             setLastTokenUsage(activeSessionId, {
               inputTokens: lastAssistantMsg.inputTokens!,
-              outputTokens: lastAssistantMsg.outputTokens!
+              outputTokens: lastAssistantMsg.outputTokens!,
+              cachedReadTokens: lastAssistantMsg.cachedReadTokens
             })
           } else {
             setLastTokenUsage(activeSessionId, null)
@@ -142,7 +151,8 @@ export function useChatPanelState({ loadHistory }: UseChatPanelStateProps) {
         if (lastAssistantMsg) {
           setLastTokenUsage(activeSessionId, {
             inputTokens: lastAssistantMsg.inputTokens!,
-            outputTokens: lastAssistantMsg.outputTokens!
+            outputTokens: lastAssistantMsg.outputTokens!,
+            cachedReadTokens: lastAssistantMsg.cachedReadTokens
           })
         } else {
           setLastTokenUsage(activeSessionId, null)

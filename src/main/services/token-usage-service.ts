@@ -10,6 +10,7 @@ export interface TokenUsageFilters {
 export interface TokenUsageSummary {
   inputTokens: number
   outputTokens: number
+  cachedReadTokens: number
   totalTokens: number
   messageCount: number
   sessionCount: number
@@ -21,6 +22,7 @@ export interface ProjectTokenUsage {
   projectName: string
   inputTokens: number
   outputTokens: number
+  cachedReadTokens: number
   totalTokens: number
   messageCount: number
 }
@@ -32,6 +34,7 @@ export interface SessionTokenUsage {
   projectName: string
   inputTokens: number
   outputTokens: number
+  cachedReadTokens: number
   totalTokens: number
   messageCount: number
   lastUsedAt: string
@@ -41,6 +44,7 @@ export interface DailyTokenUsage {
   date: string
   inputTokens: number
   outputTokens: number
+  cachedReadTokens: number
   totalTokens: number
   messageCount: number
 }
@@ -49,6 +53,7 @@ export interface ModelTokenUsage {
   modelId: string
   inputTokens: number
   outputTokens: number
+  cachedReadTokens: number
   totalTokens: number
   messageCount: number
 }
@@ -57,6 +62,7 @@ export interface ProviderTokenUsage {
   providerId: string
   inputTokens: number
   outputTokens: number
+  cachedReadTokens: number
   totalTokens: number
   messageCount: number
 }
@@ -66,6 +72,7 @@ export interface ModelProviderTokenUsage {
   providerId: string
   inputTokens: number
   outputTokens: number
+  cachedReadTokens: number
   totalTokens: number
   messageCount: number
 }
@@ -76,6 +83,7 @@ export interface DailyModelTokenUsage {
   providerId: string
   inputTokens: number
   outputTokens: number
+  cachedReadTokens: number
   totalTokens: number
 }
 
@@ -114,6 +122,7 @@ export class TokenUsageService {
         `SELECT
           COALESCE(SUM(c.input_tokens), 0) AS input_tokens,
           COALESCE(SUM(c.output_tokens), 0) AS output_tokens,
+          COALESCE(SUM(c.cached_read_tokens), 0) AS cached_read_tokens,
           COUNT(*) AS message_count,
           COUNT(DISTINCT c.session_id) AS session_count,
           COUNT(DISTINCT c.project_id) AS project_count
@@ -123,6 +132,7 @@ export class TokenUsageService {
       .get(...params) as {
       input_tokens: number
       output_tokens: number
+      cached_read_tokens: number
       message_count: number
       session_count: number
       project_count: number
@@ -131,6 +141,7 @@ export class TokenUsageService {
     return {
       inputTokens: Number(row.input_tokens),
       outputTokens: Number(row.output_tokens),
+      cachedReadTokens: Number(row.cached_read_tokens),
       totalTokens: Number(row.input_tokens) + Number(row.output_tokens),
       messageCount: Number(row.message_count),
       sessionCount: Number(row.session_count),
@@ -147,6 +158,7 @@ export class TokenUsageService {
           p.name AS project_name,
           COALESCE(SUM(c.input_tokens), 0) AS input_tokens,
           COALESCE(SUM(c.output_tokens), 0) AS output_tokens,
+          COALESCE(SUM(c.cached_read_tokens), 0) AS cached_read_tokens,
           COUNT(*) AS message_count
         FROM conversations c
         JOIN projects p ON p.id = c.project_id
@@ -159,6 +171,7 @@ export class TokenUsageService {
       project_name: string
       input_tokens: number
       output_tokens: number
+      cached_read_tokens: number
       message_count: number
     }>
 
@@ -167,6 +180,7 @@ export class TokenUsageService {
       projectName: r.project_name,
       inputTokens: Number(r.input_tokens),
       outputTokens: Number(r.output_tokens),
+      cachedReadTokens: Number(r.cached_read_tokens),
       totalTokens: Number(r.input_tokens) + Number(r.output_tokens),
       messageCount: Number(r.message_count)
     }))
@@ -184,6 +198,7 @@ export class TokenUsageService {
           p.name AS project_name,
           COALESCE(SUM(c.input_tokens), 0) AS input_tokens,
           COALESCE(SUM(c.output_tokens), 0) AS output_tokens,
+          COALESCE(SUM(c.cached_read_tokens), 0) AS cached_read_tokens,
           COUNT(*) AS message_count,
           MAX(c.created_at) AS last_used_at
         FROM conversations c
@@ -201,6 +216,7 @@ export class TokenUsageService {
       project_name: string
       input_tokens: number
       output_tokens: number
+      cached_read_tokens: number
       message_count: number
       last_used_at: string
     }>
@@ -212,6 +228,7 @@ export class TokenUsageService {
       projectName: r.project_name,
       inputTokens: Number(r.input_tokens),
       outputTokens: Number(r.output_tokens),
+      cachedReadTokens: Number(r.cached_read_tokens),
       totalTokens: Number(r.input_tokens) + Number(r.output_tokens),
       messageCount: Number(r.message_count),
       lastUsedAt: r.last_used_at
@@ -226,6 +243,7 @@ export class TokenUsageService {
           c.model_id,
           COALESCE(SUM(c.input_tokens), 0) AS input_tokens,
           COALESCE(SUM(c.output_tokens), 0) AS output_tokens,
+          COALESCE(SUM(c.cached_read_tokens), 0) AS cached_read_tokens,
           COUNT(*) AS message_count
         FROM conversations c
         WHERE ${clause} AND c.model_id IS NOT NULL
@@ -236,6 +254,7 @@ export class TokenUsageService {
       model_id: string
       input_tokens: number
       output_tokens: number
+      cached_read_tokens: number
       message_count: number
     }>
 
@@ -243,6 +262,7 @@ export class TokenUsageService {
       modelId: r.model_id,
       inputTokens: Number(r.input_tokens),
       outputTokens: Number(r.output_tokens),
+      cachedReadTokens: Number(r.cached_read_tokens),
       totalTokens: Number(r.input_tokens) + Number(r.output_tokens),
       messageCount: Number(r.message_count)
     }))
@@ -256,6 +276,7 @@ export class TokenUsageService {
           c.provider_id,
           COALESCE(SUM(c.input_tokens), 0) AS input_tokens,
           COALESCE(SUM(c.output_tokens), 0) AS output_tokens,
+          COALESCE(SUM(c.cached_read_tokens), 0) AS cached_read_tokens,
           COUNT(*) AS message_count
         FROM conversations c
         WHERE ${clause} AND c.provider_id IS NOT NULL
@@ -266,6 +287,7 @@ export class TokenUsageService {
       provider_id: string
       input_tokens: number
       output_tokens: number
+      cached_read_tokens: number
       message_count: number
     }>
 
@@ -273,6 +295,7 @@ export class TokenUsageService {
       providerId: r.provider_id,
       inputTokens: Number(r.input_tokens),
       outputTokens: Number(r.output_tokens),
+      cachedReadTokens: Number(r.cached_read_tokens),
       totalTokens: Number(r.input_tokens) + Number(r.output_tokens),
       messageCount: Number(r.message_count)
     }))
@@ -288,6 +311,7 @@ export class TokenUsageService {
           c.provider_id,
           COALESCE(SUM(c.input_tokens), 0) AS input_tokens,
           COALESCE(SUM(c.output_tokens), 0) AS output_tokens,
+          COALESCE(SUM(c.cached_read_tokens), 0) AS cached_read_tokens,
           COUNT(*) AS message_count
         FROM conversations c
         WHERE ${clause} AND c.model_id IS NOT NULL AND c.provider_id IS NOT NULL
@@ -300,6 +324,7 @@ export class TokenUsageService {
       provider_id: string
       input_tokens: number
       output_tokens: number
+      cached_read_tokens: number
       message_count: number
     }>
 
@@ -308,6 +333,7 @@ export class TokenUsageService {
       providerId: r.provider_id,
       inputTokens: Number(r.input_tokens),
       outputTokens: Number(r.output_tokens),
+      cachedReadTokens: Number(r.cached_read_tokens),
       totalTokens: Number(r.input_tokens) + Number(r.output_tokens),
       messageCount: Number(r.message_count)
     }))
@@ -343,7 +369,8 @@ export class TokenUsageService {
           c.model_id,
           COALESCE(c.provider_id, '') AS provider_id,
           COALESCE(SUM(c.input_tokens), 0) AS input_tokens,
-          COALESCE(SUM(c.output_tokens), 0) AS output_tokens
+          COALESCE(SUM(c.output_tokens), 0) AS output_tokens,
+          COALESCE(SUM(c.cached_read_tokens), 0) AS cached_read_tokens
         FROM conversations c
         WHERE ${clause} AND c.model_id IS NOT NULL
         GROUP BY date, c.model_id, c.provider_id
@@ -356,6 +383,7 @@ export class TokenUsageService {
       provider_id: string
       input_tokens: number
       output_tokens: number
+      cached_read_tokens: number
     }>
 
     return rows.map((r) => ({
@@ -364,6 +392,7 @@ export class TokenUsageService {
       providerId: r.provider_id,
       inputTokens: Number(r.input_tokens),
       outputTokens: Number(r.output_tokens),
+      cachedReadTokens: Number(r.cached_read_tokens),
       totalTokens: Number(r.input_tokens) + Number(r.output_tokens)
     }))
   }
@@ -389,6 +418,7 @@ export class TokenUsageService {
           ${dateBucket} AS date,
           COALESCE(SUM(c.input_tokens), 0) AS input_tokens,
           COALESCE(SUM(c.output_tokens), 0) AS output_tokens,
+          COALESCE(SUM(c.cached_read_tokens), 0) AS cached_read_tokens,
           COUNT(*) AS message_count
         FROM conversations c
         WHERE ${clause}
@@ -399,6 +429,7 @@ export class TokenUsageService {
       date: string
       input_tokens: number
       output_tokens: number
+      cached_read_tokens: number
       message_count: number
     }>
 
@@ -406,6 +437,7 @@ export class TokenUsageService {
       date: r.date,
       inputTokens: Number(r.input_tokens),
       outputTokens: Number(r.output_tokens),
+      cachedReadTokens: Number(r.cached_read_tokens),
       totalTokens: Number(r.input_tokens) + Number(r.output_tokens),
       messageCount: Number(r.message_count)
     }))

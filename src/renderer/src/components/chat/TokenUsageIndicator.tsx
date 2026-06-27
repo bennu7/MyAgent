@@ -3,7 +3,7 @@ import { useState } from 'react'
 interface Props {
   modelName: string
   availableModels: any[]
-  usage: { inputTokens: number; outputTokens: number } | null
+  usage: { inputTokens: number; outputTokens: number; cachedReadTokens?: number } | null
   sessionBase: {
     baseTokens: number
     contextLimit: number
@@ -105,6 +105,10 @@ export default function TokenUsageIndicator({
   const outputPct = (maxOutputLimit / contextWindow) * 100
   const effectiveOutputPct = Math.min(outputPct, 100 - inputPct)
 
+  const cachedReadTokens = Math.min(usage?.cachedReadTokens || 0, totalInputTokens)
+  const cachedPct = Math.min(100, Math.max(0, (cachedReadTokens / contextWindow) * 100))
+  const nonCachedInputPct = Math.max(0, inputPct - cachedPct)
+
   let strokeColor = '#10b981'
   if (percentage > 80) {
     strokeColor = '#ef4444'
@@ -164,10 +168,17 @@ export default function TokenUsageIndicator({
 
           {/* Segmented Progress Bar Horizontal */}
           <div className="w-full h-1.5 rounded-full bg-muted/20 overflow-hidden flex mt-1">
+            {cachedReadTokens > 0 && (
+              <div
+                className="h-full bg-cyan-500 transition-all duration-300"
+                style={{ width: `${cachedPct}%` }}
+                title={`Cached Input: ${cachedPct.toFixed(1)}%`}
+              />
+            )}
             <div
               className="h-full bg-emerald-500 transition-all duration-300"
-              style={{ width: `${inputPct}%` }}
-              title={`Input: ${inputPct.toFixed(1)}%`}
+              style={{ width: `${nonCachedInputPct}%` }}
+              title={`New Input: ${nonCachedInputPct.toFixed(1)}%`}
             />
             <div
               className="h-full bg-amber-500 transition-all duration-300"
@@ -177,10 +188,16 @@ export default function TokenUsageIndicator({
           </div>
 
           {/* Legenda Segmented Bar */}
-          <div className="flex justify-between items-center text-[9px] mt-0.5 text-muted-foreground">
+          <div className="flex justify-between items-center text-[9px] mt-0.5 text-muted-foreground flex-wrap gap-x-2">
+            {cachedReadTokens > 0 && (
+              <span className="flex items-center gap-1">
+                <span className="w-1.5 h-1.5 rounded-full bg-cyan-500" />
+                Cached: {cachedPct.toFixed(0)}%
+              </span>
+            )}
             <span className="flex items-center gap-1">
               <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
-              Input: {inputPct.toFixed(0)}%
+              New Input: {nonCachedInputPct.toFixed(0)}%
             </span>
             <span className="flex items-center gap-1">
               <span className="w-1.5 h-1.5 rounded-full bg-amber-500" />
@@ -194,7 +211,12 @@ export default function TokenUsageIndicator({
             <div className="flex justify-between">
               <span className="text-muted-foreground">Session Base:</span>
               <span className="font-medium">
-                {formatNum(sessionBase?.baseTokens || usage?.inputTokens || 0)} tkn
+                {formatNum(
+                  sessionBase?.baseTokens !== undefined
+                    ? sessionBase.baseTokens
+                    : Math.min(usage?.inputTokens || 0, contextWindow)
+                )}{' '}
+                tkn
               </span>
             </div>
             <div className="flex justify-between">
@@ -205,6 +227,14 @@ export default function TokenUsageIndicator({
               <div className="flex justify-between">
                 <span className="text-muted-foreground">Last Response:</span>
                 <span className="font-medium">{formatNum(usage.outputTokens)} tkn</span>
+              </div>
+            )}
+            {cachedReadTokens > 0 && (
+              <div className="flex justify-between text-cyan-400">
+                <span className="flex items-center gap-1 font-medium">
+                  <span>⚡ Cached:</span>
+                </span>
+                <span className="font-semibold">{formatNum(cachedReadTokens)} tkn</span>
               </div>
             )}
             {sessionBase && (

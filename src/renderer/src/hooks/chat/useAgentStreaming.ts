@@ -233,7 +233,12 @@ export function useAgentStreaming({
       async (data: {
         messageId: string
         assistantId?: string
-        usage?: { inputTokens: number; outputTokens: number }
+        usage?: {
+          inputTokens: number
+          outputTokens: number
+          cachedReadTokens?: number
+          cacheCreationTokens?: number
+        }
         durationMs?: number
         stoppedReason?:
           | 'completed'
@@ -271,7 +276,8 @@ export function useAgentStreaming({
           if (data.usage) {
             setLastTokenUsage(sid, {
               inputTokens: data.usage.inputTokens,
-              outputTokens: data.usage.outputTokens
+              outputTokens: data.usage.outputTokens,
+              cachedReadTokens: data.usage.cachedReadTokens
             })
           }
 
