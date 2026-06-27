@@ -88,9 +88,10 @@ class AgentRuntime {
         throw new Error(`No provider found for model: ${selectedModel}`)
       }
 
-      const cleanModel = typeof providerGateway.cleanModelId === 'function'
-        ? providerGateway.cleanModelId(selectedModel)
-        : selectedModel
+      const cleanModel =
+        typeof providerGateway.cleanModelId === 'function'
+          ? providerGateway.cleanModelId(selectedModel)
+          : selectedModel
 
       // ── 0. Load models ─────────
       const availableModels = await loadAvailableModels()
