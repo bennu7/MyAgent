@@ -173,7 +173,7 @@ export default function CustomModelsSection({ provider }: Props): React.JSX.Elem
           : `Manage Manual ${provider === 'opencode' ? 'OpenCode' : 'OpenRouter'} Models`}
       </h3>
 
-      <div className="space-y-3 p-3.5 rounded-xl bg-background border border-border">
+      <div className="space-y-3 p-3.5 rounded-2xl bg-background border border-border">
         <div>
           <label className="block text-[10px] font-medium text-muted-foreground mb-1">
             Model ID{' '}
@@ -193,7 +193,7 @@ export default function CustomModelsSection({ provider }: Props): React.JSX.Elem
                   ? 'e.g., deepseek/deepseek-v4-flash:free'
                   : 'e.g., deepseek/deepseek-chat'
             }
-            className={`w-full px-3 py-1.5 rounded-lg bg-muted border border-border text-foreground placeholder-muted-foreground focus:outline-none focus:border-accent transition-colors text-xs ${
+            className={`w-full px-3 py-1.5 rounded-lg bg-muted border border-border text-foreground placeholder-muted-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-background focus:border-accent transition-colors text-xs ${
               editingModelId ? 'opacity-60 cursor-not-allowed' : ''
             }`}
           />
@@ -214,7 +214,7 @@ export default function CustomModelsSection({ provider }: Props): React.JSX.Elem
                   ? 'e.g., DeepSeek V4 Flash'
                   : 'e.g., DeepSeek Chat Custom'
             }
-            className="w-full px-3 py-1.5 rounded-lg bg-muted border border-border text-foreground placeholder-muted-foreground focus:outline-none focus:border-accent transition-colors text-xs"
+            className="w-full px-3 py-1.5 rounded-lg bg-muted border border-border text-foreground placeholder-muted-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-background focus:border-accent transition-colors text-xs"
           />
         </div>
 
@@ -229,7 +229,7 @@ export default function CustomModelsSection({ provider }: Props): React.JSX.Elem
             value={contextWindow}
             onChange={(e) => setContextWindow(Math.max(4096, parseInt(e.target.value, 10) || 0))}
             placeholder="e.g., 128000"
-            className="w-full px-3 py-1.5 rounded-lg bg-muted border border-border text-foreground placeholder-muted-foreground focus:outline-none focus:border-accent transition-colors text-xs"
+            className="w-full px-3 py-1.5 rounded-lg bg-muted border border-border text-foreground placeholder-muted-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-background focus:border-accent transition-colors text-xs"
           />
         </div>
 
@@ -241,7 +241,7 @@ export default function CustomModelsSection({ provider }: Props): React.JSX.Elem
             <select
               value={newModelProvider}
               onChange={(e) => setNewModelProvider(e.target.value)}
-              className="w-full px-3 py-1.5 rounded-lg bg-muted border border-border text-foreground focus:outline-none focus:border-accent transition-colors text-xs"
+              className="w-full px-3 py-1.5 rounded-lg bg-muted border border-border text-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-background focus:border-accent transition-colors text-xs"
             >
               <option value="agentrouter">AgentRouter</option>
               <option value="openai">OpenAI</option>
@@ -273,12 +273,13 @@ export default function CustomModelsSection({ provider }: Props): React.JSX.Elem
 
         {error && (
           <p className="text-xs text-destructive flex items-center gap-1.5">
-            <AlertCircle className="w-3.5 h-3.5" /> {error}
+            <AlertCircle strokeWidth={1.5} className="w-3.5 h-3.5" /> {error}
           </p>
         )}
         {saved && (
           <p className="text-xs text-green-500 flex items-center gap-1.5">
-            <Check className="w-3.5 h-3.5" /> {editingModelId ? 'Model updated' : 'Model added'}
+            <Check strokeWidth={1.5} className="w-3.5 h-3.5" />{' '}
+            {editingModelId ? 'Model updated' : 'Model added'}
           </p>
         )}
 
@@ -286,13 +287,13 @@ export default function CustomModelsSection({ provider }: Props): React.JSX.Elem
           <div className="flex gap-2">
             <button
               onClick={handleUpdateCustomModel}
-              className="flex-1 px-3 py-1.5 rounded-lg bg-accent hover:bg-accent/80 text-accent-foreground font-medium transition-colors text-xs cursor-pointer"
+              className="flex-1 px-3 py-1.5 rounded-lg bg-accent hover:bg-accent/80 text-accent-foreground font-medium transition-all duration-150 active:scale-[0.98] text-xs cursor-pointer"
             >
               Update Model
             </button>
             <button
               onClick={handleCancelEdit}
-              className="px-3 py-1.5 rounded-lg bg-muted hover:bg-muted/80 text-foreground font-medium border border-border transition-colors text-xs cursor-pointer"
+              className="px-3 py-1.5 rounded-lg bg-muted hover:bg-muted/80 text-foreground font-medium border border-border transition-all duration-150 active:scale-[0.98] text-xs cursor-pointer"
             >
               Cancel
             </button>
@@ -300,7 +301,7 @@ export default function CustomModelsSection({ provider }: Props): React.JSX.Elem
         ) : (
           <button
             onClick={handleAddCustomModel}
-            className="w-full px-3 py-1.5 rounded-lg bg-accent hover:bg-accent/80 text-accent-foreground font-medium transition-colors text-xs cursor-pointer"
+            className="w-full px-3 py-1.5 rounded-lg bg-accent hover:bg-accent/80 text-accent-foreground font-medium transition-all duration-150 active:scale-[0.98] text-xs cursor-pointer"
           >
             Add Model
           </button>
@@ -351,13 +352,13 @@ export default function CustomModelsSection({ provider }: Props): React.JSX.Elem
                 <div className="ml-2 flex items-center gap-1.5 flex-shrink-0">
                   <button
                     onClick={() => handleStartEdit(model)}
-                    className="px-2 py-1 rounded text-[10px] bg-accent/10 text-accent hover:bg-accent/20 transition-colors cursor-pointer"
+                    className="px-2 py-1 rounded text-[10px] bg-accent/10 text-accent hover:bg-accent/20 transition-all duration-150 active:scale-[0.98] cursor-pointer"
                   >
                     Edit
                   </button>
                   <button
                     onClick={() => handleRemoveCustomModel(model.model_id)}
-                    className="px-2 py-1 rounded text-[10px] bg-destructive/10 text-destructive hover:bg-destructive/20 transition-colors cursor-pointer"
+                    className="px-2 py-1 rounded text-[10px] bg-destructive/10 text-destructive hover:bg-destructive/20 transition-all duration-150 active:scale-[0.98] cursor-pointer"
                   >
                     Delete
                   </button>

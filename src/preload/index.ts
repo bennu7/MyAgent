@@ -228,7 +228,9 @@ const api = {
       archivedCount?: number
     }> => ipcRenderer.invoke('conversation:compact', params),
     getToolCalls: (conversationId: string, messageId: string) =>
-      ipcRenderer.invoke('conversation:getToolCalls', { conversationId, messageId })
+      ipcRenderer.invoke('conversation:getToolCalls', { conversationId, messageId }),
+    getLastModelUsage: (params: { sessionId: string; modelId: string }) =>
+      ipcRenderer.invoke('conversation:getLastModelUsage', params)
   },
   chatSession: {
     list: (projectId: string) => ipcRenderer.invoke('chat-session:list', { projectId }),

@@ -35,6 +35,11 @@ export function registerConversationIpcHandlers(deps: RegisterConversationIpcHan
     }
   )
 
+  ipcMain.handle('conversation:getLastModelUsage', async (_, { sessionId, modelId }) => {
+    if (!sessionId || !modelId) return null
+    return conversationService.getLastModelUsage({ sessionId, modelId })
+  })
+
   ipcMain.handle('conversation:search', async (_, { sessionId, query, limit = 200 }) => {
     if (!sessionId || typeof query !== 'string' || !query.trim()) return []
     return conversationService.searchConversations({ sessionId, query, limit })

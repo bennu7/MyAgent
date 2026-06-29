@@ -345,15 +345,17 @@ export default function CustomProvidersSection(): React.JSX.Element {
                   <div className="ml-2 flex items-center gap-1.5 flex-shrink-0">
                     <button
                       onClick={() => handleStartEdit(provider)}
-                      className="px-2 py-1 rounded text-[10px] bg-accent/10 text-accent hover:bg-accent/20 transition-colors cursor-pointer"
+                      aria-label={`Edit ${provider.name}`}
+                      className="px-2 py-1 rounded text-[10px] bg-accent/10 text-accent hover:bg-accent/20 transition-all duration-150 active:scale-[0.98] cursor-pointer"
                     >
-                      <Pencil className="w-3 h-3" />
+                      <Pencil strokeWidth={1.5} className="w-3 h-3" />
                     </button>
                     <button
                       onClick={() => handleRemove(provider.id)}
-                      className="px-2 py-1 rounded text-[10px] bg-destructive/10 text-destructive hover:bg-destructive/20 transition-colors cursor-pointer"
+                      aria-label={`Delete ${provider.name}`}
+                      className="px-2 py-1 rounded text-[10px] bg-destructive/10 text-destructive hover:bg-destructive/20 transition-all duration-150 active:scale-[0.98] cursor-pointer"
                     >
-                      <Trash2 className="w-3 h-3" />
+                      <Trash2 strokeWidth={1.5} className="w-3 h-3" />
                     </button>
                   </div>
                 </div>
@@ -373,7 +375,7 @@ export default function CustomProvidersSection(): React.JSX.Element {
         Together, Ollama, LM Studio, DeepSeek, dll.).
       </p>
 
-      <div className="space-y-3.5 p-4 rounded-xl bg-background border border-border">
+      <div className="space-y-3.5 p-4 rounded-2xl bg-background border border-border">
         {/* Row 1: Name & Base URL */}
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
           <div>
@@ -385,7 +387,7 @@ export default function CustomProvidersSection(): React.JSX.Element {
               value={newName}
               onChange={(e) => setNewName(e.target.value)}
               placeholder="e.g., Groq, Ollama Local"
-              className="w-full px-3 py-1.5 rounded-lg bg-muted border border-border text-foreground placeholder-muted-foreground focus:outline-none focus:border-accent transition-colors text-xs"
+              className="w-full px-3 py-1.5 rounded-lg bg-muted border border-border text-foreground placeholder-muted-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-background focus:border-accent transition-colors text-xs"
             />
           </div>
 
@@ -398,7 +400,7 @@ export default function CustomProvidersSection(): React.JSX.Element {
               value={newBaseUrl}
               onChange={(e) => setNewBaseUrl(e.target.value)}
               placeholder="e.g., https://api.groq.com/openai/v1"
-              className="w-full px-3 py-1.5 rounded-lg bg-muted border border-border text-foreground placeholder-muted-foreground focus:outline-none focus:border-accent transition-colors text-xs"
+              className="w-full px-3 py-1.5 rounded-lg bg-muted border border-border text-foreground placeholder-muted-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-background focus:border-accent transition-colors text-xs"
             />
           </div>
         </div>
@@ -414,15 +416,20 @@ export default function CustomProvidersSection(): React.JSX.Element {
               value={newApiKey}
               onChange={(e) => setNewApiKey(e.target.value)}
               placeholder="Enter API key (use 'ollama' or 'no-key' for local servers)..."
-              className="w-full px-3 py-2 pr-10 rounded-lg bg-muted border border-border text-foreground placeholder-muted-foreground focus:outline-none focus:border-accent transition-colors text-xs font-mono"
+              className="w-full px-3 py-2 pr-10 rounded-lg bg-muted border border-border text-foreground placeholder-muted-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-background focus:border-accent transition-colors text-xs font-mono"
             />
             <button
               type="button"
               onClick={() => setShowKey(!showKey)}
+              aria-label={showKey ? 'Hide API key' : 'Show API key'}
               className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-muted-foreground hover:text-foreground transition-colors"
               title={showKey ? 'Hide' : 'Show'}
             >
-              {showKey ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+              {showKey ? (
+                <EyeOff strokeWidth={1.5} className="w-3.5 h-3.5" />
+              ) : (
+                <Eye strokeWidth={1.5} className="w-3.5 h-3.5" />
+              )}
             </button>
           </div>
         </div>
@@ -442,7 +449,7 @@ export default function CustomProvidersSection(): React.JSX.Element {
                   value={tempModelId}
                   onChange={(e) => setTempModelId(e.target.value)}
                   placeholder="e.g., deepseek-chat, llama3"
-                  className="w-full px-2 py-1 rounded bg-muted border border-border text-foreground text-xs focus:outline-none focus:border-accent"
+                  className="w-full px-2 py-1 rounded bg-muted border border-border text-foreground text-xs focus:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-background focus:border-accent"
                 />
               </div>
               <div>
@@ -454,7 +461,7 @@ export default function CustomProvidersSection(): React.JSX.Element {
                   value={tempDisplayName}
                   onChange={(e) => setTempDisplayName(e.target.value)}
                   placeholder="e.g., DeepSeek Chat"
-                  className="w-full px-2 py-1 rounded bg-muted border border-border text-foreground text-xs focus:outline-none focus:border-accent"
+                  className="w-full px-2 py-1 rounded bg-muted border border-border text-foreground text-xs focus:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-background focus:border-accent"
                 />
               </div>
             </div>
@@ -477,7 +484,7 @@ export default function CustomProvidersSection(): React.JSX.Element {
                     type="number"
                     value={tempContextWindow}
                     onChange={(e) => setTempContextWindow(parseInt(e.target.value) || 0)}
-                    className="w-20 px-1.5 py-0.5 rounded bg-muted border border-border text-foreground text-[10px] focus:outline-none focus:border-accent font-mono"
+                    className="w-20 px-1.5 py-0.5 rounded bg-muted border border-border text-foreground text-[10px] focus:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-background focus:border-accent font-mono"
                   />
                 </div>
               </div>
@@ -485,9 +492,9 @@ export default function CustomProvidersSection(): React.JSX.Element {
               <button
                 type="button"
                 onClick={handleAddModel}
-                className="px-2.5 py-1 rounded bg-accent/15 hover:bg-accent/25 text-accent font-semibold transition-colors text-[10px] cursor-pointer flex items-center gap-1"
+                className="px-2.5 py-1 rounded bg-accent/15 hover:bg-accent/25 text-accent font-semibold transition-all duration-150 active:scale-[0.98] text-[10px] cursor-pointer flex items-center gap-1"
               >
-                <Plus className="w-3 h-3" /> Add Model
+                <Plus strokeWidth={1.5} className="w-3 h-3" /> Add Model
               </button>
             </div>
           </div>
@@ -517,29 +524,42 @@ export default function CustomProvidersSection(): React.JSX.Element {
                   <button
                     type="button"
                     onClick={() => handleRemoveModelFromList(m.modelId)}
-                    className="text-destructive hover:text-destructive/80 p-1 rounded hover:bg-destructive/10 transition-colors cursor-pointer shrink-0"
+                    aria-label={`Remove ${m.displayName} from list`}
+                    className="text-destructive hover:text-destructive/80 p-1 rounded hover:bg-destructive/10 transition-all duration-150 active:scale-[0.98] cursor-pointer shrink-0"
                   >
-                    <Trash2 className="w-3.5 h-3.5" />
+                    <Trash2 strokeWidth={1.5} className="w-3.5 h-3.5" />
                   </button>
                 </div>
               ))}
             </div>
           ) : (
-            <p className="text-[10px] text-muted-foreground italic text-center py-2 bg-muted/20 rounded border border-dashed border-border/50">
-              No models configured. Add at least one model configuration above.
-            </p>
+            <div
+              className="flex flex-col items-center justify-center gap-1.5 py-4 px-3 rounded-lg bg-muted/20 border border-dashed border-border/50 text-center"
+              role="status"
+            >
+              <Plus
+                strokeWidth={1.5}
+                className="w-5 h-5 text-muted-foreground/50"
+                aria-hidden="true"
+              />
+              <p className="text-[11px] font-medium text-foreground">No models yet</p>
+              <p className="text-[10px] text-muted-foreground">
+                Add at least one model above to enable this provider.
+              </p>
+            </div>
           )}
         </div>
 
         {/* Feedback messages */}
         {error && (
           <p className="text-xs text-destructive flex items-center gap-1.5">
-            <AlertCircle className="w-3.5 h-3.5" /> {error}
+            <AlertCircle strokeWidth={1.5} className="w-3.5 h-3.5" /> {error}
           </p>
         )}
         {saved && (
           <p className="text-xs text-green-500 flex items-center gap-1.5">
-            <Check className="w-3.5 h-3.5" /> {editingId ? 'Provider updated' : 'Provider added'}
+            <Check strokeWidth={1.5} className="w-3.5 h-3.5" />{' '}
+            {editingId ? 'Provider updated' : 'Provider added'}
           </p>
         )}
         {testResult && (
@@ -549,9 +569,9 @@ export default function CustomProvidersSection(): React.JSX.Element {
             }`}
           >
             {testResult.success ? (
-              <Check className="w-3.5 h-3.5" />
+              <Check strokeWidth={1.5} className="w-3.5 h-3.5" />
             ) : (
-              <AlertCircle className="w-3.5 h-3.5" />
+              <AlertCircle strokeWidth={1.5} className="w-3.5 h-3.5" />
             )}
             {testResult.message}
           </p>
@@ -563,13 +583,13 @@ export default function CustomProvidersSection(): React.JSX.Element {
             <>
               <button
                 onClick={handleUpdate}
-                className="flex-1 px-3 py-1.5 rounded-lg bg-accent hover:bg-accent/80 text-accent-foreground font-medium transition-colors text-xs cursor-pointer"
+                className="flex-1 px-3 py-1.5 rounded-lg bg-accent hover:bg-accent/80 text-accent-foreground font-medium transition-all duration-150 active:scale-[0.98] text-xs cursor-pointer"
               >
                 Update Provider
               </button>
               <button
                 onClick={resetForm}
-                className="px-3 py-1.5 rounded-lg bg-muted hover:bg-muted/80 text-foreground font-medium border border-border transition-colors text-xs cursor-pointer"
+                className="px-3 py-1.5 rounded-lg bg-muted hover:bg-muted/80 text-foreground font-medium border border-border transition-all duration-150 active:scale-[0.98] text-xs cursor-pointer"
               >
                 Cancel
               </button>
@@ -577,7 +597,7 @@ export default function CustomProvidersSection(): React.JSX.Element {
           ) : (
             <button
               onClick={handleAdd}
-              className="flex-1 px-3 py-1.5 rounded-lg bg-accent hover:bg-accent/80 text-accent-foreground font-medium transition-colors text-xs cursor-pointer"
+              className="flex-1 px-3 py-1.5 rounded-lg bg-accent hover:bg-accent/80 text-accent-foreground font-medium transition-all duration-150 active:scale-[0.98] text-xs cursor-pointer"
             >
               Add Provider
             </button>
@@ -585,12 +605,12 @@ export default function CustomProvidersSection(): React.JSX.Element {
           <button
             onClick={handleTestKey}
             disabled={testing}
-            className="px-3 py-1.5 rounded-lg bg-muted hover:bg-muted/80 text-foreground font-medium border border-border transition-colors text-xs cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-1.5"
+            className="px-3 py-1.5 rounded-lg bg-muted hover:bg-muted/80 text-foreground font-medium border border-border transition-all duration-150 active:scale-[0.98] text-xs cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-1.5"
           >
             {testing ? (
               <span className="w-3 h-3 rounded-full border-2 border-foreground border-t-transparent animate-spin" />
             ) : (
-              <Zap className="w-3 h-3" />
+              <Zap strokeWidth={1.5} className="w-3 h-3" />
             )}
             Test Connection
           </button>

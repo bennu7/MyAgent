@@ -9,9 +9,6 @@ const AI_PROVIDERS = [
   { id: 'opencode', name: 'OpenCode' },
   { id: 'openrouter', name: 'OpenRouter' },
   { id: 'agentrouter', name: 'AgentRouter' },
-  // { id: 'gemini', name: 'Google Gemini' },
-  // { id: 'openai', name: 'OpenAI' },
-  // { id: 'manual-models', name: 'Manual Models' },
   { id: 'custom-providers', name: 'Custom Providers' }
 ]
 
@@ -20,7 +17,7 @@ export default function AIProvidersSettings(): React.JSX.Element {
   const [activeTab, setActiveTab] = useState('opencode')
 
   const getTabDotClass = (providerId: string): string => {
-    if (providerId === 'manual-models' || providerId === 'custom-providers') return 'bg-transparent'
+    if (providerId === 'custom-providers') return 'bg-transparent'
     const isConfigured = !!providers[providerId]?.apiKey
     return isConfigured ? 'bg-green-500' : 'bg-muted-foreground/30'
   }
@@ -39,17 +36,10 @@ export default function AIProvidersSettings(): React.JSX.Element {
             value={provider.id}
             className="flex-1 min-w-[80px] px-3 py-3 text-[11px] font-medium transition-colors border-b-2 whitespace-nowrap rounded-none border-transparent data-[state=active]:border-accent data-[state=active]:text-accent data-[state=active]:bg-transparent hover:text-foreground text-muted-foreground bg-transparent shadow-none"
           >
-            {provider.id !== 'manual-models' && provider.id !== 'custom-providers' && (
+            {provider.id !== 'custom-providers' && (
               <span
-                className={getTabDotClass(provider.id)}
-                style={{
-                  width: 6,
-                  height: 6,
-                  borderRadius: '50%',
-                  display: 'inline-block',
-                  marginRight: 4,
-                  flexShrink: 0
-                }}
+                className={`${getTabDotClass(provider.id)} w-1.5 h-1.5 rounded-full inline-block mr-1 shrink-0`}
+                aria-hidden="true"
               />
             )}
             <span>{provider.name}</span>

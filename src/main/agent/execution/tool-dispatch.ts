@@ -660,7 +660,7 @@ export async function dispatchToolCalls(
     if (!isBlockedOrDenied && tc.name === 'terminal_exec') {
       const command = String((tc.args as Record<string, unknown>).command ?? '')
       const availableToolNames = getAvailableToolNames(context)
-      if (hasTimedOutTerminalFamily(context, command)) {
+      if (hasTimedOutTerminalFamily(context, command) && !context.disableQuotaLimits) {
         result = {
           error:
             'A similar terminal command already timed out in this run. Do not retry this build/check command; summarize the timeout and continue from existing evidence.',
@@ -725,7 +725,7 @@ export async function dispatchToolCalls(
         isBlockedOrDenied = true
       }
       if (!isBlockedOrDenied) {
-        const timeoutCapMs = getTerminalTimeoutCapMs(command)
+        const timeoutCapMs = context.disableQuotaLimits ? null : getTerminalTimeoutCapMs(command)
         const tcArgs = tc.args as Record<string, unknown>
         const requestedTimeoutMs = Number(tcArgs.timeout ?? 30000)
         if (timeoutCapMs !== null && requestedTimeoutMs > timeoutCapMs) {
@@ -903,7 +903,7 @@ export async function dispatchToolCalls(
         toolCallId: tc.id
       })
 
-      if (tc.name === 'terminal_exec' && result?.timedOut === true) {
+      if (tc.name === 'terminal_exec' && result?.timedOut === true && !context.disableQuotaLimits) {
         forceFinalSynthesis = true
         forcedFinalSynthesisReason = 'duplicate_loop'
       }

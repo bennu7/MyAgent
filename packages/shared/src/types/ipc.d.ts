@@ -528,6 +528,10 @@ export interface IpcApi {
         created_at: string
       }>
     >
+    getLastModelUsage: (params: {
+      sessionId: string
+      modelId: string
+    }) => Promise<{ inputTokens: number; outputTokens: number; cachedReadTokens: number } | null>
   }
   chatSession: {
     list: (projectId: string) => Promise<

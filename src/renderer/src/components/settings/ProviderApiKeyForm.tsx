@@ -112,7 +112,7 @@ export default function ProviderApiKeyForm({
   return (
     <div className="space-y-4">
       {/* Connection Status Card */}
-      <div className="p-4 rounded-xl bg-background border border-border flex items-center justify-between">
+      <div className="p-4 rounded-2xl bg-background border border-border flex items-center justify-between">
         <div className="space-y-1">
           <span className="text-[10px] text-muted-foreground uppercase font-semibold tracking-wider">
             Connection Status
@@ -143,9 +143,9 @@ export default function ProviderApiKeyForm({
           {isConfigured && (
             <button
               onClick={handleDeleteKey}
-              className="px-3 py-1.5 rounded-lg bg-destructive/10 text-destructive hover:bg-destructive/20 text-xs font-medium transition-colors cursor-pointer flex items-center gap-1.5"
+              className="px-3 py-1.5 rounded-lg bg-destructive/10 text-destructive hover:bg-destructive/20 text-xs font-medium transition-all duration-150 active:scale-[0.98] cursor-pointer flex items-center gap-1.5"
             >
-              <Trash2 className="w-3.5 h-3.5" />
+              <Trash2 strokeWidth={1.5} className="w-3.5 h-3.5" />
               Delete Key
             </button>
           )}
@@ -171,10 +171,15 @@ export default function ProviderApiKeyForm({
               <button
                 type="button"
                 onClick={() => setShowKey(!showKey)}
+                aria-label={showKey ? 'Hide API key' : 'Reveal API key'}
                 className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-muted-foreground hover:text-foreground transition-colors"
                 title={showKey ? 'Hide key' : 'Reveal key'}
               >
-                {showKey ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                {showKey ? (
+                  <EyeOff strokeWidth={1.5} className="w-4 h-4" />
+                ) : (
+                  <Eye strokeWidth={1.5} className="w-4 h-4" />
+                )}
               </button>
             </div>
             <button
@@ -183,10 +188,10 @@ export default function ProviderApiKeyForm({
                 setEditMode(true)
                 setShowKey(false)
               }}
-              className="shrink-0 px-3 py-2 rounded-lg border border-border text-muted-foreground hover:text-foreground hover:bg-muted transition-colors text-xs flex items-center gap-1.5 cursor-pointer"
+              className="shrink-0 px-3 py-2 rounded-lg border border-border text-muted-foreground hover:text-foreground hover:bg-muted transition-all duration-150 active:scale-[0.98] text-xs flex items-center gap-1.5 cursor-pointer"
               title="Change API key"
             >
-              <Pencil className="w-3.5 h-3.5" />
+              <Pencil strokeWidth={1.5} className="w-3.5 h-3.5" />
               Change
             </button>
           </div>
@@ -199,17 +204,22 @@ export default function ProviderApiKeyForm({
               onChange={(e) => setNewKey(e.target.value)}
               onKeyDown={(e) => e.key === 'Enter' && handleSave()}
               placeholder={placeholder || `Enter ${providerName} API key...`}
-              className="w-full px-3 py-2 pr-10 rounded-lg bg-background border border-border text-foreground placeholder-muted-foreground focus:outline-none focus:border-accent transition-colors text-xs font-mono"
+              className="w-full px-3 py-2 pr-10 rounded-lg bg-background border border-border text-foreground placeholder-muted-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-background focus:border-accent transition-colors text-xs font-mono"
               // eslint-disable-next-line jsx-a11y/no-autofocus
               autoFocus={editMode}
             />
             <button
               type="button"
               onClick={() => setShowKey(!showKey)}
+              aria-label={showKey ? 'Hide API key' : 'Show API key'}
               className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-muted-foreground hover:text-foreground transition-colors"
               title={showKey ? 'Hide' : 'Show'}
             >
-              {showKey ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+              {showKey ? (
+                <EyeOff strokeWidth={1.5} className="w-4 h-4" />
+              ) : (
+                <Eye strokeWidth={1.5} className="w-4 h-4" />
+              )}
             </button>
           </div>
         )}
@@ -221,12 +231,12 @@ export default function ProviderApiKeyForm({
         <button
           onClick={handleTestKey}
           disabled={testing || (!newKey.trim() && !isConfigured)}
-          className="flex-1 px-4 py-2 rounded-lg bg-muted hover:bg-muted/80 text-foreground font-medium transition-colors text-xs cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2"
+          className="flex-1 px-4 py-2 rounded-lg bg-muted hover:bg-muted/80 text-foreground font-medium transition-all duration-150 active:scale-[0.98] text-xs cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2"
         >
           {testing ? (
             <span className="w-3.5 h-3.5 rounded-full border-2 border-foreground border-t-transparent animate-spin" />
           ) : (
-            <Zap className="w-3.5 h-3.5" />
+            <Zap strokeWidth={1.5} className="w-3.5 h-3.5" />
           )}
           Test
         </button>
@@ -236,7 +246,7 @@ export default function ProviderApiKeyForm({
           <button
             onClick={handleSave}
             disabled={!newKey.trim()}
-            className="flex-1 px-4 py-2 rounded-lg bg-accent hover:bg-accent/80 text-accent-foreground font-medium transition-colors text-xs cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+            className="flex-1 px-4 py-2 rounded-lg bg-accent hover:bg-accent/80 text-accent-foreground font-medium transition-all duration-150 active:scale-[0.98] text-xs cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
           >
             Save Key
           </button>
@@ -246,7 +256,7 @@ export default function ProviderApiKeyForm({
         {editMode && (
           <button
             onClick={handleCancelEdit}
-            className="px-4 py-2 rounded-lg border border-border text-muted-foreground hover:text-foreground hover:bg-muted transition-colors text-xs cursor-pointer"
+            className="px-4 py-2 rounded-lg border border-border text-muted-foreground hover:text-foreground hover:bg-muted transition-all duration-150 active:scale-[0.98] text-xs cursor-pointer"
           >
             Cancel
           </button>
@@ -256,12 +266,12 @@ export default function ProviderApiKeyForm({
       {/* Status Messages */}
       {error && (
         <p className="text-xs text-destructive flex items-center gap-1.5">
-          <AlertCircle className="w-3.5 h-3.5" /> {error}
+          <AlertCircle strokeWidth={1.5} className="w-3.5 h-3.5" /> {error}
         </p>
       )}
       {saved && (
         <p className="text-xs text-green-500 flex items-center gap-1.5">
-          <Check className="w-3.5 h-3.5" /> API Key saved successfully
+          <Check strokeWidth={1.5} className="w-3.5 h-3.5" /> API Key saved successfully
         </p>
       )}
       {testSuccess !== null && (
@@ -269,16 +279,16 @@ export default function ProviderApiKeyForm({
           className={`text-xs flex items-center gap-1.5 ${testSuccess ? 'text-green-500' : 'text-destructive'}`}
         >
           {testSuccess ? (
-            <Check className="w-3.5 h-3.5" />
+            <Check strokeWidth={1.5} className="w-3.5 h-3.5" />
           ) : (
-            <AlertCircle className="w-3.5 h-3.5" />
+            <AlertCircle strokeWidth={1.5} className="w-3.5 h-3.5" />
           )}
           {testMessage}
         </p>
       )}
 
       {description && (
-        <div className="rounded-xl border border-border bg-background p-3 text-xs text-muted-foreground space-y-1">
+        <div className="rounded-2xl border border-border bg-background p-3 text-xs text-muted-foreground space-y-1">
           {description}
         </div>
       )}

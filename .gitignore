@@ -55,3 +55,4 @@ scratch/*
 !scratch/test-agentrouter-sanitize.ts
 .commandcode/taste/
 coverage/*
+.agents/skills/redesign-existing-projects/SKILL.md

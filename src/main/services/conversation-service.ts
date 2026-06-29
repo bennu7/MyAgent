@@ -406,6 +406,44 @@ export class ConversationService {
   }
 
   /**
+   * Returns the token usage from the last assistant message that used a specific model
+   * in a given session. Used to restore gauge display when switching back to a
+   * previously-used model.
+   *
+   * Returns null if no assistant message with the specified model exists in the session.
+   */
+  getLastModelUsage({
+    sessionId,
+    modelId
+  }: {
+    sessionId: string
+    modelId: string
+  }): { inputTokens: number; outputTokens: number; cachedReadTokens: number } | null {
+    const row = db
+      .prepare(
+        `SELECT input_tokens, output_tokens, cached_read_tokens
+       FROM conversations
+       WHERE session_id = ? AND model_id = ? AND role = 'assistant'
+       ORDER BY created_at DESC LIMIT 1`
+      )
+      .get(sessionId, modelId) as
+      | {
+          input_tokens: number | null
+          output_tokens: number | null
+          cached_read_tokens: number | null
+        }
+      | undefined
+
+    if (!row) return null
+
+    return {
+      inputTokens: row.input_tokens || 0,
+      outputTokens: row.output_tokens || 0,
+      cachedReadTokens: row.cached_read_tokens || 0
+    }
+  }
+
+  /**
    * Run garbage collection for attachments.
    * Compares the files in ~/.myagent/attachments/ with active database records,
    * and deletes orphaned files.

@@ -151,12 +151,26 @@ export default function ModelDropdown({ onOpen, compact }: Props): React.JSX.Ele
     onOpen?.()
   }
 
-  const handleSelect = (model: Model) => {
+  const handleSelect = async (model: Model) => {
     const compositeKey = model.provider ? `${model.provider}:${model.name}` : model.name
     setSelectedModel(compositeKey)
     const activeSessionId = useChatSessionStore.getState().activeSessionId
     if (activeSessionId) {
       useChatSessionStore.getState().updateSessionModel(activeSessionId, compositeKey)
+      // Reset stale token usage from previous model to prevent misleading gauge display
+      useChatSessionStore.getState().setLastTokenUsage(activeSessionId, null)
+
+      try {
+        const usage = await window.api.conversation.getLastModelUsage({
+          sessionId: activeSessionId,
+          modelId: compositeKey
+        })
+        if (usage) {
+          useChatSessionStore.getState().setLastTokenUsage(activeSessionId, usage)
+        }
+      } catch (error) {
+        console.error('Failed to restore previous model token usage:', error)
+      }
     }
     setOpen(false)
   }
