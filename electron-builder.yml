@@ -9,6 +9,10 @@ files:
   - '!{.eslintcache,eslint.config.mjs,.prettierignore,.prettierrc.yaml,dev-app-update.yml,CHANGELOG.md,README.md}'
   - '!{.env,.env.*,.npmrc,pnpm-lock.yaml}'
   - '!{tsconfig.json,tsconfig.node.json,tsconfig.web.json}'
+  - '!{.antigravitycli,.claude,.commandcode,.cursor,.kimchi,.kiro,.mimocode,.workspace}'
+  - '!{plans,issues,scratch,coverage}'
+  - '!{CLAUDE.md,ISSUES.md,PRD.md,PLAN.md,AGENTS.md}'
+  - '!bun.lock'
 asarUnpack:
   - resources/**
   - node_modules/better-sqlite3/**

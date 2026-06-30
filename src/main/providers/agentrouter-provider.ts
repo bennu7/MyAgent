@@ -453,28 +453,26 @@ export class AgentRouterProvider implements ModelProvider {
                 }
 
                 if (Array.isArray(delta.tool_calls)) {
-                  for (const tc of delta.tool_calls) {
-                    const idx = tc.index
-                    if (idx !== undefined) {
-                      if (!toolCallsMap.has(idx)) {
-                        toolCallsMap.set(idx, {
-                          id: tc.id || '',
-                          name: tc.function?.name || '',
-                          arguments: ''
-                        })
-                      }
-                      const accumulated = toolCallsMap.get(idx)!
-                      if (tc.id) {
-                        accumulated.id = tc.id
-                      }
-                      if (tc.function?.name) {
-                        accumulated.name = tc.function.name
-                      }
-                      if (tc.function?.arguments) {
-                        accumulated.arguments += tc.function.arguments
-                      }
+                  delta.tool_calls.forEach((tc, arrIdx) => {
+                    const idx = tc.index !== undefined ? tc.index : arrIdx
+                    if (!toolCallsMap.has(idx)) {
+                      toolCallsMap.set(idx, {
+                        id: tc.id || '',
+                        name: tc.function?.name || '',
+                        arguments: ''
+                      })
                     }
-                  }
+                    const accumulated = toolCallsMap.get(idx)!
+                    if (tc.id) {
+                      accumulated.id = tc.id
+                    }
+                    if (tc.function?.name) {
+                      accumulated.name = tc.function.name
+                    }
+                    if (tc.function?.arguments) {
+                      accumulated.arguments += tc.function.arguments
+                    }
+                  })
                 }
               } catch (e) {
                 // Ignore incomplete lines

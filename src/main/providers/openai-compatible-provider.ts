@@ -263,9 +263,8 @@ export class OpenAICompatibleProvider implements ModelProvider {
             }
 
             if (Array.isArray(delta.tool_calls)) {
-              for (const tc of delta.tool_calls) {
-                const index = tc.index
-                if (index === undefined) continue
+              delta.tool_calls.forEach((tc, arrIdx) => {
+                const index = tc.index !== undefined ? tc.index : arrIdx
                 if (!toolCallsMap.has(index)) {
                   toolCallsMap.set(index, {
                     id: tc.id || '',
@@ -277,7 +276,7 @@ export class OpenAICompatibleProvider implements ModelProvider {
                 if (tc.id) accumulated.id = tc.id
                 if (tc.function?.name) accumulated.name = tc.function.name
                 if (tc.function?.arguments) accumulated.arguments += tc.function.arguments
-              }
+              })
             }
           } catch {
             // SSE chunks can split JSON tokens across lines; keep reading.

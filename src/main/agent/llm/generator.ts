@@ -8,6 +8,8 @@ import { capReasoningText, MAX_REASONING_TOTAL_CHARS } from '../../providers/rea
 import { buildSystemPrompt } from '../../services/system-prompt-service'
 import { isModelVisionCapable } from '../model'
 import type { AgentExecutionContext } from '../runtime'
+import { tokenManager } from '../../services/token-manager'
+import { trimMessagesToBudget } from '../budget/message-budget'
 
 export interface GenerateWithFallbackOptions {
   context: AgentExecutionContext
@@ -160,6 +162,30 @@ export async function generateWithFallback({
                 }
               }
             })
+          }
+
+          // ── ISSUE-041 B: Re-size context to fallback model's limit ──
+          const fallbackContextLimit = tokenManager.getModelContextLimit(
+            fallbackModel,
+            availableModels
+          )
+          const fallbackBudget = tokenManager.getTokenBudget(fallbackContextLimit)
+          const estimatedTokens = tokenManager.estimateRequestTokens({
+            system: context.systemPrompt,
+            messages: requestMessages,
+            tools: requestTools
+          })
+
+          if (estimatedTokens > fallbackBudget) {
+            console.log(
+              `[AgentRuntime] Fallback context re-size: ${estimatedTokens} → ${fallbackBudget} tokens (model: ${fallbackModel})`
+            )
+            requestMessages = trimMessagesToBudget(
+              requestMessages,
+              context.systemPrompt,
+              requestTools || [],
+              fallbackBudget
+            )
           }
 
           context.event.emit('agent:stream', {
