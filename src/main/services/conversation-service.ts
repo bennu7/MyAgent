@@ -419,6 +419,12 @@ export class ConversationService {
     sessionId: string
     modelId: string
   }): { inputTokens: number; outputTokens: number; cachedReadTokens: number } | null {
+    let cleanModelId = modelId
+    if (modelId.includes(':')) {
+      const parts = modelId.split(':')
+      cleanModelId = parts.slice(1).join(':')
+    }
+
     const row = db
       .prepare(
         `SELECT input_tokens, output_tokens, cached_read_tokens
@@ -426,7 +432,7 @@ export class ConversationService {
        WHERE session_id = ? AND model_id = ? AND role = 'assistant'
        ORDER BY created_at DESC LIMIT 1`
       )
-      .get(sessionId, modelId) as
+      .get(sessionId, cleanModelId) as
       | {
           input_tokens: number | null
           output_tokens: number | null

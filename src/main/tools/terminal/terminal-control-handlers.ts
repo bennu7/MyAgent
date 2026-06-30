@@ -1,7 +1,11 @@
 import { readFileSync, existsSync } from 'fs'
 import db from '../../db'
 import { terminalManager } from '../../terminal/terminal-manager'
-import { cleanTerminalOutputLines, getPromptInfo } from './terminal-output-parser'
+import {
+  cleanTerminalOutputLines,
+  getPromptInfo,
+  decodeCommandEscapes
+} from './terminal-output-parser'
 import { resolveSession } from './terminal-session-resolver'
 
 /**
@@ -111,7 +115,8 @@ export function handleTerminalSendInput(
 
   try {
     const sessionId = resolveSession(sessionIdArg, projectRoot)
-    terminalManager.write(sessionId, input)
+    const decodedInput = decodeCommandEscapes(input)
+    terminalManager.write(sessionId, decodedInput)
     return {
       success: true,
       sessionId

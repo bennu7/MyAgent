@@ -36,4 +36,5 @@ export interface TerminalRuntimeSession {
   startedAt: string
   buffer: string[] // Ring buffer for terminal output history
   listeners: Set<WebContents> // Attached web contents listening to data
+  totalChunksPushed?: number // Total number of data chunks pushed to the buffer
 }

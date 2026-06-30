@@ -473,7 +473,12 @@ export const MessageContentBlock = React.memo(
       prev.isEditing === next.isEditing &&
       prev.editText === next.editText &&
       prev.editAttachments === next.editAttachments &&
-      prev.projectPath === next.projectPath
+      prev.projectPath === next.projectPath &&
+      prev.handleSaveEdit === next.handleSaveEdit &&
+      prev.handleCancelEdit === next.handleCancelEdit &&
+      prev.onPreviewImage === next.onPreviewImage &&
+      prev.setEditText === next.setEditText &&
+      prev.setEditAttachments === next.setEditAttachments
     )
   }
 )

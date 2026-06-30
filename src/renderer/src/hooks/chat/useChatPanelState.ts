@@ -27,7 +27,6 @@ export function useChatPanelState({ loadHistory }: UseChatPanelStateProps) {
     s.activeSessionId ? (s.messagesBySession[s.activeSessionId] ?? EMPTY_MESSAGES) : EMPTY_MESSAGES
   )
 
-  const selectedModel = useSettingsStore((s) => s.selectedModel)
   const setSelectedModel = useSettingsStore((s) => s.setSelectedModel)
 
   const [openDropdown, setOpenDropdown] = useState<'agent' | 'model' | null>(null)
@@ -73,28 +72,25 @@ export function useChatPanelState({ loadHistory }: UseChatPanelStateProps) {
     [activeSessionId]
   )
 
+  const lastSyncedSessionIdRef = useRef<string | null>(null)
+
   // Sync active session's model to settings store or initialize it.
   // Guard behind isSessionsLoaded and activeSession presence: without it, activeSessionModel is
   // undefined during transitions and the else-branch would overwrite the session's saved model
   // with the stale global default from persisted settings.
   useEffect(() => {
     if (!activeSessionId || !isSessionsLoaded || !activeSession) return
-    if (activeSessionModel) {
-      if (selectedModel !== activeSessionModel) {
+
+    if (lastSyncedSessionIdRef.current !== activeSessionId) {
+      lastSyncedSessionIdRef.current = activeSessionId
+      if (activeSessionModel) {
         setSelectedModel(activeSessionModel)
+      } else {
+        const currentGlobalModel = useSettingsStore.getState().selectedModel
+        useChatSessionStore.getState().updateSessionModel(activeSessionId, currentGlobalModel)
       }
-    } else {
-      // Session has no saved model yet — initialize it with the current global model
-      useChatSessionStore.getState().updateSessionModel(activeSessionId, selectedModel)
     }
-  }, [
-    activeSessionId,
-    activeSessionModel,
-    isSessionsLoaded,
-    selectedModel,
-    setSelectedModel,
-    activeSession
-  ])
+  }, [activeSessionId, activeSessionModel, isSessionsLoaded, setSelectedModel, activeSession])
 
   // Load the latest page only when the active session changes.
   useEffect(() => {

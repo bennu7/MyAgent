@@ -1,10 +1,12 @@
 import { maskSecrets } from '../../terminal/terminal-manager'
 
-export const ANSI_ESCAPE_PATTERN = /\u001b\[[0-9;?]*[ -/]*[@-~]/g
+export const ANSI_ESCAPE_PATTERN =
+  /[\u001b\u009b](?:\[[0-9;?]*[ -/]*[@-~]|\([A-Za-z0-9]|\)[A-Za-z0-9])/g
 export const ZSH_AUTOCOMPLETE_NOISE = /^(?:\(%?\)|%|>\s*$|\(\)\s*$|cmdand\s+cmdand\s+cmdand)/
 export const INTERACTIVE_PROMPT_REGEX =
   /(?:mysql|mariadb)(?:\s+\[[^\]]+\])?>\s*$|(?:mysql|mariadb)\s+->\s*$|[\w.-]+(?:=>|=\#)\s*$|sqlite\d*>\s*$|>>>\s*$|^\s*>\s*$/i
-export const SYSTEM_SHELL_PROMPT_REGEX = /[%$#❯➜→▶]\s*$|[\w.-]+(?:>\s*$)|^\s*>\s*$/iu
+export const SYSTEM_SHELL_PROMPT_REGEX =
+  /[%$#❯➜→▶\u276f\u279c\u2192\u25b6]\s*(?:\u001b\[[0-9;]*[a-zA-Z])*\s*$/iu
 export const MANUAL_INPUT_PROMPT_REGEX =
   /password(?:\s+for\s+[\w.-]+)?:\s*$|passphrase:\s*$|[?\[\((](?:y\/n|yes\/no)[\)\]?]\s*$|\bok\s+to\s+proceed\?\s*\(?y(?:es)?\)?\s*$|\bproceed\?\s*\(?y(?:es)?\)?\s*$/i
 
@@ -113,7 +115,7 @@ export function decodeCommandEscapes(cmd: string): string {
  */
 export function cleanTerminalOutputLines(lines: string[]): string[] {
   return lines
-    .map((line) => line.replace(ANSI_ESCAPE_PATTERN, '').replace(/\r$/, '').trimEnd())
+    .map((line) => line.replace(ANSI_ESCAPE_PATTERN, '').replace(/\r/g, '').trimEnd())
     .filter((line) => {
       const trimmed = line.trim()
       if (!trimmed) return false
@@ -147,5 +149,43 @@ export function getPromptInfo(buffer: string[]): {
     isInteractivePrompt:
       INTERACTIVE_PROMPT_REGEX.test(lastHistoryLine) ||
       MANUAL_INPUT_PROMPT_REGEX.test(lastHistoryLine)
+  }
+}
+
+export interface CommandLimits {
+  timeoutMs: number
+  idleTimeoutMs: number
+}
+
+export function getCommandLimits(command: string, userTimeoutMs?: number): CommandLimits {
+  const trimmed = command.trim().toLowerCase()
+
+  // 1. SLOW Category (Package installation / Git clone)
+  const isSlow = /\b(install|setup|update|upgrade|download|clone|npm ci|pip install|yarn)\b/i.test(
+    trimmed
+  )
+  if (isSlow) {
+    return {
+      timeoutMs: userTimeoutMs ?? 300000, // 5 minutes
+      idleTimeoutMs: 45000 // 45 seconds idle
+    }
+  }
+
+  // 2. FAST Category (Simple navigation / query)
+  const isFast =
+    /^\(?(?:cd\s+[^&]+&&\s+)?(?:ls|pwd|echo|cat|head|tail|mkdir|rm|cp|mv|git status|git diff|git branch)\b/i.test(
+      trimmed
+    )
+  if (isFast) {
+    return {
+      timeoutMs: userTimeoutMs ?? 10000, // 10 seconds
+      idleTimeoutMs: 5000 // 5 seconds idle
+    }
+  }
+
+  // 3. MEDIUM Category (Default / code execution / build / test)
+  return {
+    timeoutMs: userTimeoutMs ?? 60000, // 60 seconds
+    idleTimeoutMs: 30000 // 30 seconds idle
   }
 }

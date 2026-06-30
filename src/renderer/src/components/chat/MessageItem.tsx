@@ -215,7 +215,10 @@ const MessageItem = memo(
       prev.isLoading === next.isLoading &&
       prev.toolCalls === next.toolCalls &&
       prev.msg.subtasks === next.msg.subtasks &&
-      prev.msg.reasoning === next.msg.reasoning
+      prev.msg.reasoning === next.msg.reasoning &&
+      prev.onEditMessage === next.onEditMessage &&
+      prev.onPreviewImage === next.onPreviewImage &&
+      prev.projectPath === next.projectPath
     )
   }
 )

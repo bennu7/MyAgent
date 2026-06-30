@@ -80,7 +80,10 @@ class TerminalManager {
       PATH: defaultPath,
       TERM: 'xterm-256color',
       COLORTERM: 'truecolor',
-      PAGER: 'cat'
+      PAGER: 'cat',
+      PYTHONUNBUFFERED: '1',
+      FORCE_COLOR: '1',
+      npm_config_color: 'always'
     }
 
     const sessionId = randomUUID()
@@ -131,6 +134,7 @@ class TerminalManager {
       if (runtimeSession.buffer.length > MAX_BUFFER_CHUNKS) {
         runtimeSession.buffer.shift()
       }
+      runtimeSession.totalChunksPushed = (runtimeSession.totalChunksPushed || 0) + 1
 
       // Broadcast to all attached webcontents
       for (const listener of runtimeSession.listeners) {

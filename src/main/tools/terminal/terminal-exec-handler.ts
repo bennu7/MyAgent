@@ -13,7 +13,8 @@ import {
   DB_CLI_PROMPT_REGEX,
   inferTerminalFailureFromOutput,
   looksLikeShellCommand,
-  looksLikeSqlInput
+  looksLikeSqlInput,
+  getCommandLimits
 } from './terminal-output-parser'
 import { resolveSession } from './terminal-session-resolver'
 
@@ -62,11 +63,15 @@ export async function handleTerminalExec(
   const conversationId = context.sessionId ? String(context.sessionId) : null
   const toolCallId = context.toolCallId ? String(context.toolCallId) : null
 
-  const timeoutMs = Number(args.timeout ?? 30000)
+  const userTimeoutMs = args.timeout ? Number(args.timeout) : undefined
   const sessionIdArg = args.sessionId ? String(args.sessionId) : undefined
 
   try {
     const sessionId = resolveSession(sessionIdArg, projectRoot)
+
+    const limits = getCommandLimits(decodedCommand, userTimeoutMs)
+    const timeoutMs = limits.timeoutMs
+    const idleTimeoutMs = limits.idleTimeoutMs
 
     // Resolve project ID if not provided in context
     let finalProjectId = projectId
@@ -187,8 +192,7 @@ export async function handleTerminalExec(
         }
       }
 
-      // 1. Setup timeout
-      const timeoutTimer = setTimeout(() => {
+      const triggerTimeout = () => {
         if (resolved) return
         cleanup()
 
@@ -231,10 +235,13 @@ export async function handleTerminalExec(
             : {}),
           ...promptInfo
         })
-      }, timeoutMs)
+      }
 
-      const initialBufferLength = session.buffer.length
-      let lastCheckedIndex = initialBufferLength
+      // 1. Setup timeout
+      const timeoutTimer = setTimeout(triggerTimeout, timeoutMs)
+
+      const initialChunks = session.totalChunksPushed || 0
+      let lastCheckedIndex = initialChunks
 
       let isInteractive = false
       let sentinel = ''
@@ -243,9 +250,12 @@ export async function handleTerminalExec(
       const runCommandPayload = () => {
         executionStarted = true
         const currentCleanHistory = cleanTerminalOutputText(maskSecrets(session.buffer.join('')))
-        const historyLines = currentCleanHistory.split('\n')
+        const historyLines = currentCleanHistory
+          .split('\n')
+          .map((l) => l.trim())
+          .filter(Boolean)
         const lastHistoryLine = historyLines[historyLines.length - 1] || ''
-        isInteractive = INTERACTIVE_PROMPT_REGEX.test(lastHistoryLine.trim())
+        isInteractive = INTERACTIVE_PROMPT_REGEX.test(lastHistoryLine)
 
         if (!command) {
           // If the main command is empty (e.g. only control input \x03), complete quickly after PTY processes the input
@@ -307,25 +317,45 @@ export async function handleTerminalExec(
         runCommandPayload()
       }
 
+      let lastOutputTime = Date.now()
+
       const intervalTimer = setInterval(() => {
         if (resolved) {
           clearInterval(intervalTimer)
           return
         }
 
+        if (!executionStarted) return
+
+        // Check rolling idle timeout
+        if (Date.now() - lastOutputTime > idleTimeoutMs) {
+          console.warn(
+            `[Terminal Exec] Idle timeout of ${idleTimeoutMs}ms reached for command. Triggering early timeout.`
+          )
+          clearTimeout(timeoutTimer)
+          clearInterval(intervalTimer)
+          triggerTimeout()
+          return
+        }
+
         // Read new data in buffer
-        const currentBuffer = session.buffer
-        if (currentBuffer.length > lastCheckedIndex) {
-          const newData = currentBuffer.slice(lastCheckedIndex).join('')
+        const currentChunks = session.totalChunksPushed || 0
+        if (currentChunks > lastCheckedIndex) {
+          const diff = currentChunks - lastCheckedIndex
+          const newData = session.buffer.slice(-diff).join('')
           outputBuffer += newData
-          lastCheckedIndex = currentBuffer.length
+          lastCheckedIndex = currentChunks
+          lastOutputTime = Date.now()
 
           if (!executionStarted) return
 
           // Check manual input prompt first to return control immediately without delay/timeout
           const currentCleanOutput = cleanTerminalOutputText(maskSecrets(outputBuffer))
-          const currentLines = currentCleanOutput.split('\n')
-          const lastLineText = (currentLines[currentLines.length - 1] || '').trim()
+          const currentLines = currentCleanOutput
+            .split('\n')
+            .map((l) => l.trim())
+            .filter(Boolean)
+          const lastLineText = currentLines[currentLines.length - 1] || ''
           const promptInfoFromBuffer = getPromptInfo(session.buffer)
 
           if (
@@ -391,7 +421,10 @@ export async function handleTerminalExec(
 
           if (isInteractive || !sentinel) {
             const cleanOutput = cleanTerminalOutputText(maskSecrets(outputBuffer))
-            const lines = cleanOutput.split('\n')
+            const lines = cleanOutput
+              .split('\n')
+              .map((l) => l.trim())
+              .filter(Boolean)
             const lastLine = lines[lines.length - 1] || ''
 
             if (
@@ -469,8 +502,11 @@ export async function handleTerminalExec(
               const PROMPT_FALLBACK_DELAY_MS = 2000
               if (elapsed > PROMPT_FALLBACK_DELAY_MS) {
                 const cleanOutput = cleanTerminalOutputText(maskSecrets(outputBuffer))
-                const lines = cleanOutput.split('\n')
-                const lastLine = (lines[lines.length - 1] || '').trim()
+                const lines = cleanOutput
+                  .split('\n')
+                  .map((l) => l.trim())
+                  .filter(Boolean)
+                const lastLine = lines[lines.length - 1] || ''
 
                 if (
                   SYSTEM_SHELL_PROMPT_REGEX.test(lastLine) &&

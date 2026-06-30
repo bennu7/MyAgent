@@ -25,7 +25,7 @@ export const TERMINAL_TOOLS: ToolDefinition[] = [
         timeout: {
           type: 'number',
           description:
-            'Execution timeout limit in milliseconds. Default: 30000 (30 seconds). Set to 1000-2000 ms if starting an interactive command that requires immediate manual user input (like typing a password, e.g. "mysql -u root -p" or "sudo") so the tool returns control to the user immediately.'
+            'Execution timeout limit in milliseconds. Default varies by command category: 10s for fast commands (ls, git status), 5m for package installations, 60s for standard commands. Set to 1000-2000 ms if starting an interactive command that requires immediate manual user input (like typing a password, e.g. "mysql -u root -p" or "sudo") so the tool returns control to the user immediately.'
         },
         sessionId: {
           type: 'string',
