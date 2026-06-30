@@ -3,8 +3,14 @@ import { maskSecrets } from '../../terminal/terminal-manager'
 export const ANSI_ESCAPE_PATTERN =
   /[\u001b\u009b](?:\[[0-9;?]*[ -/]*[@-~]|\([A-Za-z0-9]|\)[A-Za-z0-9])/g
 export const ZSH_AUTOCOMPLETE_NOISE = /^(?:\(%?\)|%|>\s*$|\(\)\s*$|cmdand\s+cmdand\s+cmdand)/
+/**
+ * Matches interactive REPL/CLI prompts so terminal_exec can return control once
+ * the prompt reappears. Includes Python's `...` continuation prompt so that
+ * multi-line statements (for/if/def/class/with) do not cause the handler to
+ * wait until timeout while the REPL is still accepting body lines.
+ */
 export const INTERACTIVE_PROMPT_REGEX =
-  /(?:mysql|mariadb)(?:\s+\[[^\]]+\])?>\s*$|(?:mysql|mariadb)\s+->\s*$|[\w.-]+(?:=>|=\#)\s*$|sqlite\d*>\s*$|>>>\s*$|^\s*>\s*$/i
+  /(?:mysql|mariadb)(?:\s+\[[^\]]+\])?>\s*$|(?:mysql|mariadb)\s+->\s*$|[\w.-]+(?:=>|=\#)\s*$|sqlite\d*>\s*$|>>>\s*$|^\s*>\s*$|\.\.\.\s*$/i
 export const SYSTEM_SHELL_PROMPT_REGEX =
   /[%$#❯➜→▶\u276f\u279c\u2192\u25b6]\s*(?:\u001b\[[0-9;]*[a-zA-Z])*\s*$/iu
 export const MANUAL_INPUT_PROMPT_REGEX =
@@ -157,35 +163,186 @@ export interface CommandLimits {
   idleTimeoutMs: number
 }
 
+export type CommandCategory = 'slow' | 'fast' | 'medium'
+
+/**
+ * Command prefixes that imply a long-running, network-bound, or package
+ * installation operation. Matched against the first token of each segment so
+ * substring false positives (e.g. `echo "install this"`) cannot trigger SLOW.
+ */
+const SLOW_COMMAND_PREFIXES: RegExp[] = [
+  /^npm\s+(?:install|i|ci|update|upgrade|reinstall|fund|audit(?:\s+fix)?)\b/,
+  /^pnpm\s+(?:install|add|update|upgrade|rebuild|fetch)\b/,
+  /^yarn\s+(?:install|add|upgrade|fund)\b/,
+  /^bun\s+(?:install|add|update|upgrade)\b/,
+  /^pip3?\s+install\b/,
+  /^pipx\s+install\b/,
+  /^uv\s+(?:pip\s+install|install|sync|lock|fetch)\b/,
+  /^poetry\s+(?:install|add|update)\b/,
+  /^gem\s+install\b/,
+  /^bundle\s+install\b/,
+  /^composer\s+(?:install|update|require)\b/,
+  /^cargo\s+install\b/,
+  /^go\s+(?:install|get|mod\s+(?:download|tidy|vendor))\b/,
+  /^apt(?:-get)?\s+(?:install|update|upgrade|dist-upgrade)\b/,
+  /^brew\s+(?:install|update|upgrade|reinstall)\b/,
+  /^yum\s+(?:install|update|upgrade)\b/,
+  /^dnf\s+(?:install|update|upgrade)\b/,
+  /^pacman\s+-S\b/,
+  /^dotnet\s+(?:restore|tool\s+install)\b/,
+  /^mvn\s+(?:install|clean\s+install|dependency:resolve)\b/,
+  /^git\s+clone\b/,
+  /^git\s+fetch\b/,
+  /^git\s+pull\b/,
+  /^git\s+push\b/,
+  /^git\s+submodule\s+(?:update|init)\b/,
+  /^wget\b/,
+  /^docker\s+(?:build|pull|compose\s+(?:build|pull))\b/,
+  /^docker-compose\s+(?:build|pull)\b/
+]
+
+/**
+ * Command prefixes that are reliably quick: read-only queries, cheap filesystem
+ * ops, and text utilities. Used only after confirming no SLOW segment exists.
+ */
+const FAST_COMMAND_PREFIXES: RegExp[] = [
+  /^ls\b/,
+  /^ll\b/,
+  /^la\b/,
+  /^pwd\b/,
+  /^cd\b/,
+  /^tree\b/,
+  /^stat\b/,
+  /^file\b/,
+  /^du\b/,
+  /^df\b/,
+  /^cat\b/,
+  /^head\b/,
+  /^tail\b/,
+  /^less\b/,
+  /^more\b/,
+  /^mkdir\b/,
+  /^touch\b/,
+  /^ln\b/,
+  /^cp\b/,
+  /^mv\b/,
+  /^rm\b/,
+  /^chmod\b/,
+  /^chown\b/,
+  /^rmdir\b/,
+  /^echo\b/,
+  /^printf\b/,
+  /^export\b/,
+  /^unset\b/,
+  /^env\b/,
+  /^printenv\b/,
+  /^which\b/,
+  /^whereis\b/,
+  /^type\b/,
+  /^command\b/,
+  /^grep\b/,
+  /^egrep\b/,
+  /^fgrep\b/,
+  /^rg\b/,
+  /^ag\b/,
+  /^ack\b/,
+  /^find\b/,
+  /^fd\b/,
+  /^locate\b/,
+  /^wc\b/,
+  /^sort\b/,
+  /^uniq\b/,
+  /^cut\b/,
+  /^tr\b/,
+  /^awk\b/,
+  /^sed\b/,
+  /^tee\b/,
+  /^git\s+status\b/,
+  /^git\s+diff\b/,
+  /^git\s+branch\b/,
+  /^git\s+log\b/,
+  /^git\s+show\b/,
+  /^git\s+stash\s+list\b/,
+  /^git\s+remote\b/,
+  /^git\s+rev-parse\b/,
+  /^git\s+config\b/,
+  /^git\s+blame\b/,
+  /^git\s+shortlog\b/,
+  /^git\s+describe\b/,
+  /^git\s+tag\b/,
+  /^git\s+ls-files\b/,
+  /^git\s+symbolic-ref\b/,
+  /^clear\b/,
+  /^history\b/,
+  /^date\b/,
+  /^whoami\b/,
+  /^hostname\b/,
+  /^uname\b/,
+  /^test\b/,
+  /^\[\s*\[/,
+  /^true\b/,
+  /^false\b/,
+  /^basename\b/,
+  /^dirname\b/,
+  /^realpath\b/,
+  /^readlink\b/,
+  /^seq\b/,
+  /^yes\b/
+]
+
+/**
+ * Strips one level of subshell parentheses and splits on `&&` / `||` so each
+ * segment can be classified independently. Leading `cd` segments are skipped
+ * when picking the effective command because they are navigation-only.
+ */
+function splitCommandSegments(command: string): string[] {
+  let rest = command.trim().toLowerCase()
+  if (rest.startsWith('(') && rest.endsWith(')')) {
+    rest = rest.slice(1, -1).trim()
+  }
+  return rest
+    .split(/\s*(?:&&|\|\|)\s*/)
+    .map((segment) => segment.trim())
+    .filter((segment) => segment.length > 0)
+}
+
+/**
+ * Classifies a command into a timeout category. Every chain segment is
+ * inspected so a fast prefix cannot mask a slow tail (`ls && npm install` is
+ * SLOW). `userTimeoutMs` overrides only the hard cap; idle stays per-category.
+ */
+export function classifyCommand(command: string): CommandCategory {
+  const segments = splitCommandSegments(command)
+  if (segments.length === 0) return 'medium'
+
+  if (segments.some((segment) => SLOW_COMMAND_PREFIXES.some((re) => re.test(segment)))) {
+    return 'slow'
+  }
+
+  const firstReal = segments.find((segment) => !/^cd\b/.test(segment)) ?? segments[0]
+  if (FAST_COMMAND_PREFIXES.some((re) => re.test(firstReal))) {
+    return 'fast'
+  }
+  return 'medium'
+}
+
 export function getCommandLimits(command: string, userTimeoutMs?: number): CommandLimits {
-  const trimmed = command.trim().toLowerCase()
-
-  // 1. SLOW Category (Package installation / Git clone)
-  const isSlow = /\b(install|setup|update|upgrade|download|clone|npm ci|pip install|yarn)\b/i.test(
-    trimmed
-  )
-  if (isSlow) {
-    return {
-      timeoutMs: userTimeoutMs ?? 300000, // 5 minutes
-      idleTimeoutMs: 45000 // 45 seconds idle
-    }
-  }
-
-  // 2. FAST Category (Simple navigation / query)
-  const isFast =
-    /^\(?(?:cd\s+[^&]+&&\s+)?(?:ls|pwd|echo|cat|head|tail|mkdir|rm|cp|mv|git status|git diff|git branch)\b/i.test(
-      trimmed
-    )
-  if (isFast) {
-    return {
-      timeoutMs: userTimeoutMs ?? 10000, // 10 seconds
-      idleTimeoutMs: 5000 // 5 seconds idle
-    }
-  }
-
-  // 3. MEDIUM Category (Default / code execution / build / test)
-  return {
-    timeoutMs: userTimeoutMs ?? 60000, // 60 seconds
-    idleTimeoutMs: 30000 // 30 seconds idle
+  switch (classifyCommand(command)) {
+    case 'slow':
+      return {
+        timeoutMs: userTimeoutMs ?? 300000, // 5 minutes
+        idleTimeoutMs: 45000 // 45 seconds idle
+      }
+    case 'fast':
+      return {
+        timeoutMs: userTimeoutMs ?? 10000, // 10 seconds
+        idleTimeoutMs: 5000 // 5 seconds idle
+      }
+    case 'medium':
+    default:
+      return {
+        timeoutMs: userTimeoutMs ?? 60000, // 60 seconds
+        idleTimeoutMs: 45000 // 45 seconds idle (raised from 30s for cold builds)
+      }
   }
 }

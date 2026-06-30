@@ -29,6 +29,30 @@ const sessionTimeoutCounters = new Map<string, number>()
 const sessionForceInteractive = new Map<string, boolean>()
 
 /**
+ * Maximum bytes accumulated in the per-command output buffer before the tail is
+ * kept and older content is discarded. Prevents unbounded memory growth for
+ * long-running commands that produce massive output (e.g. verbose installs).
+ * The limit is generous enough that normal commands never hit it, while the
+ * tail preserves the most recent — and usually most relevant — output,
+ * including the completion sentinel printed at the end of every command.
+ */
+const MAX_OUTPUT_BUFFER_BYTES = 5 * 1024 * 1024 // 5 MB
+
+/**
+ * Appends a chunk to the output buffer, trimming the head when the result would
+ * exceed the configured cap. Sentinel markers are emitted at the end of a
+ * command, so keeping the tail guarantees completion detection still works even
+ * after a cap event.
+ */
+function appendOutputChunk(buffer: string, chunk: string): string {
+  const next = buffer + chunk
+  if (next.length > MAX_OUTPUT_BUFFER_BYTES) {
+    return next.slice(next.length - MAX_OUTPUT_BUFFER_BYTES)
+  }
+  return next
+}
+
+/**
  * Tool Handler: terminal_exec
  *
  * Runs a command on PTY and waits for exit code or sentinel callback.
@@ -291,6 +315,9 @@ export async function handleTerminalExec(
           /mysql\s+.*-p\b|psql\s+.*-W\b|sudo\s+|ssh\s+/i.test(command) ||
           (/^\s*\(?\s*(?:mysql|psql|mariadb|sqlite\d*|postgres)\b/i.test(command.trim()) &&
             !/[<-]|-(?:e|f|c)\b/.test(command)) ||
+          /^\s*\(?\s*(?:python3?|node|irb|pry|php\s+-a|R(?:\s+--no-save)?|bun\s+repl)\b/i.test(
+            command.trim()
+          ) ||
           timeoutMs <= 2000
 
         const forceInteractive = sessionForceInteractive.get(sessionId) === true
@@ -343,7 +370,7 @@ export async function handleTerminalExec(
         if (currentChunks > lastCheckedIndex) {
           const diff = currentChunks - lastCheckedIndex
           const newData = session.buffer.slice(-diff).join('')
-          outputBuffer += newData
+          outputBuffer = appendOutputChunk(outputBuffer, newData)
           lastCheckedIndex = currentChunks
           lastOutputTime = Date.now()
 
