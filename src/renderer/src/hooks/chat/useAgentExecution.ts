@@ -234,9 +234,17 @@ export function useAgentExecution({
         errMsg.includes('429') ||
         errMsg.toLowerCase().includes('rate-limit') ||
         errMsg.toLowerCase().includes('rate-limited') ||
-        errMsg.toLowerCase().includes('temporarily rate-limited')
+        errMsg.toLowerCase().includes('temporarily rate-limited') ||
+        errMsg.toLowerCase().includes('quota') ||
+        errMsg.toLowerCase().includes('resource_exhausted')
       ) {
         markModelAsCongested(selectedModel, errMsg)
+        // Remove placeholder and exit early since RateLimitBanner is displayed
+        updateSessionMessages(activeSessionId, (prev) =>
+          prev.filter((msg) => msg.id !== assistantMsgId)
+        )
+        clearExecutionRefs()
+        return
       }
 
       // Remove placeholder and add error message

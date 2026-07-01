@@ -269,6 +269,7 @@ export function useAgentStreaming({
 
         setSessionRunning(sid, false)
         setCompressingSession(sid, false)
+        useChatSessionStore.getState().setRateLimitState(sid, null)
 
         if (assistantMsgId) {
           clearModelCongestion(selectedModel)
@@ -428,6 +429,20 @@ export function useAgentStreaming({
       }
     )
 
+    const unsubscribeRateLimited = window.api.agent.onRateLimited((data) => {
+      const sid = data.sessionId || activeSessionId
+      if (!sid) return
+      useChatSessionStore.getState().setRateLimitState(sid, {
+        model: data.model,
+        provider: data.provider,
+        retryAfterMs: data.retryAfterMs,
+        timestamp: Date.now(),
+        checkpointId: data.checkpointId,
+        toolsCompleted: data.toolsCompleted,
+        toolsPending: data.toolsPending
+      })
+    })
+
     return () => {
       // Clear any pending timers on unmount
       Object.keys(flushTimersRef.current).forEach((sid) => {
@@ -444,6 +459,7 @@ export function useAgentStreaming({
       unsubscribeSubtasksDecomposed()
       unsubscribeSubtaskStatus()
       unsubscribeSubtaskStream()
+      unsubscribeRateLimited()
     }
   }, [
     activeSessionId,

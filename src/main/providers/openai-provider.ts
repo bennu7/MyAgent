@@ -11,6 +11,12 @@ import type {
 import { toolRegistry } from '../tools/tool-registry'
 import { resolveModelTypeFromCapabilities } from '../agent/model'
 import { firstNonBlank } from './reasoning-utils'
+import {
+  isRateLimitError,
+  sleep,
+  RATE_LIMIT_RETRY_CONFIG,
+  RateLimitError
+} from './rate-limit-utils'
 
 const CURATED_MODELS = ['gpt-4o', 'gpt-4o-mini', 'o3-mini', 'o1-mini']
 
@@ -163,14 +169,36 @@ export class OpenAIProvider implements ModelProvider {
 
     const tools = req.tools && req.tools.length > 0 ? toolRegistry.toOpenAIFormat() : undefined
 
-    const response = await client.chat.completions.create(
-      {
-        model: req.model,
-        messages,
-        tools
-      },
-      { signal: req.signal }
-    )
+    let response: any = null
+    const maxRetries = RATE_LIMIT_RETRY_CONFIG.maxRetries
+    let delayMs = RATE_LIMIT_RETRY_CONFIG.baseDelayMs
+
+    for (let attempt = 0; attempt <= maxRetries; attempt++) {
+      try {
+        response = await client.chat.completions.create(
+          {
+            model: req.model,
+            messages,
+            tools
+          },
+          { signal: req.signal }
+        )
+        break
+      } catch (err: any) {
+        if (isRateLimitError(err)) {
+          if (attempt < maxRetries) {
+            await sleep(delayMs)
+            delayMs *= RATE_LIMIT_RETRY_CONFIG.backoffMultiplier
+            continue
+          }
+          throw new RateLimitError(
+            `OpenAI API error: 429 - Rate limit reached. ${err.message || String(err)}`,
+            30000 // 30s default cooldown
+          )
+        }
+        throw err
+      }
+    }
 
     const choice = response.choices[0]
     let text = ''

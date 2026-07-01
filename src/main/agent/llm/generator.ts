@@ -1,6 +1,7 @@
 import db from '../../db'
 import { hostHealthTracker } from '../model'
 import { providerGateway } from '../../providers/provider-gateway'
+import { isRateLimitError } from '../../providers/rate-limit-utils'
 import type { Message } from '../../providers/types'
 import { logProviderAPICall, logProviderAPIResponse } from '../../logger'
 import { createStreamChunkHandler } from './response-handler'
@@ -124,7 +125,8 @@ export async function generateWithFallback({
     console.warn(`[AgentRuntime] Provider "${providerId}" call failed:`, error.message || error)
 
     const isHealthy = hostHealthTracker.isHostHealthy(providerId)
-    if (!isHealthy) {
+    const isRateLimit = isRateLimitError(error)
+    if (!isHealthy || isRateLimit) {
       const fallbackRow = db
         .prepare("SELECT value FROM app_settings WHERE key = 'general-fallback-model'")
         .get() as { value: string } | undefined

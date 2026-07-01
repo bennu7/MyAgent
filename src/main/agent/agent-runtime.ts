@@ -269,14 +269,63 @@ class AgentRuntime {
         }
       }
 
+      // Check if it is a rate limit error
+      let isRateLimit = false
+      let retryAfterMs = 30000 // 30s default
+      try {
+        const { isRateLimitError } = await import('../providers/rate-limit-utils')
+        if (isRateLimitError(error)) {
+          isRateLimit = true
+          if (error && typeof error === 'object' && 'retryAfterMs' in error) {
+            // Preserve the provider-hinted retry interval when it is a
+            // non-negative finite number — including `0` (retry immediately)
+            // — and fall back to the 30s default otherwise. The previous
+            // `Number(x) || 30000` form collapsed any falsy value (notably
+            // `0` and `NaN` from `undefined`) onto the default, which a
+            // genuine `??` would not catch because `Number(undefined)` is
+            // `NaN`, not `undefined`.
+            const parsed = Number((error as any).retryAfterMs)
+            if (Number.isFinite(parsed) && parsed >= 0) {
+              retryAfterMs = parsed
+            }
+          }
+        }
+      } catch (checkErr) {
+        console.error('Failed to check rate limit error status:', checkErr)
+      }
+
       // Phase 6A: Save execution state as active checkpoint on cancellation or failure
+      let savedCheckpointId: string | null = null
       if (context) {
         try {
           const { saveCheckpointFromContext } = await import('./checkpoint')
-          const reason = error instanceof Error ? error.message : String(error)
-          await saveCheckpointFromContext(context, reason)
+          const reason = isRateLimit
+            ? 'rate_limited'
+            : error instanceof Error
+              ? error.message
+              : String(error)
+          savedCheckpointId = await saveCheckpointFromContext(context, reason)
         } catch (checkpointErr) {
           console.error('Failed to save checkpoint on execution error:', checkpointErr)
+        }
+      }
+
+      if (isRateLimit && context) {
+        try {
+          const lastMsg = context.messages[context.messages.length - 1]
+          const pendingCount = lastMsg && lastMsg.toolCalls ? lastMsg.toolCalls.length : 0
+          eventEmitter.emit('agent:rate-limited', {
+            messageId,
+            sessionId,
+            model: context.selectedModel,
+            provider: context.providerId,
+            retryAfterMs,
+            checkpointId: savedCheckpointId || undefined,
+            toolsCompleted: context.executedToolCalls.length,
+            toolsPending: pendingCount
+          })
+        } catch (emitErr) {
+          console.error('Failed to emit agent:rate-limited event:', emitErr)
         }
       }
 

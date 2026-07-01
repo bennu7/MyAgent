@@ -12,6 +12,12 @@ import type {
 } from './types'
 import { toolRegistry } from '../tools/tool-registry'
 import { resolveModelTypeFromCapabilities } from '../agent/model'
+import {
+  isRateLimitError,
+  sleep,
+  RATE_LIMIT_RETRY_CONFIG,
+  RateLimitError
+} from './rate-limit-utils'
 
 const CURATED_MODELS = [
   'gemini-2.5-flash',
@@ -213,18 +219,40 @@ export class GeminiProvider implements ModelProvider {
 
     const tools = req.tools && req.tools.length > 0 ? toolRegistry.toGeminiFormat() : undefined
 
-    const response = await client.models.generateContent({
-      model: req.model,
-      contents,
-      config: {
-        abortSignal: req.signal,
-        systemInstruction: req.system,
-        tools,
-        ...(supportsGeminiThoughtSummaries(req.model)
-          ? { thinkingConfig: { includeThoughts: true } }
-          : {})
+    let response: any = null
+    const maxRetries = RATE_LIMIT_RETRY_CONFIG.maxRetries
+    let delayMs = RATE_LIMIT_RETRY_CONFIG.baseDelayMs
+
+    for (let attempt = 0; attempt <= maxRetries; attempt++) {
+      try {
+        response = await client.models.generateContent({
+          model: req.model,
+          contents,
+          config: {
+            abortSignal: req.signal,
+            systemInstruction: req.system,
+            tools,
+            ...(supportsGeminiThoughtSummaries(req.model)
+              ? { thinkingConfig: { includeThoughts: true } }
+              : {})
+          }
+        })
+        break
+      } catch (err: any) {
+        if (isRateLimitError(err)) {
+          if (attempt < maxRetries) {
+            await sleep(delayMs)
+            delayMs *= RATE_LIMIT_RETRY_CONFIG.backoffMultiplier
+            continue
+          }
+          throw new RateLimitError(
+            `Gemini API error: 429 - Rate limit/quota reached. ${err.message || String(err)}`,
+            30000 // 30s default cooldown
+          )
+        }
+        throw err
       }
-    })
+    }
 
     const candidate = response.candidates?.[0]
     const content = candidate?.content

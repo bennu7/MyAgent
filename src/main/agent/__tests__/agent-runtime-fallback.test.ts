@@ -47,7 +47,7 @@ const mockPrimaryProvider = {
   name: 'Primary Provider',
   isConfigured: () => true,
   generate: vi.fn().mockImplementation(async () => {
-    throw new Error('Primary API rate limit/error')
+    throw new Error('Primary API general connection error')
   })
 }
 
@@ -149,7 +149,7 @@ describe('AgentRuntime General Fallback', () => {
         sessionId: 'sess-123',
         projectId: 'proj-123'
       })
-    ).rejects.toThrow('Primary API rate limit/error')
+    ).rejects.toThrow('Primary API general connection error')
   })
 
   it('does not trigger fallback if fallback provider is the same as the unhealthy provider', async () => {
@@ -171,6 +171,6 @@ describe('AgentRuntime General Fallback', () => {
         sessionId: 'sess-123',
         projectId: 'proj-123'
       })
-    ).rejects.toThrow('Primary API rate limit/error')
+    ).rejects.toThrow('Primary API general connection error')
   })
 })

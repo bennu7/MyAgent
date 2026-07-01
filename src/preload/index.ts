@@ -1,5 +1,6 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import { electronAPI } from '@electron-toolkit/preload'
+import type { AgentRateLimitedPayload } from '../../packages/shared/src/types/ipc'
 
 const api = {
   terminal: {
@@ -127,6 +128,13 @@ const api = {
       ipcRenderer.on('agent:subtask-stream', listener)
       return () => {
         ipcRenderer.removeListener('agent:subtask-stream', listener)
+      }
+    },
+    onRateLimited: (cb) => {
+      const listener = (_: unknown, data: AgentRateLimitedPayload) => cb(data)
+      ipcRenderer.on('agent:rate-limited', listener)
+      return () => {
+        ipcRenderer.removeListener('agent:rate-limited', listener)
       }
     }
   },

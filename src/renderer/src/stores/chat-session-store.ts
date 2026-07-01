@@ -7,6 +7,16 @@ export interface QueuedMessage {
   attachments: ImageAttachment[]
 }
 
+export interface RateLimitState {
+  model: string
+  provider: string
+  retryAfterMs: number
+  timestamp: number
+  checkpointId?: string
+  toolsCompleted: number
+  toolsPending: number
+}
+
 export interface ChatSession {
   id: string
   project_id: string
@@ -46,6 +56,12 @@ interface ChatSessionState {
 
   /** Map of session IDs to their currently queued prompt message */
   queuedMessagesBySession: Record<string, QueuedMessage | undefined>
+
+  /** Map of session IDs indicating if they are currently rate limited by a provider */
+  rateLimitStateBySession: Record<string, RateLimitState | null>
+
+  /** Sets the rate limit state for a session */
+  setRateLimitState: (sessionId: string, state: RateLimitState | null) => void
 
   /**
    * Loads all chat sessions for a project and sets it as the active project.
@@ -372,5 +388,16 @@ export const useChatSessionStore = create<ChatSessionState>((set, get) => ({
       })
     }
     return queued
+  },
+
+  rateLimitStateBySession: {},
+
+  setRateLimitState: (sessionId, state) => {
+    set((prev) => ({
+      rateLimitStateBySession: {
+        ...prev.rateLimitStateBySession,
+        [sessionId]: state
+      }
+    }))
   }
 }))

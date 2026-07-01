@@ -18,10 +18,12 @@ import {
   stripDsml
 } from './agentrouter-sanitize'
 import { firstNonBlank, shouldPreserveReasoningContent } from './reasoning-utils'
-
-const MAX_GENERATE_RETRIES = 1
-const DEFAULT_RATE_LIMIT_RETRY_MS = 3000
-const MAX_RATE_LIMIT_RETRY_MS = 15000
+import {
+  parseRetryAfterMs,
+  sleep,
+  RATE_LIMIT_RETRY_CONFIG,
+  RateLimitError
+} from './rate-limit-utils'
 
 export function messageToAgentRouterMessages(msg: Message): Record<string, unknown>[] {
   if (msg.role === 'tool') {
@@ -133,30 +135,6 @@ const AGENTROUTER_MODEL_REGISTRY: Record<string, { contextWindow: number; maxOut
   'claude-haiku-4-5-20251001': { contextWindow: 200000, maxOutput: 64000 },
   'gpt-5.5': { contextWindow: 1050000, maxOutput: 128000 },
   'gpt-5.4': { contextWindow: 1050000, maxOutput: 128000 }
-}
-
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms))
-}
-
-function parseRetryAfterMs(headers: Headers): number | null {
-  const value = headers.get('retry-after')
-  if (!value) return null
-
-  const seconds = Number(value)
-  if (Number.isFinite(seconds) && seconds > 0) {
-    return Math.min(MAX_RATE_LIMIT_RETRY_MS, Math.floor(seconds * 1000))
-  }
-
-  const dateMs = Date.parse(value)
-  if (Number.isFinite(dateMs)) {
-    const delta = dateMs - Date.now()
-    if (delta > 0) {
-      return Math.min(MAX_RATE_LIMIT_RETRY_MS, delta)
-    }
-  }
-
-  return null
 }
 
 function summarizeApiError(raw: string): string {
@@ -321,7 +299,10 @@ export class AgentRouterProvider implements ModelProvider {
     let response: Response | null = null
     let lastErrorText = ''
 
-    for (let attempt = 0; attempt <= MAX_GENERATE_RETRIES; attempt++) {
+    const maxRetries = RATE_LIMIT_RETRY_CONFIG.maxRetries
+    let delayMs = RATE_LIMIT_RETRY_CONFIG.baseDelayMs
+
+    for (let attempt = 0; attempt <= maxRetries; attempt++) {
       response = await fetch('https://agentrouter.org/v1/chat/completions', {
         method: 'POST',
         headers: {
@@ -339,9 +320,10 @@ export class AgentRouterProvider implements ModelProvider {
 
       lastErrorText = await response.text().catch(() => '')
 
-      if (response.status === 429 && attempt < MAX_GENERATE_RETRIES) {
-        const retryAfterMs = parseRetryAfterMs(response.headers) || DEFAULT_RATE_LIMIT_RETRY_MS
+      if (response.status === 429 && attempt < maxRetries) {
+        const retryAfterMs = parseRetryAfterMs(response.headers) || delayMs
         await sleep(retryAfterMs)
+        delayMs *= RATE_LIMIT_RETRY_CONFIG.backoffMultiplier
         continue
       }
 
@@ -355,8 +337,10 @@ export class AgentRouterProvider implements ModelProvider {
         /<html|<meta|errors\.aliyun|your request has been blocked/i.test(lastErrorText)
 
       if (status === 429) {
-        throw new Error(
-          'AgentRouter API error: 429 - Rate limit reached (max 20 requests/min). Please wait 30-60 seconds, then retry or switch provider/model for now.'
+        const retryAfterMs = parseRetryAfterMs(response?.headers) || 30000
+        throw new RateLimitError(
+          'AgentRouter API error: 429 - Rate limit reached (max 20 requests/min). Please wait 30-60 seconds, then retry or switch provider/model for now.',
+          retryAfterMs
         )
       }
 

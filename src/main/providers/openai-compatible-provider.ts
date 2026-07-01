@@ -2,6 +2,12 @@ import { getApiKey } from '../safe-storage'
 import { resolveModelTypeFromCapabilities } from '../agent/model'
 import { toolRegistry } from '../tools/tool-registry'
 import { firstNonBlank } from './reasoning-utils'
+import {
+  parseRetryAfterMs,
+  sleep,
+  RATE_LIMIT_RETRY_CONFIG,
+  RateLimitError
+} from './rate-limit-utils'
 import type {
   GenerateRequest,
   GenerateResult,
@@ -139,26 +145,53 @@ export class OpenAICompatibleProvider implements ModelProvider {
       // Omit stream_options for custom providers to prevent errors on local servers (Ollama, LM Studio)
     }
 
-    const response = await fetch(buildOpenAICompatibleChatUrl(this.baseUrl), {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${apiKey}`,
-        'Content-Type': 'application/json'
-      },
-      body: JSON.stringify(requestBody),
-      signal: req.signal
-    })
+    let response: Response | null = null
+    const maxRetries = RATE_LIMIT_RETRY_CONFIG.maxRetries
+    let delayMs = RATE_LIMIT_RETRY_CONFIG.baseDelayMs
 
-    if (!response.ok) {
-      const error = await response.text().catch(() => '')
-      throw new Error(`${this.name} API error: ${response.status} - ${error}`)
+    for (let attempt = 0; attempt <= maxRetries; attempt++) {
+      response = await fetch(buildOpenAICompatibleChatUrl(this.baseUrl), {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${apiKey}`,
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify(requestBody),
+        signal: req.signal
+      })
+
+      if (response.ok) break
+
+      if (response.status === 429 && attempt < maxRetries) {
+        const retryAfterMs = parseRetryAfterMs(response.headers) || delayMs
+        await sleep(retryAfterMs)
+        delayMs *= RATE_LIMIT_RETRY_CONFIG.backoffMultiplier
+        continue
+      }
+
+      break
     }
 
+    if (!response || !response.ok) {
+      const res = response
+      const status = res?.status || 0
+      const error = res ? await res.text().catch(() => '') : ''
+      if (status === 429) {
+        const retryAfterMs = parseRetryAfterMs(res?.headers) || 30000
+        throw new RateLimitError(
+          `${this.name} API error: 429 - Rate limit reached. ${error}`,
+          retryAfterMs
+        )
+      }
+      throw new Error(`${this.name} API error: ${status} - ${error}`)
+    }
+
+    const res = response
     if (req.onChunk) {
-      return this.readStreamingResponse({ response, onChunk: req.onChunk })
+      return this.readStreamingResponse({ response: res, onChunk: req.onChunk })
     }
 
-    const data = (await response.json()) as {
+    const data = (await res.json()) as {
       choices: Array<{
         message: {
           content: string | null

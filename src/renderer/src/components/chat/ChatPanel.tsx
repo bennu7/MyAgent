@@ -7,7 +7,7 @@ import ChatTopBar from './ChatTopBar'
 import ChatMessageList from './ChatMessageList'
 import ChatInputBar from './ChatInputBar'
 import ScrollToBottomButton from './ScrollToBottomButton'
-import { CheckpointBanner, CheckpointChips } from '../../../components/checkpoint'
+import { CheckpointBanner, CheckpointChips, RateLimitBanner } from '../../../components/checkpoint'
 import { isNearBottom, scrollContainerToBottom } from '../../lib/chat-scroll'
 import { useSessionTokens } from '../../hooks/chat/useSessionTokens'
 import { useChatToolCalls } from '../../hooks/chat/useChatToolCalls'
@@ -378,6 +378,21 @@ export default function ChatPanel({
                     </div>
                   </div>
                 )}
+
+                <RateLimitBanner
+                  conversationId={activeSessionId || ''}
+                  isLoading={isLoading}
+                  onContinue={(checkpointId) => {
+                    console.log('Continue from rate limit:', checkpointId)
+                    handleSendMessage('lanjutin')
+                  }}
+                  onDiscard={async (checkpointId) => {
+                    await window.electron.ipcRenderer.invoke(
+                      'agent:checkpoint:discard',
+                      checkpointId
+                    )
+                  }}
+                />
 
                 <CheckpointBanner
                   conversationId={activeSessionId || ''}

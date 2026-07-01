@@ -10,6 +10,13 @@ import type {
 import { resolveModelTypeFromCapabilities } from '../agent/model'
 import { firstNonBlank, shouldPreserveReasoningContent } from './reasoning-utils'
 import {
+  parseRetryAfterMs,
+  sleep,
+  RATE_LIMIT_RETRY_CONFIG,
+  RateLimitError
+} from './rate-limit-utils'
+
+import {
   sanitizeForAgentRouter,
   sanitizeToolsForAgentRouter,
   stripDsml
@@ -196,41 +203,72 @@ export class OpenCodeProvider implements ModelProvider {
     )
 
     const startTime = Date.now()
-    let response
-    try {
-      response = await fetch('https://opencode.ai/zen/v1/chat/completions', {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${apiKey}`,
-          'Content-Type': 'application/json'
-        },
-        body: requestBody,
-        signal: req.signal
-      })
-    } catch (err: any) {
-      console.error(
-        `[MULTIMODAL_FLOW] [OpenCodeProvider] Fetch failed after ${Date.now() - startTime}ms:`,
-        err
-      )
-      throw err
+    const maxRetries = RATE_LIMIT_RETRY_CONFIG.maxRetries
+    let delayMs = RATE_LIMIT_RETRY_CONFIG.baseDelayMs
+    let response: Response | null = null
+
+    for (let attempt = 0; attempt <= maxRetries; attempt++) {
+      try {
+        response = await fetch('https://opencode.ai/zen/v1/chat/completions', {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${apiKey}`,
+            'Content-Type': 'application/json'
+          },
+          body: requestBody,
+          signal: req.signal
+        })
+      } catch (err: any) {
+        if (attempt === maxRetries) {
+          console.error(
+            `[MULTIMODAL_FLOW] [OpenCodeProvider] Fetch failed after ${Date.now() - startTime}ms:`,
+            err
+          )
+          throw err
+        }
+        await sleep(delayMs)
+        delayMs *= RATE_LIMIT_RETRY_CONFIG.backoffMultiplier
+        continue
+      }
+
+      if (response.ok) break
+
+      if (response.status === 429 && attempt < maxRetries) {
+        const retryAfterMs = parseRetryAfterMs(response.headers) || delayMs
+        await sleep(retryAfterMs)
+        delayMs *= RATE_LIMIT_RETRY_CONFIG.backoffMultiplier
+        continue
+      }
+
+      break
     }
 
     console.log(
-      `[MULTIMODAL_FLOW] [OpenCodeProvider] Response received in ${Date.now() - startTime}ms. Status: ${response.status}`
+      `[MULTIMODAL_FLOW] [OpenCodeProvider] Response received in ${Date.now() - startTime}ms. Status: ${response?.status}`
     )
 
-    if (!response.ok) {
-      const error = await response.text()
+    if (!response || !response.ok) {
+      const res = response
+      const status = res?.status || 0
+      const error = res ? await res.text().catch(() => '') : ''
       console.error(`[MULTIMODAL_FLOW] [OpenCodeProvider] OpenCode error response: ${error}`)
-      throw new Error(`OpenCode API error: ${response.status} - ${error}`)
+      if (status === 429) {
+        const retryAfterMs = parseRetryAfterMs(res?.headers) || 30000
+        throw new RateLimitError(
+          `OpenCode API error: 429 - Rate limit reached. ${error}`,
+          retryAfterMs
+        )
+      }
+      throw new Error(`OpenCode API error: ${status} - ${error}`)
     }
 
+    const res = response
     if (req.onChunk) {
-      if (!response.body) {
+      if (!res.body) {
         throw new Error('OpenCode API error: Response body is null')
       }
 
-      const reader = response.body.getReader()
+      const reader = res.body.getReader()
       const decoder = new TextDecoder('utf-8')
       let done = false
       let buffer = ''
@@ -377,7 +415,7 @@ export class OpenCodeProvider implements ModelProvider {
       }
     }
 
-    const data = (await response.json()) as {
+    const data = (await res.json()) as {
       choices: Array<{
         message: {
           content: string | null

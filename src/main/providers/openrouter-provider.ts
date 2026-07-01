@@ -10,6 +10,12 @@ import type {
 import { resolveModelTypeFromCapabilities } from '../agent/model'
 import { toolRegistry } from '../tools/tool-registry'
 import { firstNonBlank } from './reasoning-utils'
+import {
+  parseRetryAfterMs,
+  sleep,
+  RATE_LIMIT_RETRY_CONFIG,
+  RateLimitError
+} from './rate-limit-utils'
 
 export function messageToOpenRouterMessages(msg: Message): Record<string, unknown>[] {
   if (msg.role === 'tool') {
@@ -204,19 +210,45 @@ export class OpenRouterProvider implements ModelProvider {
       requestBody.stream_options = { include_usage: true }
     }
 
-    const response = await fetch('https://openrouter.ai/api/v1/chat/completions', {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${apiKey}`,
-        'Content-Type': 'application/json'
-      },
-      body: JSON.stringify(requestBody),
-      signal: req.signal
-    })
+    let response: Response | null = null
+    const maxRetries = RATE_LIMIT_RETRY_CONFIG.maxRetries
+    let delayMs = RATE_LIMIT_RETRY_CONFIG.baseDelayMs
 
-    if (!response.ok) {
-      const error = await response.text()
-      throw new Error(`OpenRouter API error: ${response.status} - ${error}`)
+    for (let attempt = 0; attempt <= maxRetries; attempt++) {
+      response = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${apiKey}`,
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify(requestBody),
+        signal: req.signal
+      })
+
+      if (response.ok) break
+
+      if (response.status === 429 && attempt < maxRetries) {
+        const retryAfterMs = parseRetryAfterMs(response.headers) || delayMs
+        await sleep(retryAfterMs)
+        delayMs *= RATE_LIMIT_RETRY_CONFIG.backoffMultiplier
+        continue
+      }
+
+      break
+    }
+
+    if (!response || !response.ok) {
+      const res = response
+      const status = res?.status || 0
+      const error = res ? await res.text().catch(() => '') : ''
+      if (status === 429) {
+        const retryAfterMs = parseRetryAfterMs(res?.headers) || 30000
+        throw new RateLimitError(
+          `OpenRouter API error: 429 - Rate limit reached. ${error}`,
+          retryAfterMs
+        )
+      }
+      throw new Error(`OpenRouter API error: ${status} - ${error}`)
     }
 
     if (req.onChunk) {
