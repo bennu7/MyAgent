@@ -36,6 +36,7 @@ export interface ToolExecutionCheckpoint {
   userPrompt: string
   currentModel: string
   projectRoot?: string
+  resumedFromCheckpointId?: string
 
   // Tool execution state
   executedTools: ExecutedTool[]

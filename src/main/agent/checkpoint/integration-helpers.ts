@@ -7,6 +7,36 @@ import type { Message } from '../../providers/types'
 import { MAX_TOTAL_TOOL_CALLS_BY_TASK } from '../runtime/model-routing'
 import { compactToolResult } from '../compaction/compact-tool-result'
 
+function stableStringify(value: unknown): string {
+  if (Array.isArray(value)) {
+    return `[${value.map((item) => stableStringify(item)).join(',')}]`
+  }
+
+  if (value && typeof value === 'object') {
+    const record = value as Record<string, unknown>
+    return `{${Object.keys(record)
+      .sort()
+      .map((key) => `${JSON.stringify(key)}:${stableStringify(record[key])}`)
+      .join(',')}}`
+  }
+
+  return JSON.stringify(value)
+}
+
+/**
+ * Builds a stable fingerprint for replayed checkpoint tool calls.
+ *
+ * Resume prompts can cause the model to request an already completed tool with a
+ * new call id. Matching by tool name and normalized args prevents duplicate side
+ * effects while still allowing genuinely different follow-up calls to run.
+ */
+export function getToolCallFingerprint(tool: {
+  name: string
+  args: Record<string, unknown>
+}): string {
+  return `${tool.name}:${stableStringify(tool.args || {})}`
+}
+
 /**
  * Detect if user wants to continue from checkpoint
  * Returns checkpoint ID if detected
@@ -217,6 +247,13 @@ export function injectCheckpointIntoContext(
     injectionContext
   )
 
+  context.resumedCheckpointId = checkpoint.id
+  context.resumedExecutedToolFingerprints = new Set(
+    (checkpoint.executedTools || [])
+      .filter((tool) => tool.status === 'success')
+      .map((tool) => getToolCallFingerprint({ name: tool.name, args: tool.args }))
+  )
+
   // 2. Inject executed tools into messages (Assistant tool calls + Tool results)
   if (checkpoint.executedTools && checkpoint.executedTools.length > 0) {
     const assistantMessage: Message = {
@@ -418,6 +455,7 @@ export async function saveCheckpointFromContext(
     userPrompt: context.prompt,
     currentModel: context.selectedModel,
     projectRoot: context.projectPath,
+    resumedFromCheckpointId: context.resumedCheckpointId,
     executedTools,
     pendingTools,
     failedTool,

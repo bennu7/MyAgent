@@ -193,7 +193,11 @@ export class OpenAIProvider implements ModelProvider {
           }
           throw new RateLimitError(
             `OpenAI API error: 429 - Rate limit reached. ${err.message || String(err)}`,
-            30000 // 30s default cooldown
+            {
+              retryAfterMs: 30000,
+              provider: this.id,
+              model: req.model
+            }
           )
         }
         throw err

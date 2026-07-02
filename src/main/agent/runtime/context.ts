@@ -132,4 +132,8 @@ export interface AgentExecutionContext {
   rawResults: RawResultStore
   /** Whether the user has disabled search/read and total tool call limits. */
   disableQuotaLimits?: boolean
+  /** Active checkpoint consumed for this run and closed only after successful completion. */
+  resumedCheckpointId?: string
+  /** Stable fingerprints of tool calls already completed by a resumed checkpoint. */
+  resumedExecutedToolFingerprints?: Set<string>
 }

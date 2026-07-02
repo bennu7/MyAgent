@@ -62,6 +62,25 @@ const ANALYSIS_KEYWORDS = [
 
 const ANALYSIS_WITH_EXPLANATION_KEYWORDS = ['jelaskan', 'dokumentasikan', 'document']
 
+const READ_ONLY_GIT_ANALYSIS_KEYWORDS = [
+  'git diff',
+  'git status',
+  'git log',
+  'git branch',
+  'git remote',
+  'git show',
+  'git compare',
+  'diff perubahan',
+  'perubahan source code',
+  'compare changes',
+  'bandingkan perubahan',
+  'bandingkan refactor',
+  'riwayat commit',
+  'commit history',
+  'status repo',
+  'repository state'
+]
+
 const TARGETED_EDIT_KEYWORDS = [
   'edit',
   'modify',
@@ -173,6 +192,22 @@ function isAnalysisPrompt(prompt: string): boolean {
   )
 }
 
+function isReadOnlyGitAnalysisPrompt(prompt: string): boolean {
+  const hasGitReviewSignal = READ_ONLY_GIT_ANALYSIS_KEYWORDS.some((keyword) =>
+    prompt.includes(keyword)
+  )
+  const hasAnalysisSignal =
+    isAnalysisPrompt(prompt) ||
+    prompt.includes('cek') ||
+    prompt.includes('periksa') ||
+    prompt.includes('review') ||
+    prompt.includes('analisa') ||
+    prompt.includes('analisis') ||
+    prompt.includes('jelaskan')
+
+  return hasGitReviewSignal && hasAnalysisSignal
+}
+
 export function classifyTaskIntent(prompt: string): TaskType {
   const p = prompt.toLowerCase()
 
@@ -190,7 +225,14 @@ export function classifyTaskIntent(prompt: string): TaskType {
     return 'explicit_audit'
   }
 
-  // 2. large_refactor
+  // 2. read-only git/code review
+  // This must run before large_refactor because review prompts often mention
+  // refactor in the diff being inspected rather than requesting a refactor.
+  if (isReadOnlyGitAnalysisPrompt(p)) {
+    return 'codebase_analysis'
+  }
+
+  // 3. large_refactor
   if (
     p.includes('refactor') ||
     p.includes('restructure') ||
@@ -201,7 +243,7 @@ export function classifyTaskIntent(prompt: string): TaskType {
     return 'large_refactor'
   }
 
-  // 3. debugging
+  // 4. debugging
   if (
     p.includes('debug') ||
     p.includes('error') ||
@@ -214,14 +256,14 @@ export function classifyTaskIntent(prompt: string): TaskType {
     return 'debugging'
   }
 
-  // 3.25 greenfield scaffold
+  // 4.25 greenfield scaffold
   // Large project creation from a PRD/spec should use batch mutation tools
   // instead of creating one file per model step.
   if (isGreenfieldScaffoldPrompt(p)) {
     return 'greenfield_scaffold'
   }
 
-  // 3.5 bounded_file_analysis
+  // 4.5 bounded_file_analysis
   // Explicit file mentions define a small, authoritative scope unless the
   // prompt asks to trace dependencies, inspect related services, or broaden
   // into architecture/codebase work.
@@ -230,8 +272,8 @@ export function classifyTaskIntent(prompt: string): TaskType {
   }
 
   // 4. codebase_analysis
-  // Analysis prompts can still contain "buatkan visualisasi" or similar output
-  // language without implying a workspace mutation.
+  // Read-only git review requests must stay analytical even when the wording
+  // also asks for summaries, visualizations, or documentation artifacts.
   if (isAnalysisPrompt(p)) {
     return 'codebase_analysis'
   }

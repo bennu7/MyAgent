@@ -8,5 +8,6 @@ export {
   loadAndInjectCheckpoint,
   saveCheckpointOnFailure,
   injectCheckpointIntoContext,
-  saveCheckpointFromContext
+  saveCheckpointFromContext,
+  getToolCallFingerprint
 } from './integration-helpers'

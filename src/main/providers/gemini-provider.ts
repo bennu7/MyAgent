@@ -247,7 +247,11 @@ export class GeminiProvider implements ModelProvider {
           }
           throw new RateLimitError(
             `Gemini API error: 429 - Rate limit/quota reached. ${err.message || String(err)}`,
-            30000 // 30s default cooldown
+            {
+              retryAfterMs: 30000,
+              provider: this.id,
+              model: req.model
+            }
           )
         }
         throw err

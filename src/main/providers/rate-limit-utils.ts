@@ -86,15 +86,29 @@ export function sleep(ms: number): Promise<void> {
 /**
  * Class representing a specific Rate Limit failure.
  */
+export interface RateLimitErrorOptions {
+  retryAfterMs: number
+  provider?: string
+  model?: string
+}
+
 export class RateLimitError extends Error {
   isRateLimit = true
   status = 429
   retryAfterMs: number
+  provider?: string
+  model?: string
 
-  constructor(message: string, retryAfterMs: number) {
+  constructor(message: string, options: number | RateLimitErrorOptions) {
     super(message)
     this.name = 'RateLimitError'
-    this.retryAfterMs = retryAfterMs
+    if (typeof options === 'number') {
+      this.retryAfterMs = options
+    } else {
+      this.retryAfterMs = options.retryAfterMs
+      this.provider = options.provider
+      this.model = options.model
+    }
     Object.setPrototypeOf(this, RateLimitError.prototype)
   }
 }

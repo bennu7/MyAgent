@@ -20,6 +20,7 @@ import { stripDsml } from '../../providers/agentrouter-sanitize'
 import { getCoverageSummary, getUnresolvedTargets, formatCoverageNotice } from '../governor'
 import { requiresWorkspaceMutation } from '../governor/tool-capability'
 import { sanitizeAssistantOutput } from '../../../../packages/shared/src/assistant-output-sanitizer'
+import { checkpointManager } from '../checkpoint'
 
 export interface FinalizeExecutionInput {
   context: AgentExecutionContext
@@ -218,6 +219,17 @@ export async function finalizeAgentExecution({
 
   // ── 7. Atomically save assistant response and tool calls ──
   saveAssistantRunAndEmitEnd(context, executionDuration, toolCallsToSave)
+
+  if (context.resumedCheckpointId) {
+    try {
+      await checkpointManager.updateCheckpointStatus(context.resumedCheckpointId, 'completed')
+    } catch (error) {
+      console.error(
+        `[Checkpoint] Failed to mark resumed checkpoint ${context.resumedCheckpointId} as completed:`,
+        error
+      )
+    }
+  }
 
   if (projectId && sessionId) {
     try {

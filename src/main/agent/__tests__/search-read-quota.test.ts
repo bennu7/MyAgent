@@ -44,6 +44,16 @@ describe('classifyTaskIntent', () => {
         'analisa struktur folder src/main/agent lalu buatkan visualisasi flow agent ini seperti apa'
       )
     ).toBe('codebase_analysis')
+    expect(
+      classifyTaskIntent(
+        'cek git diff dan git status untuk perubahan source code ini lalu buatkan review singkat'
+      )
+    ).toBe('codebase_analysis')
+    expect(
+      classifyTaskIntent(
+        'periksa perubahan source code ini dan bandingkan refactor lewat git diff, lalu jelaskan hasilnya'
+      )
+    ).toBe('codebase_analysis')
   })
 
   it('identifies greenfield scaffold tasks before broad analysis fallback', () => {

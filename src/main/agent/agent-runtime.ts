@@ -173,8 +173,6 @@ class AgentRuntime {
           const checkpoint = await checkpointManager.loadCheckpoint(continueIntent.checkpointId)
           if (checkpoint && checkpoint.status === 'active') {
             injectCheckpointIntoContext(context, checkpoint)
-            // Mark checkpoint as completed/consumed
-            await checkpointManager.updateCheckpointStatus(checkpoint.id, 'completed')
           }
         } catch (checkpointErr) {
           console.error('Failed to load or inject checkpoint:', checkpointErr)

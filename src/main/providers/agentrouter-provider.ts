@@ -340,7 +340,11 @@ export class AgentRouterProvider implements ModelProvider {
         const retryAfterMs = parseRetryAfterMs(response?.headers) || 30000
         throw new RateLimitError(
           'AgentRouter API error: 429 - Rate limit reached (max 20 requests/min). Please wait 30-60 seconds, then retry or switch provider/model for now.',
-          retryAfterMs
+          {
+            retryAfterMs,
+            provider: this.id,
+            model: req.model
+          }
         )
       }
 

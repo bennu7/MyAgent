@@ -254,10 +254,11 @@ export class OpenCodeProvider implements ModelProvider {
       console.error(`[MULTIMODAL_FLOW] [OpenCodeProvider] OpenCode error response: ${error}`)
       if (status === 429) {
         const retryAfterMs = parseRetryAfterMs(res?.headers) || 30000
-        throw new RateLimitError(
-          `OpenCode API error: 429 - Rate limit reached. ${error}`,
-          retryAfterMs
-        )
+        throw new RateLimitError(`OpenCode API error: 429 - Rate limit reached. ${error}`, {
+          retryAfterMs,
+          provider: this.id,
+          model: req.model
+        })
       }
       throw new Error(`OpenCode API error: ${status} - ${error}`)
     }

@@ -178,10 +178,11 @@ export class OpenAICompatibleProvider implements ModelProvider {
       const error = res ? await res.text().catch(() => '') : ''
       if (status === 429) {
         const retryAfterMs = parseRetryAfterMs(res?.headers) || 30000
-        throw new RateLimitError(
-          `${this.name} API error: 429 - Rate limit reached. ${error}`,
-          retryAfterMs
-        )
+        throw new RateLimitError(`${this.name} API error: 429 - Rate limit reached. ${error}`, {
+          retryAfterMs,
+          provider: this.id,
+          model: req.model
+        })
       }
       throw new Error(`${this.name} API error: ${status} - ${error}`)
     }

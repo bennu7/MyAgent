@@ -6,6 +6,7 @@ import { tokenManager } from '../../services/token-manager'
 import { trimMessagesToBudget } from '../budget'
 import { logAIResponse } from '../../logger'
 import type { AgentExecutionContext } from '../runtime'
+import { getToolCallFingerprint } from '../checkpoint'
 
 const WEB_RESEARCH_ROUND_LIMIT = 2
 
@@ -64,7 +65,20 @@ export async function executeSingleAgentStep({
 
   // 3. De-duplicate tool calls
   const responseToolCalls = response.toolCalls ?? []
-  const executableToolCalls = dedupeToolCallsInResponse(responseToolCalls)
+  const dedupedToolCalls = dedupeToolCallsInResponse(responseToolCalls)
+  const resumedFingerprints = context.resumedExecutedToolFingerprints
+  const executableToolCalls =
+    resumedFingerprints && resumedFingerprints.size > 0
+      ? dedupedToolCalls.filter(
+          (toolCall: any) =>
+            !resumedFingerprints.has(
+              getToolCallFingerprint({
+                name: toolCall.name,
+                args: (toolCall.args || {}) as Record<string, unknown>
+              })
+            )
+        )
+      : dedupedToolCalls
   let currentResponse = response
   if (executableToolCalls.length !== responseToolCalls.length) {
     currentResponse = {
@@ -74,6 +88,17 @@ export async function executeSingleAgentStep({
   }
 
   const currentToolCalls = currentResponse.toolCalls ?? executableToolCalls
+
+  if (responseToolCalls.length > 0 && currentToolCalls.length === 0) {
+    context.stoppedReason = 'duplicate_loop'
+    return {
+      response: currentResponse,
+      toolCallsToSave: [],
+      forcedFinalSynthesis: true,
+      responseAddedToMessages: false,
+      shouldBreak: true
+    }
+  }
 
   // 4. Evaluate web research quota limit
   const hasWebToolCall = currentToolCalls.some((tc: any) => isWebToolName(tc.name))

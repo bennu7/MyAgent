@@ -243,10 +243,11 @@ export class OpenRouterProvider implements ModelProvider {
       const error = res ? await res.text().catch(() => '') : ''
       if (status === 429) {
         const retryAfterMs = parseRetryAfterMs(res?.headers) || 30000
-        throw new RateLimitError(
-          `OpenRouter API error: 429 - Rate limit reached. ${error}`,
-          retryAfterMs
-        )
+        throw new RateLimitError(`OpenRouter API error: 429 - Rate limit reached. ${error}`, {
+          retryAfterMs,
+          provider: this.id,
+          model: req.model
+        })
       }
       throw new Error(`OpenRouter API error: ${status} - ${error}`)
     }
