@@ -170,9 +170,7 @@ export class GeminiProvider implements ModelProvider {
     let manualModels: ModelInfo[] = []
     try {
       const { customModelService } = await import('../services/custom-model-service')
-      const customModels = customModelService
-        .listCustomModels()
-        .filter((m) => m.provider === 'gemini')
+      const customModels = customModelService.listCustomModels().filter((m) => m.host === 'gemini')
       manualModels = customModels.map((m) => ({
         id: m.model_id,
         name: m.model_id,
@@ -180,7 +178,8 @@ export class GeminiProvider implements ModelProvider {
         description: 'Manual Gemini Model',
         supportedMethods: ['generateContent'],
         type: resolveModelTypeFromCapabilities(m.capabilities),
-        contextWindow: 1000000
+        contextWindow: m.context_window || 1000000,
+        maxOutput: m.max_output || undefined
       }))
     } catch (error) {
       console.error('Error loading custom Gemini models:', error)

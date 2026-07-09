@@ -271,12 +271,19 @@ const api = {
     add: (params: {
       modelId: string
       displayName: string
-      provider?: string
+      host?: string
       capabilities?: string[]
+      contextWindow?: number
+      maxOutput?: number
     }) => ipcRenderer.invoke('custom-model:add', params),
-    update: (params: { modelId: string; displayName: string; capabilities?: string[] }) =>
-      ipcRenderer.invoke('custom-model:update', params),
-    remove: (modelId: string) => ipcRenderer.invoke('custom-model:remove', { modelId }),
+    update: (params: {
+      modelId: string
+      displayName: string
+      capabilities?: string[]
+      contextWindow?: number
+      maxOutput?: number
+    }) => ipcRenderer.invoke('custom-model:update', params),
+    remove: (modelId: string) => ipcRenderer.invoke('custom-model:remove', modelId),
     list: () => ipcRenderer.invoke('custom-model:list')
   },
   customProvider: {
@@ -289,6 +296,7 @@ const api = {
         displayName: string
         capabilities?: string[]
         contextWindow?: number
+        maxOutput?: number
       }>
     }) => ipcRenderer.invoke('custom-provider:add', params),
     update: (params: {
@@ -300,6 +308,7 @@ const api = {
         displayName: string
         capabilities?: string[]
         contextWindow?: number
+        maxOutput?: number
       }>
     }) => ipcRenderer.invoke('custom-provider:update', params),
     remove: (id: string) => ipcRenderer.invoke('custom-provider:remove', { id }),

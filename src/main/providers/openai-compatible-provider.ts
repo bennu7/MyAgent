@@ -111,7 +111,7 @@ export class OpenAICompatibleProvider implements ModelProvider {
     const { customModelService } = await import('../services/custom-model-service')
     const customModels = customModelService
       .listCustomModels()
-      .filter((model) => model.provider === this.id)
+      .filter((model) => model.host === this.id)
 
     return customModels.map((model) => ({
       id: model.model_id,
@@ -120,7 +120,8 @@ export class OpenAICompatibleProvider implements ModelProvider {
       description: `Manual ${this.name} Model`,
       supportedMethods: ['generateContent'],
       type: resolveModelTypeFromCapabilities(model.capabilities),
-      contextWindow: model.context_window || 128000
+      contextWindow: model.context_window || 128000,
+      maxOutput: model.max_output || undefined
     }))
   }
 

@@ -122,21 +122,6 @@ export function messageToAgentRouterMessages(msg: Message): Record<string, unkno
   ]
 }
 
-const AGENTROUTER_MODEL_REGISTRY: Record<string, { contextWindow: number; maxOutput?: number }> = {
-  'glm-5.1': { contextWindow: 200000, maxOutput: 128000 },
-  'glm-5.2': { contextWindow: 200000, maxOutput: 128000 },
-  'deepseek-v4-flash': { contextWindow: 1000000, maxOutput: 128000 },
-  'deepseek-v4-pro': { contextWindow: 1000000, maxOutput: 384000 },
-  'claude-sonnet-4-5': { contextWindow: 200000, maxOutput: 64000 },
-  'claude-sonnet-4-6': { contextWindow: 200000, maxOutput: 64000 },
-  'claude-opus-4-6': { contextWindow: 200000, maxOutput: 128000 },
-  'claude-opus-4-7': { contextWindow: 200000, maxOutput: 128000 },
-  'claude-opus-4-8': { contextWindow: 200000, maxOutput: 128000 },
-  'claude-haiku-4-5-20251001': { contextWindow: 200000, maxOutput: 64000 },
-  'gpt-5.5': { contextWindow: 1050000, maxOutput: 128000 },
-  'gpt-5.4': { contextWindow: 1050000, maxOutput: 128000 }
-}
-
 function summarizeApiError(raw: string): string {
   const compact = raw.trim()
   if (!compact) return 'Unknown API error'
@@ -167,11 +152,15 @@ export class AgentRouterProvider implements ModelProvider {
 
   async listModels(): Promise<ModelInfo[]> {
     let manualModels: ModelInfo[] = []
+    // Metadata (context window / max output) for AgentRouter's well-known models now
+    // lives in custom_models (host = 'agentrouter') instead of a hardcoded registry,
+    // so users can override it from Settings without a code change.
+    const registeredMetadata = new Map<string, { contextWindow: number; maxOutput?: number }>()
     try {
       const { customModelService } = await import('../services/custom-model-service')
       const customModels = customModelService
         .listCustomModels()
-        .filter((m) => m.provider === 'agentrouter')
+        .filter((m) => m.host === 'agentrouter')
       manualModels = customModels.map((m) => ({
         id: m.model_id,
         name: m.model_id,
@@ -179,8 +168,15 @@ export class AgentRouterProvider implements ModelProvider {
         description: 'Manual AgentRouter Model',
         supportedMethods: ['generateContent'],
         type: resolveModelTypeFromCapabilities(m.capabilities),
-        contextWindow: m.context_window || 128000
+        contextWindow: m.context_window || 128000,
+        maxOutput: m.max_output || undefined
       }))
+      for (const m of customModels) {
+        registeredMetadata.set(m.model_id, {
+          contextWindow: m.context_window || 128000,
+          maxOutput: m.max_output || undefined
+        })
+      }
     } catch (error) {
       console.error('Error loading custom AgentRouter models:', error)
     }
@@ -215,7 +211,7 @@ export class AgentRouterProvider implements ModelProvider {
       }
 
       const fetched = data.data.map((model) => {
-        const registered = AGENTROUTER_MODEL_REGISTRY[model.id]
+        const registered = registeredMetadata.get(model.id)
         const contextWindow = registered ? registered.contextWindow : 128000
         const maxOutput = registered ? registered.maxOutput : undefined
         return {
@@ -278,9 +274,11 @@ export class AgentRouterProvider implements ModelProvider {
       requestBody.stream_options = { include_usage: true }
     }
 
-    // Hitung max_tokens jika model memiliki batas maxOutput terdaftar
-    const modelInfo = AGENTROUTER_MODEL_REGISTRY[req.model]
-    if (modelInfo && modelInfo.maxOutput !== undefined) {
+    // Hitung max_tokens jika model memiliki batas maxOutput terdaftar di custom_models
+    // (host = 'agentrouter'). Metadata ini sekarang user-editable lewat Settings.
+    const { customModelService } = await import('../services/custom-model-service')
+    const modelInfo = customModelService.getCustomModel(req.model)
+    if (modelInfo && modelInfo.max_output !== undefined && modelInfo.max_output !== null) {
       const SAFETY_BUFFER = 4096
       const SAFETY_MARGIN = 0.05
       const inputTokens = tokenManager.estimateRequestTokens({
@@ -289,8 +287,9 @@ export class AgentRouterProvider implements ModelProvider {
         tools: req.tools
       })
       const conservativeInput = Math.ceil(inputTokens * (1 + SAFETY_MARGIN))
-      const availableForOutput = modelInfo.contextWindow - conservativeInput - SAFETY_BUFFER
-      const effectiveMaxOutput = Math.min(modelInfo.maxOutput, availableForOutput)
+      const contextWindow = modelInfo.context_window || 128000
+      const availableForOutput = contextWindow - conservativeInput - SAFETY_BUFFER
+      const effectiveMaxOutput = Math.min(modelInfo.max_output, availableForOutput)
       const maxTokens = Math.max(256, effectiveMaxOutput)
 
       requestBody.max_tokens = maxTokens

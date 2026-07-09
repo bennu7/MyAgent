@@ -11,51 +11,58 @@ export function registerCustomModelIpcHandlers(): void {
       {
         modelId,
         displayName,
-        provider = 'provider-not-set',
+        host = 'host-not-set',
         capabilities = [],
-        contextWindow = 128000
+        contextWindow = 128000,
+        maxOutput = 8000
       }
     ) => {
       try {
         const model = customModelService.addCustomModel(
           modelId,
           displayName,
-          provider,
+          host,
           capabilities,
-          contextWindow
+          contextWindow,
+          maxOutput
         )
-        providerGateway.setModelProviderMapping(modelId, provider)
+        providerGateway.setModelProviderMapping(modelId, host)
         modelService.clearCache()
         return { success: true, model }
       } catch (error: unknown) {
         console.error('Add custom model error:', error)
-        throw error
+        return { success: false, error: error instanceof Error ? error.message : String(error) }
       }
     }
   )
 
-  ipcMain.handle('custom-model:remove', async (_, { modelId }) => {
+  ipcMain.handle('custom-model:remove', async (_, modelId: string) => {
     try {
       const success = customModelService.removeCustomModel(modelId)
       if (success) {
+        providerGateway.removeModelProviderMapping(modelId)
         modelService.clearCache()
       }
       return { success }
     } catch (error: unknown) {
       console.error('Remove custom model error:', error)
-      throw error
+      return { success: false, error: error instanceof Error ? error.message : String(error) }
     }
   })
 
   ipcMain.handle(
     'custom-model:update',
-    async (_, { modelId, displayName, capabilities = [], contextWindow = 128000 }) => {
+    async (
+      _,
+      { modelId, displayName, capabilities = [], contextWindow = 128000, maxOutput = 8000 }
+    ) => {
       try {
         const success = customModelService.updateCustomModel(
           modelId,
           displayName,
           capabilities,
-          contextWindow
+          contextWindow,
+          maxOutput
         )
         if (success) {
           modelService.clearCache()
@@ -63,7 +70,7 @@ export function registerCustomModelIpcHandlers(): void {
         return { success }
       } catch (error: unknown) {
         console.error('Update custom model error:', error)
-        throw error
+        return { success: false, error: error instanceof Error ? error.message : String(error) }
       }
     }
   )
@@ -74,7 +81,11 @@ export function registerCustomModelIpcHandlers(): void {
       return { success: true, models }
     } catch (error: unknown) {
       console.error('List custom models error:', error)
-      throw error
+      return {
+        success: false,
+        error: error instanceof Error ? error.message : String(error),
+        models: []
+      }
     }
   })
 }

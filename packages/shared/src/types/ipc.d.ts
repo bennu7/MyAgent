@@ -169,6 +169,7 @@ export interface IpcApi {
         status: 'started'
         contextLimit: number
         reserve: number
+        maxOutputLimit?: number
         sessionId?: string
       }) => void
     ) => () => void
@@ -641,15 +642,17 @@ export interface IpcApi {
     add: (params: {
       modelId: string
       displayName: string
-      provider?: string
+      host?: string
       capabilities?: string[]
       contextWindow?: number
+      maxOutput?: number
     }) => Promise<{ success: boolean; model: unknown }>
     update: (params: {
       modelId: string
       displayName: string
       capabilities?: string[]
       contextWindow?: number
+      maxOutput?: number
     }) => Promise<{ success: boolean }>
     remove: (modelId: string) => Promise<{ success: boolean }>
     list: () => Promise<{ success: boolean; models: unknown[] }>
@@ -664,6 +667,7 @@ export interface IpcApi {
         displayName: string
         capabilities?: string[]
         contextWindow?: number
+        maxOutput?: number
       }>
     }) => Promise<{
       success: boolean
@@ -678,6 +682,7 @@ export interface IpcApi {
         displayName: string
         capabilities?: string[]
         contextWindow?: number
+        maxOutput?: number
       }>
     }) => Promise<{
       success: boolean

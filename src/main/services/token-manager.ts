@@ -84,6 +84,13 @@ export class TokenManager {
     }
 
     const lowerName = modelId.toLowerCase()
+    if (
+      lowerName.includes('1m') ||
+      lowerName.includes('1000k') ||
+      lowerName.includes('1,000,000')
+    ) {
+      return 1000000
+    }
     if (lowerName.includes('gemini')) {
       return lowerName.includes('pro') ? 2097152 : 1048576
     }
@@ -101,6 +108,20 @@ export class TokenManager {
     }
 
     return DEFAULT_CONTEXT_LIMIT
+  }
+
+  getModelMaxOutputLimit(modelId: string, availableModels: ModelInfo[] = []): number {
+    const matched = availableModels.find((model) => model.id === modelId || model.name === modelId)
+    if (matched?.maxOutput) {
+      return matched.maxOutput
+    }
+
+    const lowerName = modelId.toLowerCase()
+    if (lowerName.includes('128k') || lowerName.includes('128,000')) {
+      return 128000
+    }
+
+    return OUTPUT_TOKEN_RESERVE
   }
 
   getTokenBudget(contextLimit: number): number {

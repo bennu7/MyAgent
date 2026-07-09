@@ -19,7 +19,8 @@ export function registerCustomProviderIpcHandlers(): void {
             m.displayName || m.modelId,
             provider.id,
             m.capabilities || [],
-            m.contextWindow || 128000
+            m.contextWindow || 128000,
+            m.maxOutput || 8000
           )
         }
       }
@@ -49,7 +50,8 @@ export function registerCustomProviderIpcHandlers(): void {
             m.displayName || m.modelId,
             id,
             m.capabilities || [],
-            m.contextWindow || 128000
+            m.contextWindow || 128000,
+            m.maxOutput || 8000
           )
         }
       }

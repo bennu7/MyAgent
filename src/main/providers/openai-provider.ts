@@ -120,9 +120,7 @@ export class OpenAIProvider implements ModelProvider {
 
     try {
       const { customModelService } = await import('../services/custom-model-service')
-      const customModels = customModelService
-        .listCustomModels()
-        .filter((m) => m.provider === 'openai')
+      const customModels = customModelService.listCustomModels().filter((m) => m.host === 'openai')
       const manual = customModels.map((m) => ({
         id: m.model_id,
         name: m.model_id,
@@ -130,7 +128,8 @@ export class OpenAIProvider implements ModelProvider {
         description: 'Manual OpenAI Model',
         supportedMethods: ['generateContent'],
         type: resolveModelTypeFromCapabilities(m.capabilities),
-        contextWindow: m.context_window || 128000
+        contextWindow: m.context_window || 128000,
+        maxOutput: m.max_output || undefined
       }))
       const manualIds = new Set(manual.map((m) => m.id))
       const uniqueCurated = curated.filter((m) => !manualIds.has(m.id))

@@ -94,7 +94,10 @@ export function registerConversationIpcHandlers(deps: RegisterConversationIpcHan
         const { systemPrompt, projectPath } = buildSystemPrompt(projectId, providerId ?? undefined)
         const tools = toolRegistry.list()
         const availableModels = await loadAvailableModels()
-        const contextLimit = tokenManager.getModelContextLimit(selectedModel, availableModels)
+        // Strip any "providerId:modelId" composite prefix before looking up context
+        // limits — see token:get-session-base-size in model-ipc.ts for the same fix.
+        const cleanModel = providerGateway.cleanModelId(selectedModel)
+        const contextLimit = tokenManager.getModelContextLimit(cleanModel, availableModels)
         const baseTokens = tokenManager.estimateRequestTokens({
           system: systemPrompt,
           messages: rehydrateHistory(history),
@@ -199,7 +202,7 @@ export function registerConversationIpcHandlers(deps: RegisterConversationIpcHan
 
       try {
         const db = (await import('../db')).default
-        const query = `SELECT * FROM tool_calls 
+        const query = `SELECT * FROM tool_calls
            WHERE conversation_id = ? OR conversation_id = ? OR session_id = ?
            ORDER BY step ASC, created_at ASC`
 

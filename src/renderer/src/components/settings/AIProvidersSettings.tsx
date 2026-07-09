@@ -72,6 +72,12 @@ export default function AIProvidersSettings(): React.JSX.Element {
                 <CustomModelsSection provider="openrouter" />
               </div>
             )}
+
+            {activeTab === 'agentrouter' && !!providers.agentrouter?.apiKey && (
+              <div className="pt-4 border-t border-border">
+                <CustomModelsSection provider="agentrouter" />
+              </div>
+            )}
           </div>
         )}
       </div>

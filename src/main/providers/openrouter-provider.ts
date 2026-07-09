@@ -98,7 +98,7 @@ export class OpenRouterProvider implements ModelProvider {
       const { customModelService } = await import('../services/custom-model-service')
       const customModels = customModelService
         .listCustomModels()
-        .filter((m) => m.provider === 'openrouter')
+        .filter((m) => m.host === 'openrouter')
       manualModels = customModels.map((m) => ({
         id: m.model_id,
         name: m.model_id,
@@ -106,7 +106,8 @@ export class OpenRouterProvider implements ModelProvider {
         description: 'Manual OpenRouter Model',
         supportedMethods: ['generateContent'],
         type: resolveModelTypeFromCapabilities(m.capabilities),
-        contextWindow: m.context_window || 128000
+        contextWindow: m.context_window || 128000,
+        maxOutput: m.max_output || undefined
       }))
     } catch (error) {
       console.error('Error loading custom OpenRouter models:', error)

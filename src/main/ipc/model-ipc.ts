@@ -42,13 +42,20 @@ export function registerModelIpcHandlers(deps: RegisterModelIpcHandlersDeps): vo
     const messages = rehydrateHistory(history)
     const tools = toolRegistry.list()
     const availableModels = await loadAvailableModels()
-    const contextLimit = tokenManager.getModelContextLimit(model, availableModels)
+    // `model` may arrive as a composite "providerId:modelId" key (used to disambiguate
+    // custom providers with colliding model IDs). Strip the prefix before looking up
+    // context/output limits, otherwise the lookup misses and silently falls back to
+    // generic defaults (128k / 8k) even when the user configured custom values.
+    const cleanModel = providerGateway.cleanModelId(model)
+    const contextLimit = tokenManager.getModelContextLimit(cleanModel, availableModels)
+    const maxOutputLimit = tokenManager.getModelMaxOutputLimit(cleanModel, availableModels)
     const baseTokens = tokenManager.estimateRequestTokens({ system: systemPrompt, messages, tools })
 
     return {
       success: true,
       baseTokens,
       contextLimit,
+      maxOutputLimit,
       budget: tokenManager.getTokenBudget(contextLimit),
       autoCompactTriggerBudget: tokenManager.getAutoCompactTriggerBudget(contextLimit),
       autoCompactTargetBudget: tokenManager.getAutoCompactTargetBudget(contextLimit),

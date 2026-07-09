@@ -1,17 +1,40 @@
 import { useState, useEffect } from 'react'
 import { AlertCircle, Check } from 'lucide-react'
 import { useSettings } from '../../hooks/useStores'
+import CustomModelFields from './CustomModelFields'
 
 interface CustomModel {
   model_id: string
   display_name: string
-  provider: string
+  host: string
   capabilities?: string // JSON string array, e.g. '["vision"]'
   context_window?: number
+  max_output?: number
 }
 
 interface Props {
-  provider: 'opencode' | 'openrouter' | 'custom'
+  provider: 'opencode' | 'openrouter' | 'agentrouter' | 'custom'
+}
+
+/** Hosts that get their own dedicated tab and are excluded from the "custom" bucket. */
+const DEDICATED_HOSTS = ['opencode', 'openrouter', 'agentrouter']
+
+const PROVIDER_DISPLAY_NAMES: Record<string, string> = {
+  opencode: 'OpenCode',
+  openrouter: 'OpenRouter',
+  agentrouter: 'AgentRouter'
+}
+
+const MODEL_ID_PLACEHOLDERS: Record<string, string> = {
+  opencode: 'e.g., opencode/deepseek-r1-custom',
+  openrouter: 'e.g., deepseek/deepseek-v4-flash:free',
+  agentrouter: 'e.g., glm-5.2, claude-opus-4-8'
+}
+
+const DISPLAY_NAME_PLACEHOLDERS: Record<string, string> = {
+  opencode: 'e.g., DeepSeek R1 Custom',
+  openrouter: 'e.g., DeepSeek V4 Flash',
+  agentrouter: 'e.g., GLM 5.2'
 }
 
 export default function CustomModelsSection({ provider }: Props): React.JSX.Element {
@@ -22,6 +45,7 @@ export default function CustomModelsSection({ provider }: Props): React.JSX.Elem
   const [newModelProvider, setNewModelProvider] = useState('agentrouter')
   const [supportVision, setSupportVision] = useState(false)
   const [contextWindow, setContextWindow] = useState(128000)
+  const [maxOutput, setMaxOutput] = useState(8000)
   const [editingModelId, setEditingModelId] = useState<string | null>(null)
 
   const [error, setError] = useState('')
@@ -69,14 +93,16 @@ export default function CustomModelsSection({ provider }: Props): React.JSX.Elem
       await window.api.customModel.add({
         modelId: newModelId.trim(),
         displayName: newModelName.trim(),
-        provider: targetProvider,
+        host: targetProvider,
         capabilities: supportVision ? ['vision'] : [],
-        contextWindow
+        contextWindow,
+        maxOutput
       })
       setNewModelId('')
       setNewModelName('')
       setSupportVision(false)
       setContextWindow(128000)
+      setMaxOutput(8000)
       if (provider === 'custom') {
         setNewModelProvider('agentrouter')
       }
@@ -93,8 +119,9 @@ export default function CustomModelsSection({ provider }: Props): React.JSX.Elem
     setEditingModelId(model.model_id)
     setNewModelId(model.model_id)
     setNewModelName(model.display_name)
-    setNewModelProvider(model.provider)
+    setNewModelProvider(model.host)
     setContextWindow(model.context_window || 128000)
+    setMaxOutput(model.max_output || 8000)
     try {
       const caps = JSON.parse(model.capabilities || '[]')
       setSupportVision(Array.isArray(caps) && caps.includes('vision'))
@@ -111,6 +138,7 @@ export default function CustomModelsSection({ provider }: Props): React.JSX.Elem
     setNewModelName('')
     setSupportVision(false)
     setContextWindow(128000)
+    setMaxOutput(8000)
     if (provider === 'custom') {
       setNewModelProvider('agentrouter')
     }
@@ -129,13 +157,15 @@ export default function CustomModelsSection({ provider }: Props): React.JSX.Elem
         modelId: editingModelId!,
         displayName: newModelName.trim(),
         capabilities: supportVision ? ['vision'] : [],
-        contextWindow
+        contextWindow,
+        maxOutput
       })
       setEditingModelId(null)
       setNewModelId('')
       setNewModelName('')
       setSupportVision(false)
       setContextWindow(128000)
+      setMaxOutput(8000)
       if (provider === 'custom') {
         setNewModelProvider('agentrouter')
       }
@@ -158,80 +188,47 @@ export default function CustomModelsSection({ provider }: Props): React.JSX.Elem
     }
   }
 
-  // Filter models based on provider
+  // Filter models based on host
   const filteredModels = customModels.filter((m) => {
-    if (provider === 'opencode') return m.provider === 'opencode'
-    if (provider === 'openrouter') return m.provider === 'openrouter'
-    return m.provider !== 'opencode' && m.provider !== 'openrouter'
+    if (provider === 'custom') return !DEDICATED_HOSTS.includes(m.host)
+    return m.host === provider
   })
 
   return (
     <div className="space-y-4 pt-2">
       <h3 className="text-xs font-semibold text-foreground">
         {provider === 'custom'
-          ? 'Manage Manual Models (AgentRouter, Gemini, OpenAI, Custom Providers)'
-          : `Manage Manual ${provider === 'opencode' ? 'OpenCode' : 'OpenRouter'} Models`}
+          ? 'Manage Manual Models (Gemini, OpenAI, Custom Providers)'
+          : `Manage Manual ${PROVIDER_DISPLAY_NAMES[provider]} Models`}
       </h3>
 
       <div className="space-y-3 p-3.5 rounded-2xl bg-background border border-border">
-        <div>
-          <label className="block text-[10px] font-medium text-muted-foreground mb-1">
-            Model ID{' '}
-            {editingModelId && (
-              <span className="text-accent text-[9px] font-normal ml-1">(Cannot be changed)</span>
-            )}
-          </label>
-          <input
-            type="text"
-            value={newModelId}
-            onChange={(e) => setNewModelId(e.target.value)}
-            disabled={editingModelId !== null}
-            placeholder={
-              provider === 'opencode'
-                ? 'e.g., opencode/deepseek-r1-custom'
-                : provider === 'openrouter'
-                  ? 'e.g., deepseek/deepseek-v4-flash:free'
-                  : 'e.g., deepseek/deepseek-chat'
-            }
-            className={`w-full px-3 py-1.5 rounded-lg bg-muted border border-border text-foreground placeholder-muted-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-background focus:border-accent transition-colors text-xs ${
-              editingModelId ? 'opacity-60 cursor-not-allowed' : ''
-            }`}
-          />
-        </div>
-
-        <div>
-          <label className="block text-[10px] font-medium text-muted-foreground mb-1">
-            Display Name
-          </label>
-          <input
-            type="text"
-            value={newModelName}
-            onChange={(e) => setNewModelName(e.target.value)}
-            placeholder={
-              provider === 'opencode'
-                ? 'e.g., DeepSeek R1 Custom'
-                : provider === 'openrouter'
-                  ? 'e.g., DeepSeek V4 Flash'
-                  : 'e.g., DeepSeek Chat Custom'
-            }
-            className="w-full px-3 py-1.5 rounded-lg bg-muted border border-border text-foreground placeholder-muted-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-background focus:border-accent transition-colors text-xs"
-          />
-        </div>
-
-        <div>
-          <label className="block text-[10px] font-medium text-muted-foreground mb-1">
-            Context Window (tokens)
-          </label>
-          <input
-            type="number"
-            min={4096}
-            step={1000}
-            value={contextWindow}
-            onChange={(e) => setContextWindow(Math.max(4096, parseInt(e.target.value, 10) || 0))}
-            placeholder="e.g., 128000"
-            className="w-full px-3 py-1.5 rounded-lg bg-muted border border-border text-foreground placeholder-muted-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-background focus:border-accent transition-colors text-xs"
-          />
-        </div>
+        <CustomModelFields
+          layout="stacked"
+          value={{
+            modelId: newModelId,
+            displayName: newModelName,
+            contextWindow,
+            maxOutput,
+            supportVision
+          }}
+          onChange={(patch) => {
+            if (patch.modelId !== undefined) setNewModelId(patch.modelId)
+            if (patch.displayName !== undefined) setNewModelName(patch.displayName)
+            if (patch.contextWindow !== undefined) setContextWindow(patch.contextWindow)
+            if (patch.maxOutput !== undefined) setMaxOutput(patch.maxOutput)
+            if (patch.supportVision !== undefined) setSupportVision(patch.supportVision)
+          }}
+          modelIdDisabled={editingModelId !== null}
+          modelIdPlaceholder={
+            provider === 'custom' ? 'e.g., deepseek/deepseek-chat' : MODEL_ID_PLACEHOLDERS[provider]
+          }
+          displayNamePlaceholder={
+            provider === 'custom'
+              ? 'e.g., DeepSeek Chat Custom'
+              : DISPLAY_NAME_PLACEHOLDERS[provider]
+          }
+        />
 
         {provider === 'custom' && (
           <div>
@@ -254,22 +251,6 @@ export default function CustomModelsSection({ provider }: Props): React.JSX.Elem
             </select>
           </div>
         )}
-
-        <div className="flex items-center gap-2 pt-1 select-none">
-          <input
-            type="checkbox"
-            id="supportVision"
-            checked={supportVision}
-            onChange={(e) => setSupportVision(e.target.checked)}
-            className="rounded border-border text-accent focus:ring-accent bg-muted w-3.5 h-3.5 cursor-pointer"
-          />
-          <label
-            htmlFor="supportVision"
-            className="text-[10px] font-medium text-muted-foreground cursor-pointer"
-          >
-            Support Image Input (Vision)
-          </label>
-        </div>
 
         {error && (
           <p className="text-xs text-destructive flex items-center gap-1.5">
@@ -341,11 +322,12 @@ export default function CustomModelsSection({ provider }: Props): React.JSX.Elem
                   </div>
                   <p className="text-[10px] text-muted-foreground truncate">{model.model_id}</p>
                   <p className="text-[9px] text-muted-foreground mt-0.5">
-                    Context: {(model.context_window || 128000).toLocaleString()} tokens
+                    Context: {(model.context_window || 128000).toLocaleString()} tokens · Output:{' '}
+                    {(model.max_output || 8000).toLocaleString()} tokens
                   </p>
                   {provider === 'custom' && (
                     <p className="text-[9px] text-accent/80 uppercase font-semibold mt-0.5">
-                      {model.provider}
+                      {model.host}
                     </p>
                   )}
                 </div>

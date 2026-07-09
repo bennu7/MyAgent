@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react'
 import { AlertCircle, Check, Trash2, Pencil, Eye, EyeOff, Zap, Plus } from 'lucide-react'
 import { useSettings } from '../../hooks/useStores'
+import CustomModelFields from './CustomModelFields'
 
 interface CustomProviderRow {
   id: string
@@ -14,6 +15,7 @@ interface ModelItem {
   displayName: string
   capabilities: string[]
   contextWindow: number
+  maxOutput: number
 }
 
 const generateSlug = (name: string): string => {
@@ -38,11 +40,14 @@ export default function CustomProvidersSection(): React.JSX.Element {
   // Models list state inside this provider
   const [models, setModels] = useState<ModelItem[]>([])
 
-  // Temp states for adding a new model to the list
+  // Temp states for adding/editing a model in the list
   const [tempModelId, setTempModelId] = useState('')
   const [tempDisplayName, setTempDisplayName] = useState('')
   const [tempSupportVision, setTempSupportVision] = useState(false)
   const [tempContextWindow, setTempContextWindow] = useState(128000)
+  const [tempMaxOutput, setTempMaxOutput] = useState(8000)
+  // Index into `models` currently being edited via the sub-form, or null when adding new
+  const [editingModelIndex, setEditingModelIndex] = useState<number | null>(null)
 
   // Feedback states
   const [error, setError] = useState('')
@@ -76,9 +81,20 @@ export default function CustomProvidersSection(): React.JSX.Element {
     setTempDisplayName('')
     setTempSupportVision(false)
     setTempContextWindow(128000)
+    setTempMaxOutput(8000)
+    setEditingModelIndex(null)
     setError('')
     setSaved(false)
     setTestResult(null)
+  }
+
+  const resetModelSubForm = (): void => {
+    setTempModelId('')
+    setTempDisplayName('')
+    setTempSupportVision(false)
+    setTempContextWindow(128000)
+    setTempMaxOutput(8000)
+    setEditingModelIndex(null)
   }
 
   const handleAddModel = (): void => {
@@ -87,28 +103,73 @@ export default function CustomProvidersSection(): React.JSX.Element {
       setError('Model ID is required to add a model')
       return
     }
-    if (models.some((m) => m.modelId.toLowerCase() === mId.toLowerCase())) {
+    const duplicateIndex = models.findIndex((m) => m.modelId.toLowerCase() === mId.toLowerCase())
+    if (duplicateIndex !== -1 && duplicateIndex !== editingModelIndex) {
       setError(`Model with ID "${mId}" has already been added to the list`)
       return
     }
 
-    const newModel: ModelItem = {
+    const updatedModel: ModelItem = {
       modelId: mId,
       displayName: tempDisplayName.trim() || mId,
       capabilities: tempSupportVision ? ['vision'] : [],
-      contextWindow: tempContextWindow > 0 ? tempContextWindow : 128000
+      contextWindow: tempContextWindow > 0 ? tempContextWindow : 128000,
+      maxOutput: tempMaxOutput > 0 ? tempMaxOutput : 8000
     }
 
-    setModels([...models, newModel])
-    setTempModelId('')
-    setTempDisplayName('')
-    setTempSupportVision(false)
-    setTempContextWindow(128000)
+    if (editingModelIndex !== null) {
+      setModels(models.map((m, i) => (i === editingModelIndex ? updatedModel : m)))
+    } else {
+      setModels([...models, updatedModel])
+    }
+
+    resetModelSubForm()
+    setError('')
+  }
+
+  const handleEditModelInList = (index: number): void => {
+    const model = models[index]
+    if (!model) return
+    setEditingModelIndex(index)
+    setTempModelId(model.modelId)
+    setTempDisplayName(model.displayName)
+    setTempSupportVision(model.capabilities.includes('vision'))
+    setTempContextWindow(model.contextWindow)
+    setTempMaxOutput(model.maxOutput)
     setError('')
   }
 
   const handleRemoveModelFromList = (modelIdToRemove: string): void => {
+    const removedIndex = models.findIndex((m) => m.modelId === modelIdToRemove)
     setModels(models.filter((m) => m.modelId !== modelIdToRemove))
+    if (editingModelIndex !== null && removedIndex === editingModelIndex) {
+      resetModelSubForm()
+    }
+  }
+
+  /**
+   * Folds any in-progress sub-form draft into `list` before submitting/testing the
+   * provider, so users don't lose a model they typed but forgot to click "Add
+   * Model"/"Update Model" for. Respects an active edit (replaces at its index)
+   * instead of appending a duplicate.
+   */
+  const mergeTempModelDraft = (list: ModelItem[]): ModelItem[] => {
+    const mId = tempModelId.trim()
+    if (!mId) return list
+
+    const draft: ModelItem = {
+      modelId: mId,
+      displayName: tempDisplayName.trim() || mId,
+      capabilities: tempSupportVision ? ['vision'] : [],
+      contextWindow: tempContextWindow > 0 ? tempContextWindow : 128000,
+      maxOutput: tempMaxOutput > 0 ? tempMaxOutput : 8000
+    }
+
+    if (editingModelIndex !== null) {
+      return list.map((m, i) => (i === editingModelIndex ? draft : m))
+    }
+    const exists = list.some((m) => m.modelId.toLowerCase() === mId.toLowerCase())
+    return exists ? list : [...list, draft]
   }
 
   const handleAdd = async (): Promise<void> => {
@@ -117,20 +178,7 @@ export default function CustomProvidersSection(): React.JSX.Element {
       return
     }
 
-    let activeModels = [...models]
-    const mId = tempModelId.trim()
-    if (mId) {
-      const exists = activeModels.some((m) => m.modelId.toLowerCase() === mId.toLowerCase())
-      if (!exists) {
-        const autoModel: ModelItem = {
-          modelId: mId,
-          displayName: tempDisplayName.trim() || mId,
-          capabilities: tempSupportVision ? ['vision'] : [],
-          contextWindow: tempContextWindow > 0 ? tempContextWindow : 128000
-        }
-        activeModels.push(autoModel)
-      }
-    }
+    const activeModels = mergeTempModelDraft(models)
 
     if (activeModels.length === 0) {
       setError('Please add at least one model for this provider')
@@ -182,12 +230,13 @@ export default function CustomProvidersSection(): React.JSX.Element {
       const result = await window.api.customModel.list()
       if (result.success) {
         const providerModels = (result.models as any[])
-          .filter((m) => m.provider === provider.id)
+          .filter((m) => m.host === provider.id)
           .map((m) => ({
             modelId: m.model_id,
             displayName: m.display_name,
             capabilities: JSON.parse(m.capabilities || '[]'),
-            contextWindow: m.context_window || 128000
+            contextWindow: m.context_window || 128000,
+            maxOutput: m.max_output || 8000
           }))
         setModels(providerModels)
       }
@@ -202,20 +251,7 @@ export default function CustomProvidersSection(): React.JSX.Element {
       return
     }
 
-    let activeModels = [...models]
-    const mId = tempModelId.trim()
-    if (mId) {
-      const exists = activeModels.some((m) => m.modelId.toLowerCase() === mId.toLowerCase())
-      if (!exists) {
-        const autoModel: ModelItem = {
-          modelId: mId,
-          displayName: tempDisplayName.trim() || mId,
-          capabilities: tempSupportVision ? ['vision'] : [],
-          contextWindow: tempContextWindow > 0 ? tempContextWindow : 128000
-        }
-        activeModels.push(autoModel)
-      }
-    }
+    const activeModels = mergeTempModelDraft(models)
 
     if (activeModels.length === 0) {
       setError('Please add at least one model for this provider')
@@ -269,24 +305,10 @@ export default function CustomProvidersSection(): React.JSX.Element {
       return
     }
 
-    let activeModels = [...models]
-    const mId = tempModelId.trim()
-    if (mId) {
-      const exists = activeModels.some((m) => m.modelId.toLowerCase() === mId.toLowerCase())
-      if (!exists) {
-        const autoModel: ModelItem = {
-          modelId: mId,
-          displayName: tempDisplayName.trim() || mId,
-          capabilities: tempSupportVision ? ['vision'] : [],
-          contextWindow: tempContextWindow > 0 ? tempContextWindow : 128000
-        }
-        activeModels.push(autoModel)
-        setModels(activeModels)
-        setTempModelId('')
-        setTempDisplayName('')
-        setTempSupportVision(false)
-        setTempContextWindow(128000)
-      }
+    const activeModels = mergeTempModelDraft(models)
+    if (tempModelId.trim() && activeModels !== models) {
+      setModels(activeModels)
+      resetModelSubForm()
     }
 
     if (activeModels.length === 0) {
@@ -441,60 +463,48 @@ export default function CustomProvidersSection(): React.JSX.Element {
           </label>
 
           <div className="bg-muted/40 p-3 rounded-lg border border-border/50 space-y-3 mb-3">
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-              <div>
-                <label className="block text-[9px] text-muted-foreground mb-0.5">Model ID</label>
-                <input
-                  type="text"
-                  value={tempModelId}
-                  onChange={(e) => setTempModelId(e.target.value)}
-                  placeholder="e.g., deepseek-chat, llama3"
-                  className="w-full px-2 py-1 rounded bg-muted border border-border text-foreground text-xs focus:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-background focus:border-accent"
-                />
-              </div>
-              <div>
-                <label className="block text-[9px] text-muted-foreground mb-0.5">
-                  Display Name (Optional)
-                </label>
-                <input
-                  type="text"
-                  value={tempDisplayName}
-                  onChange={(e) => setTempDisplayName(e.target.value)}
-                  placeholder="e.g., DeepSeek Chat"
-                  className="w-full px-2 py-1 rounded bg-muted border border-border text-foreground text-xs focus:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-background focus:border-accent"
-                />
-              </div>
-            </div>
+            <CustomModelFields
+              layout="compact"
+              value={{
+                modelId: tempModelId,
+                displayName: tempDisplayName,
+                contextWindow: tempContextWindow,
+                maxOutput: tempMaxOutput,
+                supportVision: tempSupportVision
+              }}
+              onChange={(patch) => {
+                if (patch.modelId !== undefined) setTempModelId(patch.modelId)
+                if (patch.displayName !== undefined) setTempDisplayName(patch.displayName)
+                if (patch.contextWindow !== undefined) setTempContextWindow(patch.contextWindow)
+                if (patch.maxOutput !== undefined) setTempMaxOutput(patch.maxOutput)
+                if (patch.supportVision !== undefined) setTempSupportVision(patch.supportVision)
+              }}
+            />
 
-            <div className="flex flex-wrap items-center justify-between gap-2.5 pt-1">
-              <div className="flex items-center gap-4">
-                <label className="flex items-center gap-1.5 text-[10px] text-foreground cursor-pointer select-none">
-                  <input
-                    type="checkbox"
-                    checked={tempSupportVision}
-                    onChange={(e) => setTempSupportVision(e.target.checked)}
-                    className="rounded border-border text-accent focus:ring-accent bg-muted w-3.5 h-3.5 cursor-pointer"
-                  />
-                  <span>Supports Vision</span>
-                </label>
-
-                <div className="flex items-center gap-1.5">
-                  <label className="text-[9px] text-muted-foreground">Context Window:</label>
-                  <input
-                    type="number"
-                    value={tempContextWindow}
-                    onChange={(e) => setTempContextWindow(parseInt(e.target.value) || 0)}
-                    className="w-20 px-1.5 py-0.5 rounded bg-muted border border-border text-foreground text-[10px] focus:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-background focus:border-accent font-mono"
-                  />
-                </div>
-              </div>
-
+            <div className="flex justify-end items-center gap-2 pt-1">
+              {editingModelIndex !== null && (
+                <button
+                  type="button"
+                  onClick={resetModelSubForm}
+                  className="px-2.5 py-1 rounded bg-muted hover:bg-muted/80 text-muted-foreground font-medium transition-all duration-150 active:scale-[0.98] text-[10px] cursor-pointer"
+                >
+                  Cancel
+                </button>
+              )}
               <button
                 type="button"
                 onClick={handleAddModel}
                 className="px-2.5 py-1 rounded bg-accent/15 hover:bg-accent/25 text-accent font-semibold transition-all duration-150 active:scale-[0.98] text-[10px] cursor-pointer flex items-center gap-1"
               >
-                <Plus strokeWidth={1.5} className="w-3 h-3" /> Add Model
+                {editingModelIndex !== null ? (
+                  <>
+                    <Pencil strokeWidth={1.5} className="w-3 h-3" /> Update Model
+                  </>
+                ) : (
+                  <>
+                    <Plus strokeWidth={1.5} className="w-3 h-3" /> Add Model
+                  </>
+                )}
               </button>
             </div>
           </div>
@@ -502,10 +512,14 @@ export default function CustomProvidersSection(): React.JSX.Element {
           {/* Local models list preview */}
           {models.length > 0 ? (
             <div className="space-y-1.5 max-h-40 overflow-y-auto pr-1">
-              {models.map((m) => (
+              {models.map((m, index) => (
                 <div
                   key={m.modelId}
-                  className="flex items-center justify-between p-2 rounded-lg bg-muted/60 border border-border/80 text-xs"
+                  className={`flex items-center justify-between p-2 rounded-lg border text-xs ${
+                    editingModelIndex === index
+                      ? 'bg-accent/10 border-accent/40'
+                      : 'bg-muted/60 border-border/80'
+                  }`}
                 >
                   <div className="flex items-center gap-2 truncate">
                     <span className="font-semibold text-foreground truncate">{m.displayName}</span>
@@ -518,17 +532,28 @@ export default function CustomProvidersSection(): React.JSX.Element {
                       </span>
                     )}
                     <span className="text-[9px] text-muted-foreground font-mono shrink-0">
-                      Context: {m.contextWindow.toLocaleString()}
+                      Context: {m.contextWindow.toLocaleString()} · Output:{' '}
+                      {m.maxOutput.toLocaleString()}
                     </span>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => handleRemoveModelFromList(m.modelId)}
-                    aria-label={`Remove ${m.displayName} from list`}
-                    className="text-destructive hover:text-destructive/80 p-1 rounded hover:bg-destructive/10 transition-all duration-150 active:scale-[0.98] cursor-pointer shrink-0"
-                  >
-                    <Trash2 strokeWidth={1.5} className="w-3.5 h-3.5" />
-                  </button>
+                  <div className="flex items-center gap-1 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => handleEditModelInList(index)}
+                      aria-label={`Edit ${m.displayName}`}
+                      className="text-accent hover:text-accent/80 p-1 rounded hover:bg-accent/10 transition-all duration-150 active:scale-[0.98] cursor-pointer"
+                    >
+                      <Pencil strokeWidth={1.5} className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleRemoveModelFromList(m.modelId)}
+                      aria-label={`Remove ${m.displayName} from list`}
+                      className="text-destructive hover:text-destructive/80 p-1 rounded hover:bg-destructive/10 transition-all duration-150 active:scale-[0.98] cursor-pointer"
+                    >
+                      <Trash2 strokeWidth={1.5} className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
                 </div>
               ))}
             </div>

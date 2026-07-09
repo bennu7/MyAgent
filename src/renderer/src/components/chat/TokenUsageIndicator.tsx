@@ -11,6 +11,7 @@ interface Props {
     autoCompactTriggerBudget?: number
     autoCompactTargetBudget?: number
     manualCompactTargetBudget?: number
+    maxOutputLimit?: number
   } | null
   inputTokens: number
 }
@@ -32,6 +33,13 @@ export default function TokenUsageIndicator({
       return found.contextWindow
     }
     const lowerName = mName.toLowerCase()
+    if (
+      lowerName.includes('1m') ||
+      lowerName.includes('1000k') ||
+      lowerName.includes('1,000,000')
+    ) {
+      return 1000000
+    }
     if (lowerName.includes('gemini')) {
       if (lowerName.includes('pro')) {
         return 2097152
@@ -99,7 +107,7 @@ export default function TokenUsageIndicator({
     ? sessionBase.baseTokens + inputTokens
     : usage?.inputTokens || 0
 
-  const maxOutputLimit = maxOutput !== undefined ? maxOutput : 8000
+  const maxOutputLimit = sessionBase?.maxOutputLimit ?? (maxOutput !== undefined ? maxOutput : 8000)
 
   const inputPct = Math.min(100, Math.max(0, (totalInputTokens / contextWindow) * 100))
   const outputPct = (maxOutputLimit / contextWindow) * 100
@@ -259,12 +267,10 @@ export default function TokenUsageIndicator({
               <span className="text-muted-foreground">Context Limit:</span>
               <span className="text-muted-foreground">{formatNum(contextWindow)} tkn</span>
             </div>
-            {maxOutput !== undefined && (
-              <div className="flex justify-between">
-                <span className="text-muted-foreground">Max Output Limit:</span>
-                <span className="text-muted-foreground">{formatNum(maxOutput)} tkn</span>
-              </div>
-            )}
+            <div className="flex justify-between">
+              <span className="text-muted-foreground">Max Output Limit:</span>
+              <span className="text-muted-foreground">{formatNum(maxOutputLimit)} tkn</span>
+            </div>
           </div>
         </div>
       )}

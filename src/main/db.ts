@@ -474,36 +474,36 @@ export function initDb(): void {
           created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
           expired_at DATETIME,
           status TEXT DEFAULT 'active' CHECK(status IN ('active', 'completed', 'discarded', 'stale')),
-          
+
           -- Execution context
           user_prompt TEXT NOT NULL,
           current_model TEXT NOT NULL,
           project_root TEXT,
-          
+
           -- Tool execution state
           executed_tools TEXT NOT NULL,
           pending_tools TEXT NOT NULL,
           failed_tool TEXT,
-          
+
           -- Budget tracking
           budget_used TEXT NOT NULL,
           budget_max TEXT NOT NULL,
-          
+
           -- Metadata
           total_tools INTEGER NOT NULL,
           success_count INTEGER NOT NULL,
           failure_reason TEXT,
-          
+
           FOREIGN KEY (conversation_id) REFERENCES conversations(id) ON DELETE CASCADE
         );
-        
-        CREATE INDEX IF NOT EXISTS idx_checkpoints_conversation 
+
+        CREATE INDEX IF NOT EXISTS idx_checkpoints_conversation
           ON tool_execution_checkpoints(conversation_id);
-        
-        CREATE INDEX IF NOT EXISTS idx_checkpoints_status 
+
+        CREATE INDEX IF NOT EXISTS idx_checkpoints_status
           ON tool_execution_checkpoints(status);
-        
-        CREATE INDEX IF NOT EXISTS idx_checkpoints_created 
+
+        CREATE INDEX IF NOT EXISTS idx_checkpoints_created
           ON tool_execution_checkpoints(created_at);
       `
     },
@@ -519,6 +519,22 @@ export function initDb(): void {
       sql: `
         ALTER TABLE conversations ADD COLUMN cached_read_tokens INTEGER;
         ALTER TABLE conversations ADD COLUMN cache_creation_tokens INTEGER;
+      `
+    },
+    {
+      name: '034_add_max_output_to_custom_models',
+      sql: `
+        ALTER TABLE custom_models ADD COLUMN max_output INTEGER;
+        UPDATE custom_models SET max_output = 8000 WHERE max_output IS NULL;
+      `
+    },
+    {
+      // Renamed from `provider` to `host` to disambiguate the routing backend
+      // (e.g. openrouter, opencode, agentrouter) from a model's own display metadata.
+      name: '035_rename_provider_to_host_in_custom_models',
+      sql: `
+        ALTER TABLE custom_models RENAME COLUMN provider TO host;
+        UPDATE custom_models SET max_output = 8000 WHERE max_output IS NULL;
       `
     }
   ]
@@ -593,6 +609,107 @@ export function initDb(): void {
       console.log('✓ Programmatic migration 011_legacy_chat_migration completed successfully')
     } catch (err) {
       console.error('Failed to run programmatic migration 011_legacy_chat_migration:', err)
+    }
+  }
+
+  // Programmatic migration: seed AgentRouter's previously hardcoded model registry
+  // as real custom_models rows (host = 'agentrouter'). This makes context/output
+  // token metadata user-editable from Settings instead of living in source code.
+  const executedAgentRouterSeed = db
+    .prepare('SELECT id FROM _migrations WHERE name = ?')
+    .get('036_seed_agentrouter_default_models')
+  if (!executedAgentRouterSeed) {
+    console.log('Running programmatic migration: 036_seed_agentrouter_default_models')
+    try {
+      db.transaction(() => {
+        const defaultAgentRouterModels: Array<{
+          modelId: string
+          displayName: string
+          contextWindow: number
+          maxOutput: number
+        }> = [
+          { modelId: 'glm-5.1', displayName: 'GLM 5.1', contextWindow: 1000000, maxOutput: 128000 },
+          { modelId: 'glm-5.2', displayName: 'GLM 5.2', contextWindow: 1000000, maxOutput: 128000 },
+          {
+            modelId: 'deepseek-v4-flash',
+            displayName: 'DeepSeek V4 Flash',
+            contextWindow: 1000000,
+            maxOutput: 128000
+          },
+          {
+            modelId: 'deepseek-v4-pro',
+            displayName: 'DeepSeek V4 Pro',
+            contextWindow: 1000000,
+            maxOutput: 384000
+          },
+          {
+            modelId: 'claude-sonnet-4-5',
+            displayName: 'Claude Sonnet 4.5',
+            contextWindow: 200000,
+            maxOutput: 64000
+          },
+          {
+            modelId: 'claude-sonnet-4-6',
+            displayName: 'Claude Sonnet 4.6',
+            contextWindow: 1000000,
+            maxOutput: 64000
+          },
+          {
+            modelId: 'claude-opus-4-6',
+            displayName: 'Claude Opus 4.6',
+            contextWindow: 1000000,
+            maxOutput: 128000
+          },
+          {
+            modelId: 'claude-opus-4-7',
+            displayName: 'Claude Opus 4.7',
+            contextWindow: 1000000,
+            maxOutput: 128000
+          },
+          {
+            modelId: 'claude-opus-4-8',
+            displayName: 'Claude Opus 4.8',
+            contextWindow: 1000000,
+            maxOutput: 128000
+          },
+          {
+            modelId: 'claude-haiku-4-5-20251001',
+            displayName: 'Claude Haiku 4.5',
+            contextWindow: 200000,
+            maxOutput: 64000
+          },
+          { modelId: 'gpt-5.5', displayName: 'GPT-5.5', contextWindow: 1050000, maxOutput: 128000 },
+          { modelId: 'gpt-5.4', displayName: 'GPT-5.4', contextWindow: 1050000, maxOutput: 128000 }
+        ]
+
+        const insertModel = db.prepare(`
+            INSERT OR IGNORE INTO custom_models
+              (id, model_id, display_name, host, capabilities, context_window, max_output)
+            VALUES (?, ?, ?, 'agentrouter', '[]', ?, ?)
+          `)
+
+        for (const model of defaultAgentRouterModels) {
+          insertModel.run(
+            randomUUID(),
+            model.modelId,
+            model.displayName,
+            model.contextWindow,
+            model.maxOutput
+          )
+        }
+
+        db.prepare('INSERT INTO _migrations (name) VALUES (?)').run(
+          '036_seed_agentrouter_default_models'
+        )
+      })()
+      console.log(
+        '✓ Programmatic migration 036_seed_agentrouter_default_models completed successfully'
+      )
+    } catch (err) {
+      console.error(
+        'Failed to run programmatic migration 036_seed_agentrouter_default_models:',
+        err
+      )
     }
   }
 }

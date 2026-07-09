@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { useAgents } from '../../hooks/useStores'
 import { Agent } from '../../stores/agent-store'
+import { useChatSessionStore } from '../../stores/chat-session-store'
+import { useSettingsStore } from '../../stores/settings-store'
 
 // Role color map — tetap pakai inline untuk warna dinamis per-role
 const ROLE_COLORS: Record<string, string> = {
@@ -47,13 +49,36 @@ export default function AgentDropdown({ onOpen, compact }: Props): React.JSX.Ele
     onOpen?.()
   }
 
+  const syncTokenUsageForSelectedModel = async () => {
+    const activeSessionId = useChatSessionStore.getState().activeSessionId
+    const selectedModel = useSettingsStore.getState().selectedModel
+    if (!activeSessionId || !selectedModel) return
+
+    // Keep AgentDropdown behavior aligned with ModelDropdown when switching agent modes.
+    useChatSessionStore.getState().setLastTokenUsage(activeSessionId, null)
+
+    try {
+      const usage = await window.api.conversation.getLastModelUsage({
+        sessionId: activeSessionId,
+        modelId: selectedModel
+      })
+      if (usage) {
+        useChatSessionStore.getState().setLastTokenUsage(activeSessionId, usage)
+      }
+    } catch (error) {
+      console.error('Failed to restore selected model token usage after agent change:', error)
+    }
+  }
+
   const handleSelect = (agent: Agent) => {
     setActiveAgent(agent)
+    void syncTokenUsageForSelectedModel()
     setOpen(false)
   }
 
   const handleBroadcast = () => {
     setActiveAgent(null)
+    void syncTokenUsageForSelectedModel()
     setOpen(false)
   }
 

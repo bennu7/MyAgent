@@ -34,7 +34,7 @@ export function registerSettingsIpcHandlers(): void {
         > = {
           agentrouter: {
             url: 'https://agentrouter.org/v1/chat/completions',
-            model: 'glm-5.1',
+            model: '__from_db__',
             headers: {
               Originator: 'codex_cli_rs',
               'User-Agent': 'codex_cli_rs/0.101.0 (Mac OS 26.0.1; arm64) Apple_Terminal/464',
@@ -94,12 +94,16 @@ export function registerSettingsIpcHandlers(): void {
           const modelsList =
             customModels && customModels.length > 0
               ? customModels.map((m) => ({ model_id: m.modelId }))
-              : customModelService.listCustomModels().filter((m) => m.provider === providerId)
+              : customModelService.listCustomModels().filter((m) => m.host === providerId)
 
           if (modelsList.length === 0) {
             const customProvider = customProviderService.getCustomProvider(providerId)
-            const name =
-              customProvider?.name || (providerId === 'opencode' ? 'OpenCode' : 'OpenRouter')
+            const builtInNames: Record<string, string> = {
+              opencode: 'OpenCode',
+              openrouter: 'OpenRouter',
+              agentrouter: 'AgentRouter'
+            }
+            const name = customProvider?.name || builtInNames[providerId] || providerId
             return {
               success: false,
               message: `Please add at least one model for ${name} before testing.`

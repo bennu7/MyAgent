@@ -124,7 +124,7 @@ export class OpenCodeProvider implements ModelProvider {
       // Load manual models from SQLite custom_models table
       const customModels = customModelService
         .listCustomModels()
-        .filter((m) => m.provider === 'opencode')
+        .filter((m) => m.host === 'opencode')
       return customModels.map((m) => {
         const registered = OPENCODE_MODEL_REGISTRY[m.model_id]
         return {
@@ -134,7 +134,8 @@ export class OpenCodeProvider implements ModelProvider {
           description: 'Manual OpenCode Model',
           supportedMethods: ['generateContent'],
           type: resolveModelTypeFromCapabilities(m.capabilities),
-          contextWindow: m.context_window || (registered ? registered.contextWindow : 128000)
+          contextWindow: m.context_window || (registered ? registered.contextWindow : 128000),
+          maxOutput: m.max_output || undefined
         }
       })
     } catch (error) {

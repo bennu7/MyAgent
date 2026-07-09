@@ -42,12 +42,12 @@ export default function ModelDropdown({ onOpen, compact }: Props): React.JSX.Ele
       const result = await window.api.customModel.list()
       if (result.success) {
         const models = (
-          result.models as Array<{ model_id: string; display_name: string; provider: string }>
+          result.models as Array<{ model_id: string; display_name: string; host: string }>
         ).map((m) => ({
           name: m.model_id,
           displayName: m.display_name,
           type: 'text' as const,
-          provider: m.provider,
+          provider: m.host,
           isCustom: true
         }))
         setCustomModels(models)

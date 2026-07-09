@@ -9,6 +9,7 @@ interface SessionTokensOptions {
 interface SessionTokenBase {
   baseTokens: number
   contextLimit: number
+  maxOutputLimit?: number
   budget: number
   autoCompactTriggerBudget?: number
   autoCompactTargetBudget?: number

@@ -51,7 +51,7 @@ class ProviderGateway {
     // Load custom models
     try {
       const customModels = customModelService.listCustomModels()
-      customModels.forEach((m) => this.modelToProvider.set(m.model_id, m.provider))
+      customModels.forEach((m) => this.modelToProvider.set(m.model_id, m.host))
     } catch (error) {
       console.error('[gateway] Error loading custom models:', error)
     }
@@ -96,6 +96,10 @@ class ProviderGateway {
     this.modelToProvider.set(modelId, providerId)
   }
 
+  removeModelProviderMapping(modelId: string): void {
+    this.modelToProvider.delete(modelId)
+  }
+
   cleanModelId(modelId: string): string {
     if (modelId.includes(':')) {
       const parts = modelId.split(':')
@@ -128,8 +132,8 @@ class ProviderGateway {
       try {
         const customModel = customModelService.getCustomModel(cleanId)
         if (customModel) {
-          providerId = customModel.provider
-          this.modelToProvider.set(cleanId, providerId)
+          providerId = customModel.host
+          this.modelToProvider.set(cleanId, providerId!)
         }
       } catch (error) {
         console.error('Error fetching custom model fallback:', error)
@@ -163,8 +167,8 @@ class ProviderGateway {
       try {
         const customModel = customModelService.getCustomModel(cleanId)
         if (customModel) {
-          providerId = customModel.provider
-          this.modelToProvider.set(cleanId, providerId)
+          providerId = customModel.host
+          this.modelToProvider.set(cleanId, providerId!)
         }
       } catch (error) {
         console.error('Error fetching custom model ID fallback:', error)
