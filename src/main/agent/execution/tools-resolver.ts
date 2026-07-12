@@ -1,6 +1,42 @@
 import { toolRegistry } from '../../tools/tool-registry'
 import type { TaskType } from '../runtime/model-routing'
 import { requiresWorkspaceMutation } from '../governor/tool-capability'
+import { getAllCachedMcpToolDefinitions } from '../../mcp/dynamic-tools'
+
+/**
+ * Reads Context7 enable flag from mcp_servers (preferred) with legacy
+ * app_settings fallback for DBs that have not run migration 037 yet.
+ */
+function isContext7EnabledFromDb(dbInstance: any): boolean {
+  try {
+    const row = dbInstance
+      .prepare('SELECT enabled FROM mcp_servers WHERE id = ?')
+      .get('context7') as { enabled: number } | undefined
+    if (row) return row.enabled === 1
+  } catch {
+    /* table may not exist in tests */
+  }
+  try {
+    const legacy = dbInstance
+      .prepare(`SELECT value FROM app_settings WHERE key = 'mcp-enabled-context7'`)
+      .get() as { value: string } | undefined
+    return !legacy || legacy.value === 'true'
+  } catch {
+    return true
+  }
+}
+
+/** Exa remains on app_settings until the P3 MCP adapter migration. */
+function isExaEnabledFromDb(dbInstance: any): boolean {
+  try {
+    const row = dbInstance
+      .prepare(`SELECT value FROM app_settings WHERE key = 'mcp-enabled-exa'`)
+      .get() as { value: string } | undefined
+    return !row || row.value === 'true'
+  } catch {
+    return true
+  }
+}
 
 const LEGACY_TOOL_ALIASES: Record<string, string[]> = {
   writeFile: [
@@ -89,6 +125,28 @@ export function hasReadOnlyGitIntent(prompt?: string): boolean {
   )
 }
 
+/**
+ * Returns true when the prompt mentions MCP, plugins, or active server details.
+ */
+export function hasMcpIntent(prompt?: string): boolean {
+  if (!prompt) return false
+  const normalized = prompt.toLowerCase()
+  return (
+    normalized.includes('mcp') ||
+    normalized.includes('plugin') ||
+    normalized.includes('mcp-server') ||
+    normalized.includes('mcp server') ||
+    normalized.includes('mcp hub') ||
+    normalized.includes('mcp tool') ||
+    normalized.includes('mcp_') ||
+    normalized.includes('aktif mcp') ||
+    normalized.includes('daftar mcp') ||
+    normalized.includes('tambah mcp') ||
+    normalized.includes('delete mcp') ||
+    normalized.includes('hapus mcp')
+  )
+}
+
 function resolveDynamicGitToolNames({
   prompt,
   taskType
@@ -156,41 +214,19 @@ export function resolveAgentTools({
     }
   }
 
-  // 2. Filter out tools belonging to disabled MCP servers
-  const mcpDisabledPrefixes: string[] = []
+  // 2. Filter tools for disabled MCP / search hosts.
+  // Context7: single source of truth is mcp_servers.enabled.
+  // Exa: still app_settings mcp-enabled-exa until P3 adapter migration.
+  // IMPORTANT: disabling Exa must NOT hide webResearch/webFetch (DDG/Yahoo fallback).
   try {
-    const mcpKeys = ['context7', 'exa'] as const
-    for (const mcpId of mcpKeys) {
-      const row = dbInstance
-        .prepare(`SELECT value FROM app_settings WHERE key = 'mcp-enabled-${mcpId}'`)
-        .get() as { value: string } | undefined
-      // Default is enabled=true if key doesn't exist
-      const isEnabled = !row || row.value === 'true'
-      if (!isEnabled) {
-        mcpDisabledPrefixes.push(`${mcpId}_`)
-        if (mcpId === 'exa') {
-          mcpDisabledPrefixes.push('__exa_disabled__')
-        }
-      }
+    const context7Enabled = isContext7EnabledFromDb(dbInstance)
+    if (!context7Enabled) {
+      tools = tools.filter((t) => !t.name.startsWith('context7_'))
     }
 
-    if (mcpDisabledPrefixes.length > 0) {
-      tools = tools.filter((t) => {
-        // Exa MCP server may use specific name mapping in tools
-        if (mcpDisabledPrefixes.includes('__exa_disabled__')) {
-          if (
-            t.name === 'webSearch' ||
-            t.name === 'webFetch' ||
-            t.name === 'webResearch' ||
-            t.name.startsWith('exa_')
-          ) {
-            return false
-          }
-        }
-        return !mcpDisabledPrefixes.some(
-          (prefix) => prefix !== '__exa_disabled__' && t.name.startsWith(prefix)
-        )
-      })
+    const exaEnabled = isExaEnabledFromDb(dbInstance)
+    if (!exaEnabled) {
+      tools = tools.filter((t) => !t.name.startsWith('exa_'))
     }
   } catch (e) {
     console.error('Failed to read MCP enabled settings from DB:', e)
@@ -206,6 +242,49 @@ export function resolveAgentTools({
         visibleNames.add(tool.name)
       }
     }
+  }
+
+  // 3. Inject cached dynamic MCP tools from enabled user-added servers.
+  // These are NOT in toolRegistry — they are discovered from MCP servers and
+  // cached in mcp_tools_cache. Dispatch routes them to mcpClientManager.callTool.
+  try {
+    const mcpToolDefs = getAllCachedMcpToolDefinitions()
+    if (mcpToolDefs.length > 0) {
+      const visibleNames = new Set(tools.map((tool) => tool.name))
+      for (const def of mcpToolDefs) {
+        if (!visibleNames.has(def.name)) {
+          tools.push(def)
+          visibleNames.add(def.name)
+        }
+      }
+    }
+  } catch (e) {
+    console.error('Failed to inject cached MCP tools:', e)
+  }
+
+  // 4. Inject MCP administrative tools if the prompt indicates MCP intent
+  try {
+    if (hasMcpIntent(prompt)) {
+      const visibleNames = new Set(tools.map((tool) => tool.name))
+      const mcpAgentTools = [
+        'mcp_list_servers',
+        'mcp_list_tools',
+        'mcp_add_server',
+        'mcp_enable_server',
+        'mcp_disable_server',
+        'mcp_remove_server',
+        'mcp_create_python_server'
+      ]
+      const matchingTools = allTools.filter((t) => mcpAgentTools.includes(t.name))
+      for (const t of matchingTools) {
+        if (!visibleNames.has(t.name)) {
+          tools.push(t)
+          visibleNames.add(t.name)
+        }
+      }
+    }
+  } catch (e) {
+    console.error('Failed to inject MCP administrative tools:', e)
   }
 
   return tools

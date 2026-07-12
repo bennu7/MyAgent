@@ -5,6 +5,7 @@ import { registerWebTools } from './tools/web-tools'
 import { registerTerminalTools } from './tools/terminal-tools'
 import { registerContext7Tools } from './tools/context7-tools'
 import { registerVisionTools } from './tools/vision-tools'
+import { registerMcpAgentTools } from './tools/mcp-agent-tools'
 
 import { registerSettingsIpcHandlers } from './ipc/settings-ipc'
 import { registerTerminalIpcHandlers } from './ipc/terminal-ipc'
@@ -21,6 +22,7 @@ import { registerExportIpcHandlers } from './ipc/export-ipc'
 import { registerCheckpointHandlers } from './ipc/checkpoint-handlers'
 import { registerWorkspaceIpcHandlers } from './ipc/workspace-ipc'
 import { registerTokenUsageIpcHandlers } from './ipc/token-usage-ipc'
+import { registerMcpIpcHandlers } from './ipc/mcp-ipc'
 
 import { buildSystemPrompt } from './services/system-prompt-service'
 import { rehydrateHistory, loadAvailableModels, summarizeRows } from './agent'
@@ -32,6 +34,7 @@ registerWebTools()
 registerTerminalTools()
 registerContext7Tools()
 registerVisionTools()
+registerMcpAgentTools()
 
 // Clean up any active sessions from previous runs/crashes
 try {
@@ -67,4 +70,5 @@ export function registerIpcHandlers(): void {
   registerCheckpointHandlers()
   registerWorkspaceIpcHandlers()
   registerTokenUsageIpcHandlers()
+  registerMcpIpcHandlers()
 }

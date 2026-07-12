@@ -16,6 +16,16 @@ export function isWebToolName(name: string): boolean {
 }
 
 /**
+ * Checks if a tool name represents an external network call — web research,
+ * web fetch, Context7 MCP, or any user-added MCP server tool. These tools
+ * share the stricter concurrency cap (MAX_CONCURRENT_WEB) and should be
+ * tracked by an external budget to prevent unbounded API calls.
+ */
+export function isExternalToolName(name: string): boolean {
+  return isWebToolName(name) || name.startsWith('context7_') || name.startsWith('mcp_')
+}
+
+/**
  * Normalizes query string for deduplication in web research budget calculation.
  */
 export function normalizeWebBudgetQuery(value: unknown): string | null {

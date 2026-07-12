@@ -536,6 +536,87 @@ export function initDb(): void {
         ALTER TABLE custom_models RENAME COLUMN provider TO host;
         UPDATE custom_models SET max_output = 8000 WHERE max_output IS NULL;
       `
+    },
+    {
+      // MCP Hub foundation: drop unused plugins table, create mcp_servers registry,
+      // seed Context7 as first-party HTTP server, migrate mcp-enabled-context7.
+      name: '037_create_mcp_servers_table',
+      sql: `
+        DROP TABLE IF EXISTS plugins;
+
+        CREATE TABLE IF NOT EXISTS mcp_servers (
+          id TEXT PRIMARY KEY,
+          name TEXT NOT NULL,
+          description TEXT,
+          enabled INTEGER DEFAULT 1,
+          transport TEXT NOT NULL DEFAULT 'http',
+          url TEXT,
+          command TEXT,
+          args TEXT,
+          cwd TEXT,
+          headers TEXT,
+          env TEXT,
+          allowed_tools TEXT,
+          disabled_tools TEXT,
+          timeout_ms INTEGER DEFAULT 30000,
+          sort_order INTEGER DEFAULT 0,
+          is_builtin INTEGER DEFAULT 0,
+          created_at TEXT NOT NULL,
+          updated_at TEXT NOT NULL
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_mcp_servers_enabled ON mcp_servers(enabled);
+        CREATE INDEX IF NOT EXISTS idx_mcp_servers_sort ON mcp_servers(sort_order);
+
+        INSERT OR IGNORE INTO mcp_servers (
+          id, name, description, enabled, transport, url, headers,
+          timeout_ms, sort_order, is_builtin, created_at, updated_at
+        ) VALUES (
+          'context7',
+          'Context7',
+          'Official developer documentation lookup via MCP Streamable HTTP',
+          1,
+          'http',
+          'https://mcp.context7.com/mcp',
+          '{"CONTEXT7_API_KEY":"$CONTEXT7_API_KEY"}',
+          30000,
+          0,
+          1,
+          datetime('now'),
+          datetime('now')
+        );
+
+        UPDATE mcp_servers
+        SET enabled = CASE
+          WHEN (
+            SELECT value FROM app_settings WHERE key = 'mcp-enabled-context7'
+          ) = 'false' THEN 0
+          ELSE enabled
+        END,
+        updated_at = datetime('now')
+        WHERE id = 'context7';
+
+        DELETE FROM app_settings WHERE key = 'mcp-enabled-context7';
+      `
+    },
+    {
+      // P2: Cache discovered MCP tools so the UI and resolver can display
+      // available tools without re-connecting to the server every run.
+      name: '038_create_mcp_tools_cache',
+      sql: `
+        CREATE TABLE IF NOT EXISTS mcp_tools_cache (
+          server_id TEXT NOT NULL,
+          tool_name TEXT NOT NULL,
+          description TEXT,
+          input_schema TEXT,
+          discovered_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          PRIMARY KEY (server_id, tool_name),
+          FOREIGN KEY (server_id) REFERENCES mcp_servers(id) ON DELETE CASCADE
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_mcp_tools_cache_server
+          ON mcp_tools_cache(server_id);
+      `
     }
   ]
 

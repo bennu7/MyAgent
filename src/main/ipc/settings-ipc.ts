@@ -216,6 +216,18 @@ export function registerSettingsIpcHandlers(): void {
 
   ipcMain.handle('settings:get-setting', async (_, key) => {
     try {
+      // Context7 enable lives in mcp_servers after migration 037.
+      if (key === 'mcp-enabled-context7') {
+        try {
+          const row = db.prepare('SELECT enabled FROM mcp_servers WHERE id = ?').get('context7') as
+            | { enabled: number }
+            | undefined
+          if (row) return row.enabled === 1 ? 'true' : 'false'
+        } catch {
+          /* fall through to app_settings */
+        }
+      }
+
       const row = db.prepare('SELECT value FROM app_settings WHERE key = ?').get(key) as
         | { value: string }
         | undefined
@@ -228,6 +240,25 @@ export function registerSettingsIpcHandlers(): void {
 
   ipcMain.handle('settings:set-setting', async (_, key, value) => {
     try {
+      // Keep Settings UI key shape stable while writing Context7 to mcp_servers.
+      if (key === 'mcp-enabled-context7') {
+        const enabled = value === true || value === 'true' || value === 1 || value === '1'
+        try {
+          const result = db
+            .prepare(
+              `UPDATE mcp_servers
+               SET enabled = ?, updated_at = datetime('now')
+               WHERE id = ?`
+            )
+            .run(enabled ? 1 : 0, 'context7')
+          if (result.changes > 0) {
+            return { success: true }
+          }
+        } catch (e) {
+          console.error('Failed to update mcp_servers for context7:', e)
+        }
+      }
+
       db.prepare('INSERT OR REPLACE INTO app_settings (key, value) VALUES (?, ?)').run(key, value)
 
       if (key === 'theme') {

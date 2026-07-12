@@ -317,6 +317,23 @@ const api = {
   workspace: {
     listFiles: (params: { projectPath: string; maxDepth?: number; limit?: number }) =>
       ipcRenderer.invoke('workspace:list-files', params)
+  },
+  mcp: {
+    listServers: () => ipcRenderer.invoke('mcp:list-servers'),
+    getServer: (id: string) => ipcRenderer.invoke('mcp:get-server', id),
+    addServer: (params) => ipcRenderer.invoke('mcp:add-server', params),
+    updateServer: (params) => ipcRenderer.invoke('mcp:update-server', params),
+    removeServer: (id: string) => ipcRenderer.invoke('mcp:remove-server', { id }),
+    setEnabled: (id: string, enabled: boolean) =>
+      ipcRenderer.invoke('mcp:set-enabled', { id, enabled }),
+    testConnection: (id: string) => ipcRenderer.invoke('mcp:test-connection', id),
+    discoverTools: (id: string) => ipcRenderer.invoke('mcp:discover-tools', id),
+    getStatus: (id: string) => ipcRenderer.invoke('mcp:get-status', id),
+    getAllStatuses: () => ipcRenderer.invoke('mcp:get-all-statuses'),
+    getCachedTools: (id: string) => ipcRenderer.invoke('mcp:get-cached-tools', id),
+    refreshTools: (id: string) => ipcRenderer.invoke('mcp:refresh-tools', id),
+    updateDisabledTools: (id: string, disabledTools: string[]) =>
+      ipcRenderer.invoke('mcp:update-disabled-tools', { id, disabledTools })
   }
 }
 

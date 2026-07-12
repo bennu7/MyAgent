@@ -2,6 +2,8 @@ import db from '../db'
 import { terminalManager } from '../terminal/terminal-manager'
 import { join } from 'path'
 import { existsSync, readFileSync } from 'fs'
+import { mcpServerService } from './mcp-server-service'
+import { mcpClientManager } from '../mcp/mcp-client-manager'
 
 export interface BuildResolvedToolGuidanceInput {
   toolNames: string[]
@@ -133,7 +135,6 @@ export function buildSystemPrompt(
           'If terminal_exec times out for an install/build/test/typecheck/lint command, do NOT retry the same command family with cosmetic variants such as head/tail, echo EXIT, npx vs node_modules/.bin, or different tsc flags. State that verification timed out and synthesize from existing evidence.',
           'If the user asks for current/public information, official documentation, release notes, pricing, or version-specific facts, use webResearch first and use webFetch only when an exact URL is already known.',
           'Prefer official vendor domains when the user asks for official documentation, then cite source URLs in your final answer.',
-          'When looking up official developer documentation, library references, API specifications, or version-specific features (for frameworks like React, Next.js, Vue, Tailwind, etc.), prioritize calling the Context7 documentation tools (context7_resolve_library_id and context7_query_docs) instead of general web search.',
           'Do not claim internet is unavailable unless web tools fail; if they fail, state the exact failure briefly.',
           'Respond in the same language the user uses.',
           'When asked which LLM you use, say only that you run the model configured for this session. Do not name vendors, routing hosts, or edition strings.',
@@ -180,7 +181,6 @@ export function buildSystemPrompt(
           'Jika terminal_exec timeout untuk command install/build/test/typecheck/lint, JANGAN coba ulang family command yang sama dengan variasi kosmetik seperti head/tail, echo EXIT, npx vs node_modules/.bin, atau flag tsc yang berbeda. Jelaskan bahwa verifikasi timeout dan susun jawaban dari evidence yang sudah ada.',
           'Jika user meminta informasi publik/terkini, dokumentasi resmi, release notes, pricing, atau fakta spesifik versi, gunakan webResearch terlebih dulu dan gunakan webFetch hanya jika URL-nya sudah pasti.',
           'Untuk permintaan dokumentasi resmi, prioritaskan domain vendor resmi lalu sertakan URL sumber di jawaban akhir.',
-          'Ketika mencari dokumentasi developer resmi, referensi library, spesifikasi API, atau fitur spesifik versi (untuk framework seperti React, Next.js, Vue, Tailwind, dll.), prioritaskan memanggil tool dokumentasi Context7 (context7_resolve_library_id dan context7_query_docs) daripada pencarian web umum.',
           'Jangan mengklaim internet tidak tersedia kecuali web tools gagal; jika gagal, jelaskan error singkatnya.',
           'Saat menjawab pertanyaan yang mencari informasi publik/riset web (seperti melalui webResearch atau pengetahuan umum), jangan mencampur, menyimpulkan, atau menyebutkan detail dari konteks project lokal (seperti nama project aktif, path/jalur direktori, nama folder lokal, atau file) kecuali jika user secara eksplisit menanyakan tentang project aktif tersebut.',
           'Jika sesi terminal berada di dalam database CLI interaktif (misalnya psql, mysql, sqlite3, ditandai dengan isInteractivePrompt: true dan currentPrompt berakhiran =>, =#, mysql>, atau sqlite>), kirimkan query SQL mentah atau perintah backslash secara langsung ke terminal, dan JANGAN PERNAH membungkusnya dengan perintah shell (seperti psql -c ...), pipe, atau subshell, serta jangan menambahkan pembantu shell (seperti echo atau &&). Untuk keluar dari masing-masing CLI: MySQL → terminal_exec("exit;") atau terminal_exec("quit;"); PostgreSQL/psql → terminal_exec("\\q"); SQLite → terminal_exec(".quit"). Setelah mengirim perintah exit, pastikan prompt sudah kembali ke $ atau % sebelum menjalankan perintah shell. Selalu gunakan terminal_exec (bukan terminal_send_input) untuk mengirim perintah exit.',
@@ -199,92 +199,160 @@ export function buildSystemPrompt(
 
   systemPrompt += visualizerGuidance
 
+  const mcpSummary = buildMcpHubSummary()
+  if (mcpSummary) {
+    systemPrompt += `\n${mcpSummary}\n`
+  }
+
   return { systemPrompt, projectPath }
 }
 
 /**
+ * Builds a brief, single-line summary of active/disabled/unreachable MCP servers
+ * to make the agent aware of MyAgent's internal MCP ecosystem.
+ */
+export function buildMcpHubSummary(): string {
+  try {
+    const servers = mcpServerService.listServers()
+    if (servers.length === 0) return ''
+
+    const summaries = servers.map((s) => {
+      const status = mcpClientManager.getStatus(s.id)
+      const enabledStr = s.enabled ? 'enabled' : 'disabled'
+      let detailStr = `${enabledStr}, ${s.transport}`
+
+      if (status.state === 'error' && status.lastError) {
+        const errMsg =
+          status.lastError.length > 50 ? `${status.lastError.slice(0, 50)}...` : status.lastError
+        detailStr += `, error: ${errMsg}`
+      } else {
+        const count = status.toolCount ?? 0
+        detailStr += `, ${count} tool${count !== 1 ? 's' : ''}`
+      }
+
+      return `${s.name} (${detailStr})`
+    })
+
+    return `[MCP Hub] ${servers.length} server${servers.length !== 1 ? 's' : ''}: ${summaries.join(', ')}. Use mcp_list_servers for details.`
+  } catch (e) {
+    console.error('Failed to build MCP Hub summary:', e)
+    return ''
+  }
+}
+
+/**
  * Builds run-specific tool availability guidance so the model only receives
- * instructions about native git capabilities that were actually exposed.
+ * instructions about capabilities that were actually exposed for this run
+ * (native git tools, Context7 docs tools, etc.).
  */
 export function buildResolvedToolGuidance({
   toolNames,
   useEnglish,
   taskType
 }: BuildResolvedToolGuidanceInput): string {
+  const sections: string[] = []
   const availableGitTools = toolNames.filter((name) => name.startsWith('git'))
-  if (availableGitTools.length === 0) return ''
   const isMutationTask = taskType === 'targeted_edit' || taskType === 'large_refactor'
+  const hasContext7 =
+    toolNames.includes('context7_resolve_library_id') || toolNames.includes('context7_query_docs')
 
-  const readOnlyGitTools = availableGitTools.filter(
-    (name) => name !== 'gitAdd' && name !== 'gitCommit'
-  )
-  const writeGitTools = availableGitTools.filter(
-    (name) => name === 'gitAdd' || name === 'gitCommit'
-  )
+  if (availableGitTools.length > 0) {
+    const readOnlyGitTools = availableGitTools.filter(
+      (name) => name !== 'gitAdd' && name !== 'gitCommit'
+    )
+    const writeGitTools = availableGitTools.filter(
+      (name) => name === 'gitAdd' || name === 'gitCommit'
+    )
 
-  if (useEnglish) {
-    const lines = [`Available native git tools in this run: ${availableGitTools.join(', ')}.`]
-    if (readOnlyGitTools.length > 0) {
-      lines.push(
-        `For repository inspection, prefer these native tools over terminal_exec: ${readOnlyGitTools.join(', ')}.`
-      )
+    if (useEnglish) {
+      const lines = [`Available native git tools in this run: ${availableGitTools.join(', ')}.`]
+      if (readOnlyGitTools.length > 0) {
+        lines.push(
+          `For repository inspection, prefer these native tools over terminal_exec: ${readOnlyGitTools.join(', ')}.`
+        )
+      }
+      if (availableGitTools.includes('gitDiff')) {
+        lines.push(
+          'Use gitDiff for working-tree verification (unstaged, staged, or HEAD-relative) after edits.'
+        )
+      }
+      if (availableGitTools.includes('gitCompare')) {
+        lines.push(
+          'Use gitCompare when you need to compare two refs or verify refactor output against a specific baseline.'
+        )
+      }
+      if (availableGitTools.includes('gitShow')) {
+        lines.push(
+          'Use gitShow to inspect a specific commit, revision, or scoped historical patch.'
+        )
+      }
+      if (isMutationTask && availableGitTools.includes('gitStatus')) {
+        lines.push(
+          'After workspace edits, verify only the changed scope with gitStatus plus gitDiff or gitCompare. Avoid whole-repo diffs unless the user explicitly asks for a full repository review.'
+        )
+      }
+      if (writeGitTools.length === 0) {
+        lines.push(
+          'Git staging/commit tools are not exposed in this run. Do not promise gitAdd or gitCommit unless they are visible.'
+        )
+      }
+      sections.push(lines.join('\n'))
+    } else {
+      const lines = [
+        `Native git tools yang tersedia pada run ini: ${availableGitTools.join(', ')}.`
+      ]
+      if (readOnlyGitTools.length > 0) {
+        lines.push(
+          `Untuk inspeksi repository, utamakan tool native ini dibanding terminal_exec: ${readOnlyGitTools.join(', ')}.`
+        )
+      }
+      if (availableGitTools.includes('gitDiff')) {
+        lines.push(
+          'Gunakan gitDiff untuk verifikasi working tree setelah edit, baik mode unstaged, staged, maupun perbandingan terhadap HEAD.'
+        )
+      }
+      if (availableGitTools.includes('gitCompare')) {
+        lines.push(
+          'Gunakan gitCompare saat perlu membandingkan dua ref atau memverifikasi hasil refactor terhadap baseline tertentu.'
+        )
+      }
+      if (availableGitTools.includes('gitShow')) {
+        lines.push(
+          'Gunakan gitShow untuk memeriksa commit, revision, atau patch historis tertentu dengan scope yang sempit.'
+        )
+      }
+      if (isMutationTask && availableGitTools.includes('gitStatus')) {
+        lines.push(
+          'Setelah edit workspace, verifikasi hanya scope yang berubah memakai gitStatus ditambah gitDiff atau gitCompare. Hindari diff seluruh repo kecuali user memang meminta review repository penuh.'
+        )
+      }
+      if (writeGitTools.length === 0) {
+        lines.push(
+          'Tool staging/commit git tidak diekspos pada run ini. Jangan menjanjikan gitAdd atau gitCommit jika memang tidak terlihat.'
+        )
+      }
+      sections.push(lines.join('\n'))
     }
-    if (availableGitTools.includes('gitDiff')) {
-      lines.push(
-        'Use gitDiff for working-tree verification (unstaged, staged, or HEAD-relative) after edits.'
-      )
-    }
-    if (availableGitTools.includes('gitCompare')) {
-      lines.push(
-        'Use gitCompare when you need to compare two refs or verify refactor output against a specific baseline.'
-      )
-    }
-    if (availableGitTools.includes('gitShow')) {
-      lines.push('Use gitShow to inspect a specific commit, revision, or scoped historical patch.')
-    }
-    if (isMutationTask && availableGitTools.includes('gitStatus')) {
-      lines.push(
-        'After workspace edits, verify only the changed scope with gitStatus plus gitDiff or gitCompare. Avoid whole-repo diffs unless the user explicitly asks for a full repository review.'
-      )
-    }
-    if (writeGitTools.length === 0) {
-      lines.push(
-        'Git staging/commit tools are not exposed in this run. Do not promise gitAdd or gitCommit unless they are visible.'
-      )
-    }
-    return `\n${lines.join('\n')}\n`
   }
 
-  const lines = [`Native git tools yang tersedia pada run ini: ${availableGitTools.join(', ')}.`]
-  if (readOnlyGitTools.length > 0) {
-    lines.push(
-      `Untuk inspeksi repository, utamakan tool native ini dibanding terminal_exec: ${readOnlyGitTools.join(', ')}.`
-    )
+  if (hasContext7) {
+    if (useEnglish) {
+      sections.push(
+        [
+          'Context7 documentation tools are available in this run: context7_resolve_library_id, context7_query_docs.',
+          'When looking up official developer documentation, library references, API specifications, or version-specific features (for frameworks like React, Next.js, Vue, Tailwind, etc.), prioritize Context7 over general web search.'
+        ].join('\n')
+      )
+    } else {
+      sections.push(
+        [
+          'Tool dokumentasi Context7 tersedia pada run ini: context7_resolve_library_id, context7_query_docs.',
+          'Ketika mencari dokumentasi developer resmi, referensi library, spesifikasi API, atau fitur spesifik versi (untuk framework seperti React, Next.js, Vue, Tailwind, dll.), prioritaskan Context7 daripada pencarian web umum.'
+        ].join('\n')
+      )
+    }
   }
-  if (availableGitTools.includes('gitDiff')) {
-    lines.push(
-      'Gunakan gitDiff untuk verifikasi working tree setelah edit, baik mode unstaged, staged, maupun perbandingan terhadap HEAD.'
-    )
-  }
-  if (availableGitTools.includes('gitCompare')) {
-    lines.push(
-      'Gunakan gitCompare saat perlu membandingkan dua ref atau memverifikasi hasil refactor terhadap baseline tertentu.'
-    )
-  }
-  if (availableGitTools.includes('gitShow')) {
-    lines.push(
-      'Gunakan gitShow untuk memeriksa commit, revision, atau patch historis tertentu dengan scope yang sempit.'
-    )
-  }
-  if (isMutationTask && availableGitTools.includes('gitStatus')) {
-    lines.push(
-      'Setelah edit workspace, verifikasi hanya scope yang berubah memakai gitStatus ditambah gitDiff atau gitCompare. Hindari diff seluruh repo kecuali user memang meminta review repository penuh.'
-    )
-  }
-  if (writeGitTools.length === 0) {
-    lines.push(
-      'Tool staging/commit git tidak diekspos pada run ini. Jangan menjanjikan gitAdd atau gitCommit jika memang tidak terlihat.'
-    )
-  }
-  return `\n${lines.join('\n')}\n`
+
+  if (sections.length === 0) return ''
+  return `\n${sections.join('\n\n')}\n`
 }

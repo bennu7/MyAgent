@@ -1,113 +1,15 @@
-import { getApiKey } from '../safe-storage'
 import { toolRegistry } from './tool-registry'
 import type { ToolDefinition } from '../providers/types'
+import { mcpClientManager } from '../mcp/mcp-client-manager'
+import { mcpServerService } from '../services/mcp-server-service'
 
-const CONTEXT7_MCP_URL = 'https://mcp.context7.com/mcp'
-
-// Retrieve API key dynamically from secure storage
-function getContext7ApiKey(): string | null {
-  try {
-    return getApiKey('context7-api-key')
-  } catch {
-    return null
-  }
-}
-
-function buildHeaders(
-  apiKey: string | null,
-  extra: Record<string, string> = {}
-): Record<string, string> {
-  const headers: Record<string, string> = {
-    'Content-Type': 'application/json',
-    Accept: 'application/json, text/event-stream',
-    ...extra
-  }
-  if (apiKey) {
-    headers['CONTEXT7_API_KEY'] = apiKey
-  }
-  return headers
-}
-
-/** Parse SSE or plain JSON response body and return the result field */
-function parseResponse(rawText: string): unknown {
-  // SSE format: lines starting with "data: {...}"
-  const dataLine = rawText.split('\n').find((line) => line.startsWith('data: '))
-  const jsonStr = dataLine ? dataLine.substring(6).trim() : rawText.trim()
-
-  const parsed = JSON.parse(jsonStr) as { error?: { message?: string }; result?: unknown }
-  if (parsed.error) {
-    throw new Error(`Context7 error: ${parsed.error.message || JSON.stringify(parsed.error)}`)
-  }
-  return parsed.result
-}
+const CONTEXT7_SERVER_ID = 'context7'
 
 /**
- * Context7 uses MCP Streamable HTTP transport.
- * The server requires a two-step flow:
- *   1. POST /mcp with `initialize` → server returns `mcp-session-id` in response header
- *   2. POST /mcp with `tools/call` + `MCP-Session-Id` header → get results
- *
- * Both requests must complete quickly since the session expires in seconds.
+ * Built-in Context7 tools keep stable names (`context7_*`) for agent allowlists,
+ * system prompt guidance, and dispatch guards. The HTTP client lives in
+ * McpClientManager / HttpStreamableTransport.
  */
-async function callContext7Mcp(
-  toolName: string,
-  toolArgs: Record<string, unknown>
-): Promise<unknown> {
-  const apiKey = getContext7ApiKey()
-
-  // ── Step 1: Initialize — obtain a fresh session ID ──────────────────────
-  const initResponse = await fetch(CONTEXT7_MCP_URL, {
-    method: 'POST',
-    headers: buildHeaders(apiKey),
-    body: JSON.stringify({
-      jsonrpc: '2.0',
-      id: 1,
-      method: 'initialize',
-      params: {
-        protocolVersion: '2024-11-05',
-        capabilities: {},
-        clientInfo: { name: 'myagent', version: '1.0.0' }
-      }
-    })
-  })
-
-  if (!initResponse.ok) {
-    const errText = await initResponse.text()
-    throw new Error(`Context7 initialize failed (${initResponse.status}): ${errText}`)
-  }
-
-  // Session ID is returned in response HEADER (not body)
-  const sessionId = initResponse.headers.get('mcp-session-id')
-  if (!sessionId) {
-    throw new Error('Context7 did not return a session ID in the initialize response header')
-  }
-
-  // Consume body to free the connection before next request
-  await initResponse.text().catch(() => {})
-
-  // ── Step 2: Call the tool with the session ID ────────────────────────────
-  const callResponse = await fetch(CONTEXT7_MCP_URL, {
-    method: 'POST',
-    headers: buildHeaders(apiKey, { 'MCP-Session-Id': sessionId }),
-    body: JSON.stringify({
-      jsonrpc: '2.0',
-      id: 2,
-      method: 'tools/call',
-      params: {
-        name: toolName,
-        arguments: toolArgs
-      }
-    })
-  })
-
-  if (!callResponse.ok) {
-    const errText = await callResponse.text()
-    throw new Error(`Context7 tools/call failed (${callResponse.status}): ${errText}`)
-  }
-
-  return parseResponse(await callResponse.text())
-}
-
 const CONTEXT7_RESOLVE_LIBRARY_ID: ToolDefinition = {
   name: 'context7_resolve_library_id',
   description:
@@ -157,6 +59,25 @@ const CONTEXT7_QUERY_DOCS: ToolDefinition = {
   }
 }
 
+async function callContext7Tool(
+  remoteToolName: string,
+  toolArgs: Record<string, unknown>
+): Promise<{ success: boolean; result?: unknown; error?: string }> {
+  if (!mcpServerService.isContext7Enabled()) {
+    return {
+      success: false,
+      error: 'Context7 MCP tool is disabled. Enable it in Settings > MCP Tools.'
+    }
+  }
+
+  try {
+    const result = await mcpClientManager.callTool(CONTEXT7_SERVER_ID, remoteToolName, toolArgs)
+    return { success: true, result }
+  } catch (err: unknown) {
+    return { success: false, error: err instanceof Error ? err.message : String(err) }
+  }
+}
+
 export function registerContext7Tools(): void {
   toolRegistry.register(CONTEXT7_RESOLVE_LIBRARY_ID, async (args) => {
     const libraryName = String(args.libraryName ?? '')
@@ -165,12 +86,7 @@ export function registerContext7Tools(): void {
     if (!libraryName) return { error: 'Parameter "libraryName" is required' }
     if (!query) return { error: 'Parameter "query" is required' }
 
-    try {
-      const result = await callContext7Mcp('resolve-library-id', { libraryName, query })
-      return { success: true, result }
-    } catch (err: unknown) {
-      return { success: false, error: err instanceof Error ? err.message : String(err) }
-    }
+    return callContext7Tool('resolve-library-id', { libraryName, query })
   })
 
   toolRegistry.register(CONTEXT7_QUERY_DOCS, async (args) => {
@@ -181,14 +97,9 @@ export function registerContext7Tools(): void {
     if (!libraryId) return { error: 'Parameter "libraryId" is required' }
     if (!query) return { error: 'Parameter "query" is required' }
 
-    try {
-      const toolArgs: Record<string, unknown> = { libraryId, query }
-      if (tokens !== undefined) toolArgs.tokens = tokens
+    const toolArgs: Record<string, unknown> = { libraryId, query }
+    if (tokens !== undefined) toolArgs.tokens = tokens
 
-      const result = await callContext7Mcp('query-docs', toolArgs)
-      return { success: true, result }
-    } catch (err: unknown) {
-      return { success: false, error: err instanceof Error ? err.message : String(err) }
-    }
+    return callContext7Tool('query-docs', toolArgs)
   })
 }

@@ -18,6 +18,9 @@ vi.mock('../../db', () => ({
               permissions: JSON.stringify({ terminal: true, write: true, delete: true })
             }
           }
+          if (query.includes('FROM mcp_servers') && query.includes('enabled')) {
+            return { enabled: 1 }
+          }
           if (query.includes('mcp-enabled-context7')) {
             return { value: 'true' }
           }

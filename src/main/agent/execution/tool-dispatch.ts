@@ -18,10 +18,13 @@ import {
 } from '../runtime'
 import {
   isWebToolName,
+  isExternalToolName,
   normalizeWebBudgetQuery,
   normalizeWebBudgetUrl,
   buildWebBudgetResult
 } from '../budget'
+import { mcpClientManager } from '../../mcp/mcp-client-manager'
+import { isDynamicMcpTool, parseMcpToolName } from '../../mcp/tool-name'
 import { agentSessionManager } from '../runtime'
 import { normalizeSearchDirectory, normalizeSearchPattern } from '../governor'
 import type { SearchResultIntent, SearchScopeIntent } from '../governor'
@@ -372,12 +375,27 @@ export async function dispatchToolCalls(
     .get(context.agentId) as { safety_mode: string; permissions: string } | undefined
 
   let safetyMode = 'approval'
-  let permissions = { terminal: false, write: false, delete: false }
+  // mcp defaults to true when missing so existing agent rows without an explicit
+  // "mcp" key keep Context7 available (backward compatible).
+  let permissions: {
+    terminal: boolean
+    write: boolean
+    delete: boolean
+    web?: boolean
+    mcp?: boolean
+  } = { terminal: false, write: false, delete: false, web: true, mcp: true }
   if (agentRow) {
     safetyMode = agentRow.safety_mode || 'approval'
     if (agentRow.permissions) {
       try {
-        permissions = JSON.parse(agentRow.permissions)
+        const parsed = JSON.parse(agentRow.permissions) as typeof permissions
+        permissions = {
+          terminal: !!parsed.terminal,
+          write: !!parsed.write,
+          delete: !!parsed.delete,
+          web: parsed.web !== false,
+          mcp: parsed.mcp !== false
+        }
       } catch (e) {
         console.error('Failed to parse agent permissions:', e)
       }
@@ -877,13 +895,30 @@ export async function dispatchToolCalls(
     }
 
     const toolStartTime = Date.now()
-    // Guard: re-check MCP enabled state at execution time (real-time enforcement)
+    const isMcpTool = tc.name.startsWith('context7_') || tc.name.startsWith('mcp_')
+
+    // Enforce agent-level MCP permission before execution.
+    if (!isBlockedOrDenied && isMcpTool && permissions.mcp === false) {
+      isBlockedOrDenied = true
+      result = { error: 'MCP tools are not permitted for this agent.' }
+    }
+
+    // Guard: re-check Context7 enable state at execution time (mcp_servers truth).
     if (!isBlockedOrDenied && tc.name.startsWith('context7_')) {
       try {
-        const row = db
-          .prepare("SELECT value FROM app_settings WHERE key = 'mcp-enabled-context7'")
-          .get() as { value: string } | undefined
-        const isEnabled = !row || row.value === 'true'
+        let isEnabled = true
+        const row = db.prepare('SELECT enabled FROM mcp_servers WHERE id = ?').get('context7') as
+          | { enabled: number }
+          | undefined
+        if (row) {
+          isEnabled = row.enabled === 1
+        } else {
+          // Legacy fallback before migration 037
+          const legacy = db
+            .prepare("SELECT value FROM app_settings WHERE key = 'mcp-enabled-context7'")
+            .get() as { value: string } | undefined
+          isEnabled = !legacy || legacy.value === 'true'
+        }
         if (!isEnabled) {
           isBlockedOrDenied = true
           result = {
@@ -894,14 +929,55 @@ export async function dispatchToolCalls(
         /* allow execution if DB read fails */
       }
     }
+
+    // Guard: re-check user-added MCP server enable state at execution time.
+    if (!isBlockedOrDenied && isDynamicMcpTool(tc.name)) {
+      const parsed = parseMcpToolName(tc.name)
+      if (parsed) {
+        try {
+          const row = db
+            .prepare('SELECT enabled FROM mcp_servers WHERE id = ?')
+            .get(parsed.serverId) as { enabled: number } | undefined
+          if (row && row.enabled !== 1) {
+            isBlockedOrDenied = true
+            result = {
+              error: `MCP server "${parsed.serverId}" is disabled. Enable it in Settings > MCP Hub.`
+            }
+          }
+        } catch {
+          /* allow execution if DB read fails */
+        }
+      }
+    }
+
     if (!isBlockedOrDenied) {
-      result = await toolRegistry.execute(tc.name, tc.args, {
-        projectRoot: context.projectPath,
-        projectId: context.projectId,
-        agentId: context.agentId,
-        conversationId: context.messageId,
-        toolCallId: tc.id
-      })
+      // Route dynamic MCP tools to mcpClientManager.callTool instead of toolRegistry.
+      if (isDynamicMcpTool(tc.name)) {
+        const parsed = parseMcpToolName(tc.name)
+        if (parsed) {
+          try {
+            result = await mcpClientManager.callTool(
+              parsed.serverId,
+              parsed.toolName,
+              tc.args as Record<string, unknown>
+            )
+          } catch (err: unknown) {
+            result = {
+              error: `MCP call failed: ${err instanceof Error ? err.message : String(err)}`
+            }
+          }
+        } else {
+          result = { error: `Could not parse MCP tool name: ${tc.name}` }
+        }
+      } else {
+        result = await toolRegistry.execute(tc.name, tc.args, {
+          projectRoot: context.projectPath,
+          projectId: context.projectId,
+          agentId: context.agentId,
+          conversationId: context.messageId,
+          toolCallId: tc.id
+        })
+      }
 
       if (tc.name === 'terminal_exec' && result?.timedOut === true && !context.disableQuotaLimits) {
         forceFinalSynthesis = true
@@ -1399,12 +1475,8 @@ export async function dispatchToolCalls(
     // Execute parallel calls with per-category concurrency cap:
     //   read/filesystem: MAX_CONCURRENT_READ — prevents context window flood
     //   web/mcp: MAX_CONCURRENT_WEB — respects external server rate limits
-    const webGroup = parallelizable.filter(
-      ({ tc }) => isWebToolName(tc.name) || tc.name.startsWith('context7_')
-    )
-    const readGroup = parallelizable.filter(
-      ({ tc }) => !isWebToolName(tc.name) && !tc.name.startsWith('context7_')
-    )
+    const webGroup = parallelizable.filter(({ tc }) => isExternalToolName(tc.name))
+    const readGroup = parallelizable.filter(({ tc }) => !isExternalToolName(tc.name))
 
     const [readSettled, webSettled] = await Promise.all([
       runConcurrentCapped(
