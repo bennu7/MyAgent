@@ -53,7 +53,7 @@ const MENU_ITEMS: MenuItem[] = [
     icon: LifeBuoy
   },
   { id: 'token-usage', label: 'Token Usage', title: 'Token Usage', icon: BarChart3 },
-  { id: 'mcp-tools', label: 'MCP Tools', title: 'MCP & Search Tools', icon: Plug },
+  { id: 'mcp-tools', label: 'MCP Hub', title: 'MCP Hub', icon: Plug },
   { id: 'terminal', label: 'Terminal', title: 'Terminal', icon: Terminal },
   { id: 'permissions', label: 'Permissions', title: 'Agent Permissions', icon: ShieldCheck }
 ]

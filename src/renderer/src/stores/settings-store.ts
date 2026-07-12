@@ -188,7 +188,11 @@ export const useSettingsStore = create<SettingsState>()(
         return get().providers[provider]?.apiKey || null
       },
       toggleMcpEnabled: async (mcpId, enabled) => {
-        await window.api.settings.setSetting(`mcp-enabled-${mcpId}`, String(enabled))
+        if (mcpId === 'context7') {
+          await window.api.mcp.setEnabled('context7', enabled)
+        } else {
+          await window.api.settings.setSetting(`mcp-enabled-${mcpId}`, String(enabled))
+        }
         set((state) => ({
           providers: {
             ...state.providers,
@@ -346,13 +350,24 @@ export const useSettingsStore = create<SettingsState>()(
               }
 
               if (providers[key].kind === 'search' || providers[key].kind === 'mcp') {
-                try {
-                  const dbEnabled = await window.api.settings.getSetting(`mcp-enabled-${key}`)
-                  if (dbEnabled !== null) {
-                    providers[key].enabled = dbEnabled === 'true'
+                if (key === 'context7') {
+                  try {
+                    const result = await window.api.mcp.getServer('context7')
+                    if (result.success && result.server) {
+                      providers[key].enabled = (result.server as { enabled: boolean }).enabled
+                    }
+                  } catch {
+                    // Keep default
                   }
-                } catch {
-                  // Keep default
+                } else {
+                  try {
+                    const dbEnabled = await window.api.settings.getSetting(`mcp-enabled-${key}`)
+                    if (dbEnabled !== null) {
+                      providers[key].enabled = dbEnabled === 'true'
+                    }
+                  } catch {
+                    // Keep default
+                  }
                 }
               }
             }

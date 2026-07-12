@@ -1,0 +1,216 @@
+import { create } from 'zustand'
+
+export interface McpCachedTool {
+  name: string
+  description?: string
+  inputSchema?: Record<string, unknown>
+}
+
+export interface McpServerEntry {
+  id: string
+  name: string
+  description?: string
+  enabled: boolean
+  transport: 'http' | 'stdio' | 'sse'
+  url?: string
+  command?: string
+  args?: string[]
+  cwd?: string
+  headers?: Record<string, string>
+  env?: Record<string, string>
+  allowedTools?: string[]
+  disabledTools?: string[]
+  timeoutMs: number
+  sortOrder: number
+  isBuiltin: boolean
+  createdAt: string
+  updatedAt: string
+  status: {
+    serverId: string
+    state: 'idle' | 'connecting' | 'connected' | 'error'
+    connected: boolean
+    lastError: string | null
+    toolCount: number | null
+    lastCheckedAt: string | null
+  } | null
+}
+
+interface McpState {
+  servers: McpServerEntry[]
+  loading: boolean
+  error: string | null
+  cachedTools: Record<string, McpCachedTool[]>
+
+  loadServers: () => Promise<void>
+  addServer: (params: {
+    id: string
+    name: string
+    description?: string
+    transport: 'http' | 'stdio' | 'sse'
+    url?: string
+    command?: string
+    args?: string[]
+    cwd?: string
+    headers?: Record<string, string>
+    env?: Record<string, string>
+    allowedTools?: string[]
+    disabledTools?: string[]
+    timeoutMs?: number
+  }) => Promise<{ success: boolean; error?: string }>
+  updateServer: (
+    id: string,
+    patch: Record<string, unknown>
+  ) => Promise<{ success: boolean; error?: string }>
+  removeServer: (id: string) => Promise<{ success: boolean; error?: string }>
+  toggleEnabled: (id: string, enabled: boolean) => Promise<void>
+  testConnection: (id: string) => Promise<{ success: boolean; error?: string; tools?: unknown[] }>
+  refreshStatuses: () => Promise<void>
+  loadCachedTools: (serverId: string) => Promise<void>
+  refreshTools: (serverId: string) => Promise<{ success: boolean; error?: string }>
+  updateDisabledTools: (serverId: string, disabledTools: string[]) => Promise<void>
+}
+
+export const useMcpStore = create<McpState>((set, get) => ({
+  servers: [],
+  loading: false,
+  error: null,
+  cachedTools: {},
+
+  loadServers: async () => {
+    set({ loading: true, error: null })
+    try {
+      const result = await window.api.mcp.listServers()
+      if (result.success) {
+        set({ servers: result.servers as McpServerEntry[], loading: false })
+      } else {
+        set({ error: result.error ?? 'Failed to load servers', loading: false })
+      }
+    } catch (err: unknown) {
+      set({ error: err instanceof Error ? err.message : String(err), loading: false })
+    }
+  },
+
+  addServer: async (params) => {
+    try {
+      const result = await window.api.mcp.addServer(params)
+      if (result.success) {
+        await get().loadServers()
+      }
+      return { success: result.success, error: result.error }
+    } catch (err: unknown) {
+      return { success: false, error: err instanceof Error ? err.message : String(err) }
+    }
+  },
+
+  updateServer: async (id, patch) => {
+    try {
+      const result = await window.api.mcp.updateServer({ id, ...patch })
+      if (result.success) {
+        await get().loadServers()
+      }
+      return { success: result.success, error: result.error }
+    } catch (err: unknown) {
+      return { success: false, error: err instanceof Error ? err.message : String(err) }
+    }
+  },
+
+  removeServer: async (id) => {
+    try {
+      const result = await window.api.mcp.removeServer(id)
+      if (result.success) {
+        await get().loadServers()
+      }
+      return { success: result.success, error: result.error }
+    } catch (err: unknown) {
+      return { success: false, error: err instanceof Error ? err.message : String(err) }
+    }
+  },
+
+  toggleEnabled: async (id, enabled) => {
+    try {
+      const result = await window.api.mcp.setEnabled(id, enabled)
+      if (!result.success) {
+        set({ error: result.error ?? 'Failed to toggle server' })
+        return
+      }
+      set((state) => ({
+        servers: state.servers.map((s) =>
+          s.id === id ? { ...s, enabled, status: enabled ? s.status : null } : s
+        )
+      }))
+    } catch (err: unknown) {
+      set({ error: err instanceof Error ? err.message : String(err) })
+    }
+  },
+
+  testConnection: async (id) => {
+    try {
+      const result = await window.api.mcp.testConnection(id)
+      set((state) => ({
+        servers: state.servers.map((s) => (s.id === id ? { ...s, status: result.status } : s))
+      }))
+      return { success: result.success, error: result.error, tools: result.tools }
+    } catch (err: unknown) {
+      return { success: false, error: err instanceof Error ? err.message : String(err) }
+    }
+  },
+
+  refreshStatuses: async () => {
+    try {
+      const statuses = await window.api.mcp.getAllStatuses()
+      const statusMap = new Map(statuses.map((s) => [s.serverId, s]))
+      set((state) => ({
+        servers: state.servers.map((s) => ({
+          ...s,
+          status: statusMap.get(s.id) ?? s.status
+        }))
+      }))
+    } catch {
+      // Silent fail — status refresh is best-effort
+    }
+  },
+
+  loadCachedTools: async (serverId: string) => {
+    try {
+      const result = await window.api.mcp.getCachedTools(serverId)
+      if (result.success) {
+        set((state) => ({
+          cachedTools: {
+            ...state.cachedTools,
+            [serverId]: result.tools as McpCachedTool[]
+          }
+        }))
+      }
+    } catch {
+      // Silent fail — cached tools are best-effort
+    }
+  },
+
+  refreshTools: async (serverId: string) => {
+    try {
+      const result = await window.api.mcp.refreshTools(serverId)
+      if (result.success) {
+        set((state) => ({
+          cachedTools: {
+            ...state.cachedTools,
+            [serverId]: result.tools as McpCachedTool[]
+          }
+        }))
+      }
+      return { success: result.success, error: result.error }
+    } catch (err: unknown) {
+      return { success: false, error: err instanceof Error ? err.message : String(err) }
+    }
+  },
+
+  updateDisabledTools: async (serverId: string, disabledTools: string[]) => {
+    try {
+      const result = await window.api.mcp.updateDisabledTools(serverId, disabledTools)
+      if (result.success) {
+        await get().loadServers()
+      }
+    } catch {
+      // best-effort
+    }
+  }
+}))
