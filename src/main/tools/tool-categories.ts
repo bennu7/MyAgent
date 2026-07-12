@@ -62,7 +62,16 @@ const TOOL_CATEGORY_MAP: Record<string, ToolCategory> = {
 
   // Web — external search/fetch
   webResearch: 'web',
-  webFetch: 'web'
+  webFetch: 'web',
+
+  // MCP administration
+  mcp_list_servers: 'read',
+  mcp_list_tools: 'read',
+  mcp_add_server: 'write',
+  mcp_enable_server: 'write',
+  mcp_disable_server: 'write',
+  mcp_remove_server: 'write',
+  mcp_create_python_server: 'write'
 }
 
 /**
@@ -76,8 +85,8 @@ export function getToolCategory(toolName: string): ToolCategory {
     return TOOL_CATEGORY_MAP[toolName]
   }
 
-  // MCP tools use prefixed names (e.g. context7_resolve_library_id)
-  if (toolName.startsWith('context7_')) {
+  // First-party Context7 and user-added MCP tools (mcp_<server>_<tool>)
+  if (toolName.startsWith('context7_') || toolName.startsWith('mcp_')) {
     return 'mcp'
   }
 
@@ -139,6 +148,16 @@ export function describeToolAction(toolName: string, toolArgs: Record<string, un
       return `Stage files: ${Array.isArray(toolArgs.files) ? toolArgs.files.join(', ') : String(toolArgs.files || '')}`
     case 'gitCommit':
       return `Commit changes: ${String(toolArgs.message || '').slice(0, 120)}`
+    case 'mcp_add_server':
+      return `Add MCP server: ${String(toolArgs.name || toolArgs.id || '')}`
+    case 'mcp_enable_server':
+      return `Enable MCP server: ${String(toolArgs.id || '')}`
+    case 'mcp_disable_server':
+      return `Disable MCP server: ${String(toolArgs.id || '')}`
+    case 'mcp_remove_server':
+      return `Remove MCP server: ${String(toolArgs.id || '')}`
+    case 'mcp_create_python_server':
+      return `Create Python MCP server: ${String(toolArgs.id || '')}`
     default: {
       // Generic description using tool name and first string arg
       const firstArg = Object.entries(toolArgs).find(([, v]) => typeof v === 'string')

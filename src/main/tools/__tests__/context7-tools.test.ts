@@ -7,6 +7,26 @@ vi.mock('../../safe-storage', () => ({
   getApiKey: vi.fn()
 }))
 
+vi.mock('../../services/mcp-server-service', () => ({
+  mcpServerService: {
+    isContext7Enabled: vi.fn().mockReturnValue(true),
+    getServer: vi.fn().mockReturnValue({
+      id: 'context7',
+      name: 'Context7',
+      enabled: true,
+      transport: 'http',
+      url: 'https://mcp.context7.com/mcp',
+      headers: { CONTEXT7_API_KEY: '$CONTEXT7_API_KEY' },
+      timeoutMs: 30000,
+      sortOrder: 0,
+      isBuiltin: true,
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString()
+    }),
+    isEnabled: vi.fn().mockReturnValue(true)
+  }
+}))
+
 /**
  * Build a mock fetch that simulates Context7's two-step Streamable HTTP flow:
  *   1. POST initialize  → 200 with mcp-session-id header
@@ -19,7 +39,6 @@ function makeContext7FetchMock(toolResult: unknown) {
     const body = JSON.parse(init.body as string) as { method: string }
 
     if (body.method === 'initialize') {
-      // Simulate initialize response with session ID in header
       return {
         ok: true,
         headers: {
@@ -70,17 +89,14 @@ describe('Context7 Tools', () => {
     const [initUrl, initInit] = fetchMock.mock.calls[0]
     const [callUrl, callInit] = fetchMock.mock.calls[1]
 
-    // Both requests go to the same URL
     expect(initUrl).toBe('https://mcp.context7.com/mcp')
     expect(callUrl).toBe('https://mcp.context7.com/mcp')
 
-    // Step 1: initialize request
     const initBody = JSON.parse(initInit.body as string)
     expect(initBody.method).toBe('initialize')
     expect(initBody.params.protocolVersion).toBe('2024-11-05')
     expect(initInit.headers).toHaveProperty('CONTEXT7_API_KEY', 'mock-api-key')
 
-    // Step 2: tools/call with session ID header
     const callBody = JSON.parse(callInit.body as string)
     expect(callBody.method).toBe('tools/call')
     expect(callBody.params.name).toBe('resolve-library-id')
@@ -160,7 +176,7 @@ describe('Context7 Tools', () => {
   it('should return error when session ID is missing from initialize response', async () => {
     const fetchMock = vi.fn().mockResolvedValue({
       ok: true,
-      headers: { get: () => null }, // No session ID
+      headers: { get: () => null },
       text: async () => 'event: message\ndata: {}\n\n'
     })
     global.fetch = fetchMock
