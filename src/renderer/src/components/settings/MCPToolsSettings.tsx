@@ -1,5 +1,12 @@
-import { useState, useEffect, useCallback } from 'react'
-import { useMcpStore, type McpServerEntry, type McpCachedTool } from '../../stores/mcp-store'
+import { useState, useEffect, useCallback, useRef } from 'react'
+import {
+  useMcpStore,
+  type McpServerEntry,
+  type McpCachedTool,
+  type McpLogEntry,
+  type McpLogLevel
+} from '../../stores/mcp-store'
+import { formatLogTime, parseLogTimestamp } from '../../lib/log-timestamp'
 import { useSettingsStore } from '../../stores/settings-store'
 import ProviderApiKeyForm from './ProviderApiKeyForm'
 import {
@@ -17,8 +24,14 @@ import {
   Server,
   ChevronDown,
   ChevronUp,
-  Wrench
+  Wrench,
+  ScrollText,
+  Copy
 } from 'lucide-react'
+
+type LogLevelFilter = 'all' | McpLogLevel
+
+const MAX_LOGS_PER_SERVER = 200
 
 type ModalMode = 'add' | 'edit' | null
 
@@ -35,7 +48,10 @@ export default function MCPToolsSettings(): React.JSX.Element {
     updateServer,
     loadCachedTools,
     refreshTools,
-    updateDisabledTools
+    updateDisabledTools,
+    loadLogs,
+    clearLogs,
+    serverLogs
   } = useMcpStore()
   const { providers, toggleMcpEnabled } = useSettingsStore()
 
@@ -143,6 +159,9 @@ export default function MCPToolsSettings(): React.JSX.Element {
                   : [...current, toolName]
                 updateDisabledTools(server.id, updated)
               }}
+              logs={serverLogs[server.id]}
+              onLoadLogs={() => loadLogs(server.id)}
+              onClearLogs={() => clearLogs(server.id)}
               isTesting={testingId === server.id}
               isRemoving={removingId === server.id}
             />
@@ -244,6 +263,9 @@ function ServerCard({
   onLoadTools,
   onRefreshTools,
   onToggleTool,
+  logs,
+  onLoadLogs,
+  onClearLogs,
   isTesting,
   isRemoving
 }: {
@@ -256,6 +278,9 @@ function ServerCard({
   onLoadTools: () => void
   onRefreshTools: () => Promise<{ success: boolean; error?: string }>
   onToggleTool: (toolName: string, enabled: boolean) => void
+  logs: McpLogEntry[] | undefined
+  onLoadLogs: () => Promise<{ success: boolean; error?: string }>
+  onClearLogs: () => Promise<{ success: boolean; error?: string }>
   isTesting: boolean
   isRemoving: boolean
 }): React.JSX.Element {
@@ -263,7 +288,13 @@ function ServerCard({
   const isConnected = status?.connected ?? false
   const hasError = status?.state === 'error'
   const [showTools, setShowTools] = useState(false)
+  const [showLogs, setShowLogs] = useState(false)
   const [refreshing, setRefreshing] = useState(false)
+  const [logsLoading, setLogsLoading] = useState(false)
+  const [logsError, setLogsError] = useState<string | null>(null)
+  const [logFilter, setLogFilter] = useState<LogLevelFilter>('all')
+  const [copyFeedback, setCopyFeedback] = useState(false)
+  const logsEndRef = useRef<HTMLDivElement>(null)
   const disabledSet = new Set(server.disabledTools ?? [])
 
   const handleRefresh = async () => {
@@ -271,13 +302,52 @@ function ServerCard({
     await onRefreshTools()
     setRefreshing(false)
     setShowTools(true)
+    if (showLogs) {
+      await fetchLogs()
+    }
   }
+
+  const fetchLogs = useCallback(async () => {
+    setLogsLoading(true)
+    setLogsError(null)
+    const result = await onLoadLogs()
+    if (!result.success) {
+      setLogsError(result.error ?? 'Failed to load logs')
+    }
+    setLogsLoading(false)
+  }, [onLoadLogs])
+
+  const openLogs = useCallback(async () => {
+    setShowLogs(true)
+    await fetchLogs()
+  }, [fetchLogs])
+
+  const handleToggleLogs = useCallback(async () => {
+    if (showLogs) {
+      setShowLogs(false)
+      return
+    }
+    await openLogs()
+  }, [showLogs, openLogs])
+
+  const handleTest = useCallback(async () => {
+    await onTest()
+    if (showLogs) {
+      await fetchLogs()
+    }
+  }, [onTest, showLogs, fetchLogs])
 
   useEffect(() => {
     if (showTools && cachedTools.length === 0) {
       onLoadTools()
     }
   }, [showTools, cachedTools.length, onLoadTools])
+
+  useEffect(() => {
+    if (showLogs && logs !== undefined && !logsLoading) {
+      logsEndRef.current?.scrollIntoView({ block: 'end' })
+    }
+  }, [showLogs, logs, logsLoading])
 
   return (
     <div className="p-4 rounded-xl border border-border bg-muted/10 space-y-3 transition-all">
@@ -317,11 +387,13 @@ function ServerCard({
       {/* Row 2: URL/Command + Tool count */}
       <div className="flex items-center justify-between text-[11px] text-muted-foreground">
         <span className="font-mono truncate">
-          {server.transport === 'http' || server.transport === 'sse'
-            ? (server.url ?? '—')
-            : `${server.command ?? '—'} ${(server.args ?? []).join(' ')}`.trim()}
+          {server.transport === 'internal'
+            ? 'internal adapter (in-process)'
+            : server.transport === 'http' || server.transport === 'sse'
+              ? (server.url ?? '—')
+              : `${server.command ?? '—'} ${(server.args ?? []).join(' ')}`.trim()}
         </span>
-        <div className="flex items-center gap-2 shrink-0 ml-2">
+        <div className="flex items-center gap-3 shrink-0 ml-2">
           {(status?.toolCount !== null && status?.toolCount !== undefined) ||
           cachedTools.length > 0 ? (
             <button
@@ -335,15 +407,30 @@ function ServerCard({
           ) : (
             <span>0 tools</span>
           )}
+          <button
+            onClick={() => void handleToggleLogs()}
+            className="flex items-center gap-0.5 hover:text-foreground transition-colors cursor-pointer"
+            aria-expanded={showLogs}
+            aria-label={`${showLogs ? 'Hide' : 'Show'} event log for ${server.name}`}
+          >
+            <ScrollText className="size-3" />
+            <span>{logs !== undefined && logs.length > 0 ? `${logs.length} logs` : 'Logs'}</span>
+            {showLogs ? <ChevronUp className="size-3" /> : <ChevronDown className="size-3" />}
+          </button>
         </div>
       </div>
 
-      {/* Error message */}
+      {/* Error message — click to open full event log */}
       {hasError && status?.lastError && (
-        <div className="flex items-start gap-1.5 text-[10px] text-destructive bg-destructive/5 rounded px-2 py-1">
+        <button
+          type="button"
+          onClick={() => void openLogs()}
+          className="w-full flex items-start gap-1.5 text-left text-[10px] text-destructive bg-destructive/5 rounded px-2 py-1 hover:bg-destructive/10 transition-colors cursor-pointer"
+          title="Show event log"
+        >
           <AlertCircle className="size-3 shrink-0 mt-0.5" />
           <span className="truncate">{status.lastError}</span>
-        </div>
+        </button>
       )}
 
       {/* Tools drawer */}
@@ -407,10 +494,50 @@ function ServerCard({
         </div>
       )}
 
+      {/* Logs drawer */}
+      {showLogs && (
+        <LogsDrawer
+          serverName={server.name}
+          logs={logs}
+          loading={logsLoading}
+          error={logsError}
+          filter={logFilter}
+          onFilterChange={setLogFilter}
+          copyFeedback={copyFeedback}
+          logsEndRef={logsEndRef}
+          onRefresh={() => void fetchLogs()}
+          onCopy={async () => {
+            const chronological = sortLogsChronological(logs ?? [])
+            const filtered =
+              logFilter === 'all'
+                ? chronological
+                : chronological.filter((entry) => entry.level === logFilter)
+            try {
+              await navigator.clipboard.writeText(formatLogsForCopy(filtered))
+              setCopyFeedback(true)
+              window.setTimeout(() => setCopyFeedback(false), 1500)
+            } catch {
+              setLogsError('Failed to copy logs to clipboard')
+            }
+          }}
+          onClear={async () => {
+            if (
+              !window.confirm(`Clear all event logs for "${server.name}"? This cannot be undone.`)
+            ) {
+              return
+            }
+            const result = await onClearLogs()
+            if (!result.success) {
+              setLogsError(result.error ?? 'Failed to clear logs')
+            }
+          }}
+        />
+      )}
+
       {/* Row 3: Actions */}
       <div className="flex items-center gap-2 pt-1">
         <button
-          onClick={onTest}
+          onClick={() => void handleTest()}
           disabled={isTesting || !server.enabled}
           className="flex items-center gap-1 px-2.5 py-1 rounded-md text-[10px] font-medium bg-foreground/[0.04] hover:bg-foreground/[0.08] text-foreground transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
         >
@@ -443,6 +570,208 @@ function ServerCard({
           </button>
         )}
       </div>
+    </div>
+  )
+}
+
+function sortLogsChronological(logs: McpLogEntry[]): McpLogEntry[] {
+  return [...logs].sort(
+    (a, b) => parseLogTimestamp(a.createdAt).getTime() - parseLogTimestamp(b.createdAt).getTime()
+  )
+}
+
+function formatLogsForCopy(logs: McpLogEntry[]): string {
+  return logs
+    .map((entry) => {
+      const meta = formatLogMetadata(entry)
+      return meta
+        ? `${formatLogTime(entry.createdAt)} ${entry.level.toUpperCase()} ${entry.message}\n  ${meta}`
+        : `${formatLogTime(entry.createdAt)} ${entry.level.toUpperCase()} ${entry.message}`
+    })
+    .join('\n')
+}
+
+function formatLogMetadata(entry: McpLogEntry): string | null {
+  if (!entry.metadata) return null
+  const parts: string[] = []
+  if (typeof entry.metadata.toolName === 'string') {
+    parts.push(`tool: ${entry.metadata.toolName}`)
+  }
+  if (typeof entry.metadata.error === 'string') {
+    parts.push(`error: ${entry.metadata.error}`)
+  }
+  return parts.length > 0 ? parts.join(' · ') : null
+}
+
+function LogLevelBadge({ level }: { level: McpLogLevel }): React.JSX.Element {
+  const styles: Record<McpLogLevel, string> = {
+    info: 'text-blue-600 dark:text-blue-400 bg-blue-500/10',
+    warn: 'text-amber-600 dark:text-amber-400 bg-amber-500/10',
+    error: 'text-destructive bg-destructive/10'
+  }
+  return (
+    <span
+      className={`inline-flex shrink-0 w-11 justify-center rounded px-1 py-0.5 text-[9px] font-semibold uppercase tracking-wide ${styles[level]}`}
+    >
+      {level}
+    </span>
+  )
+}
+
+function LogsDrawer({
+  serverName,
+  logs,
+  loading,
+  error,
+  filter,
+  onFilterChange,
+  copyFeedback,
+  logsEndRef,
+  onRefresh,
+  onCopy,
+  onClear
+}: {
+  serverName: string
+  logs: McpLogEntry[] | undefined
+  loading: boolean
+  error: string | null
+  filter: LogLevelFilter
+  onFilterChange: (filter: LogLevelFilter) => void
+  copyFeedback: boolean
+  logsEndRef: React.RefObject<HTMLDivElement | null>
+  onRefresh: () => void
+  onCopy: () => void | Promise<void>
+  onClear: () => void | Promise<void>
+}): React.JSX.Element {
+  const chronological = sortLogsChronological(logs ?? [])
+  const filtered =
+    filter === 'all' ? chronological : chronological.filter((entry) => entry.level === filter)
+  const lastErrorId =
+    filtered.length > 0
+      ? [...filtered].reverse().find((entry) => entry.level === 'error')?.id
+      : undefined
+
+  return (
+    <div className="rounded-lg border border-border/60 bg-background/40 overflow-hidden">
+      <div className="flex items-center justify-between gap-2 px-3 py-1.5 border-b border-border/60 bg-muted/20">
+        <div className="min-w-0">
+          <span className="text-[10px] font-medium text-muted-foreground uppercase tracking-wider">
+            Event Log
+          </span>
+          {logs !== undefined && (
+            <span className="ml-2 text-[9px] text-muted-foreground/80">
+              {filtered.length} of {chronological.length} · max {MAX_LOGS_PER_SERVER}
+            </span>
+          )}
+        </div>
+        <div className="flex items-center gap-1.5 shrink-0">
+          <select
+            value={filter}
+            onChange={(e) => onFilterChange(e.target.value as LogLevelFilter)}
+            className="text-[9px] px-1.5 py-0.5 rounded border border-border bg-background text-muted-foreground cursor-pointer"
+            aria-label={`Filter logs for ${serverName}`}
+          >
+            <option value="all">All</option>
+            <option value="info">Info</option>
+            <option value="warn">Warn</option>
+            <option value="error">Error</option>
+          </select>
+          <button
+            onClick={onRefresh}
+            disabled={loading}
+            className="flex items-center gap-1 text-[10px] text-muted-foreground hover:text-foreground transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+            title="Refresh logs"
+          >
+            {loading ? (
+              <Loader2 className="size-3 animate-spin" />
+            ) : (
+              <RefreshCw className="size-3" />
+            )}
+          </button>
+          <button
+            onClick={() => void onCopy()}
+            disabled={loading || filtered.length === 0}
+            className="flex items-center gap-1 text-[10px] text-muted-foreground hover:text-foreground transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+            title="Copy logs"
+          >
+            <Copy className="size-3" />
+            {copyFeedback ? 'Copied' : 'Copy'}
+          </button>
+          <button
+            onClick={() => void onClear()}
+            disabled={loading || chronological.length === 0}
+            className="flex items-center gap-1 text-[10px] text-muted-foreground hover:text-destructive transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+            title="Clear logs"
+          >
+            <Trash2 className="size-3" />
+            Clear
+          </button>
+        </div>
+      </div>
+
+      {error && (
+        <div className="px-3 py-1.5 text-[10px] text-destructive bg-destructive/5 border-b border-border/40">
+          {error}
+        </div>
+      )}
+
+      {loading && logs === undefined ? (
+        <div className="flex items-center justify-center gap-2 px-3 py-4 text-[11px] text-muted-foreground">
+          <Loader2 className="size-3.5 animate-spin" />
+          Loading logs...
+        </div>
+      ) : filtered.length === 0 ? (
+        <div className="px-3 py-4 text-[11px] text-muted-foreground text-center">
+          {chronological.length === 0
+            ? 'No events yet. Test connection or run an agent tool to generate logs.'
+            : 'No log entries match this filter.'}
+        </div>
+      ) : (
+        <div className="max-h-48 overflow-y-auto font-mono text-[10px] leading-relaxed">
+          {filtered.map((entry) => {
+            const metadata = formatLogMetadata(entry)
+            const isLatestError = entry.id === lastErrorId
+            return (
+              <div
+                key={entry.id}
+                className={`px-3 py-1 border-b border-border/30 last:border-b-0 ${
+                  entry.level === 'error'
+                    ? isLatestError
+                      ? 'bg-destructive/10'
+                      : 'bg-destructive/5'
+                    : entry.level === 'warn'
+                      ? 'bg-amber-500/5'
+                      : 'hover:bg-muted/15'
+                }`}
+              >
+                <div className="flex items-start gap-2">
+                  <span className="shrink-0 text-muted-foreground tabular-nums">
+                    {formatLogTime(entry.createdAt)}
+                  </span>
+                  <LogLevelBadge level={entry.level} />
+                  <span
+                    className={`min-w-0 flex-1 break-words ${
+                      entry.level === 'error'
+                        ? 'text-destructive'
+                        : entry.level === 'warn'
+                          ? 'text-amber-700 dark:text-amber-300'
+                          : 'text-foreground/85'
+                    }`}
+                  >
+                    {entry.message}
+                  </span>
+                </div>
+                {metadata && (
+                  <div className="pl-[4.75rem] pt-0.5 text-[9px] text-muted-foreground break-words">
+                    └ {metadata}
+                  </div>
+                )}
+              </div>
+            )
+          })}
+          <div ref={logsEndRef} />
+        </div>
+      )}
     </div>
   )
 }
@@ -515,7 +844,9 @@ function McpServerModal({
   const [id, setId] = useState(server?.id ?? '')
   const [name, setName] = useState(server?.name ?? '')
   const [description, setDescription] = useState(server?.description ?? '')
-  const [transport, setTransport] = useState<'http' | 'stdio' | 'sse'>(server?.transport ?? 'http')
+  const [transport, setTransport] = useState<'http' | 'stdio' | 'sse' | 'internal'>(
+    server?.transport && server.transport !== 'internal' ? server.transport : 'http'
+  )
   const [url, setUrl] = useState(server?.url ?? '')
   const [command, setCommand] = useState(server?.command ?? '')
   const [argsStr, setArgsStr] = useState((server?.args ?? []).join(' '))

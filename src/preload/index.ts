@@ -332,6 +332,9 @@ const api = {
     getAllStatuses: () => ipcRenderer.invoke('mcp:get-all-statuses'),
     getCachedTools: (id: string) => ipcRenderer.invoke('mcp:get-cached-tools', id),
     refreshTools: (id: string) => ipcRenderer.invoke('mcp:refresh-tools', id),
+    getLogs: (serverId: string, limit?: number) =>
+      ipcRenderer.invoke('mcp:get-logs', { serverId, limit }),
+    clearLogs: (serverId: string) => ipcRenderer.invoke('mcp:clear-logs', { serverId }),
     updateDisabledTools: (id: string, disabledTools: string[]) =>
       ipcRenderer.invoke('mcp:update-disabled-tools', { id, disabledTools })
   }

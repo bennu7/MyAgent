@@ -1,5 +1,6 @@
 import { ipcMain } from 'electron'
 import { mcpServerService } from '../services/mcp-server-service'
+import { mcpLogService } from '../services/mcp-log-service'
 import { mcpClientManager } from '../mcp/mcp-client-manager'
 import { getCachedToolsForServer, upsertCachedToolsForServer } from '../mcp/dynamic-tools'
 import type { McpTransportKind } from '../mcp/types'
@@ -60,6 +61,12 @@ export function registerMcpIpcHandlers(): void {
     try {
       if (!params.id || !params.name || !params.transport) {
         return { success: false, error: 'Missing required fields: id, name, transport' }
+      }
+      if (params.transport === 'internal') {
+        return {
+          success: false,
+          error: 'Transport "internal" is reserved for built-in adapters (e.g. Exa)'
+        }
       }
       const server = mcpServerService.addServer(params)
       return { success: true, server }
@@ -173,6 +180,36 @@ export function registerMcpIpcHandlers(): void {
         success: false,
         error: error instanceof Error ? error.message : String(error),
         tools: []
+      }
+    }
+  })
+
+  ipcMain.handle(
+    'mcp:get-logs',
+    async (_, { serverId, limit = 50 }: { serverId: string; limit?: number }) => {
+      try {
+        const logs = mcpLogService.getLogs(serverId, limit)
+        return { success: true, logs }
+      } catch (error: unknown) {
+        console.error('MCP get logs error:', error)
+        return {
+          success: false,
+          error: error instanceof Error ? error.message : String(error),
+          logs: []
+        }
+      }
+    }
+  )
+
+  ipcMain.handle('mcp:clear-logs', async (_, { serverId }: { serverId: string }) => {
+    try {
+      const cleared = mcpLogService.clearLogs(serverId)
+      return { success: true, cleared }
+    } catch (error: unknown) {
+      console.error('MCP clear logs error:', error)
+      return {
+        success: false,
+        error: error instanceof Error ? error.message : String(error)
       }
     }
   })

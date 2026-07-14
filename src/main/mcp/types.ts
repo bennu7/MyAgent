@@ -2,7 +2,7 @@
  * Shared MCP Hub types for config, transport, and runtime status.
  */
 
-export type McpTransportKind = 'http' | 'stdio' | 'sse'
+export type McpTransportKind = 'http' | 'stdio' | 'sse' | 'internal'
 
 export interface McpServerRow {
   id: string
@@ -79,8 +79,9 @@ export interface McpTestResult {
 /**
  * Transport contract for MCP servers.
  *
- * HttpStreamableTransport (P0) implements short-lived sessions (Context7).
- * StdioTransport is deferred to P3.
+ * - HttpStreamableTransport: remote Streamable HTTP (Context7)
+ * - StdioTransport: child process JSON-RPC
+ * - InternalExaTransport: in-process Exa API adapter (no remote MCP wire)
  */
 export interface McpTransport {
   connect(): Promise<void>

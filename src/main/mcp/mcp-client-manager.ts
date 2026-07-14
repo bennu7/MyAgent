@@ -1,7 +1,9 @@
 import { mcpServerService } from '../services/mcp-server-service'
+import { mcpLogService } from '../services/mcp-log-service'
 import { resolveSecretMap } from './secret-resolve'
 import { HttpStreamableTransport } from './transports/http-streamable-transport'
 import { StdioTransport } from './transports/stdio-transport'
+import { InternalExaTransport } from './transports/internal-exa-transport'
 import { upsertCachedToolsForServer } from './dynamic-tools'
 import type {
   McpConnectResult,
@@ -22,6 +24,8 @@ interface RuntimeEntry {
   tools: McpToolInfo[] | null
 }
 
+const STDIO_MAX_ATTEMPTS = 3
+
 function emptyEntry(): RuntimeEntry {
   return {
     transport: null,
@@ -31,6 +35,10 @@ function emptyEntry(): RuntimeEntry {
     lastCheckedAt: null,
     tools: null
   }
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms))
 }
 
 /**
@@ -71,6 +79,11 @@ export class McpClientManager {
     const entry = this.ensureEntry(serverId)
     entry.state = 'connecting'
     entry.lastError = null
+    mcpLogService.appendLog({
+      serverId,
+      level: 'info',
+      message: `Connecting (${config.transport})`
+    })
 
     try {
       const transport = this.createTransport(config)
@@ -81,6 +94,11 @@ export class McpClientManager {
       entry.toolCount = tools.length
       entry.state = 'connected'
       entry.lastCheckedAt = new Date().toISOString()
+      mcpLogService.appendLog({
+        serverId,
+        level: 'info',
+        message: `Connected — discovered ${tools.length} tool(s)`
+      })
       return { success: true, toolCount: tools.length }
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : String(err)
@@ -88,6 +106,11 @@ export class McpClientManager {
       entry.lastError = message
       entry.transport = null
       entry.lastCheckedAt = new Date().toISOString()
+      mcpLogService.appendLog({
+        serverId,
+        level: 'error',
+        message: `Connect failed: ${message}`
+      })
       return { success: false, error: message }
     }
   }
@@ -102,6 +125,7 @@ export class McpClientManager {
     }
     entry.transport = null
     entry.state = 'idle'
+    mcpLogService.appendLog({ serverId, level: 'info', message: 'Disconnected' })
   }
 
   /**
@@ -116,7 +140,6 @@ export class McpClientManager {
     }
     const entry = this.runtime.get(serverId)
 
-    // Sync tools to SQLite cache database immediately
     try {
       if (entry?.tools) {
         upsertCachedToolsForServer(serverId, entry.tools)
@@ -141,8 +164,7 @@ export class McpClientManager {
       throw new Error(`MCP server is disabled: ${serverId}`)
     }
 
-    const transport = this.createTransport(config)
-    try {
+    return this.withStdioRetry(config, async (transport) => {
       await transport.connect()
       const tools = await transport.listTools()
       const entry = this.ensureEntry(serverId)
@@ -152,21 +174,20 @@ export class McpClientManager {
       entry.lastError = null
       entry.lastCheckedAt = new Date().toISOString()
       entry.transport = transport
+      mcpLogService.appendLog({
+        serverId,
+        level: 'info',
+        message: `Discovered ${tools.length} tool(s)`
+      })
       return tools
-    } catch (err: unknown) {
-      const entry = this.ensureEntry(serverId)
-      entry.state = 'error'
-      entry.lastError = err instanceof Error ? err.message : String(err)
-      entry.lastCheckedAt = new Date().toISOString()
-      throw err
-    }
+    })
   }
 
   /**
    * Invokes a tool on the given server.
    *
-   * HTTP transports are created per call so secrets re-resolve from safe
-   * storage and short-lived sessions stay isolated (Context7 pattern).
+   * HTTP/internal transports are created per call so secrets re-resolve from
+   * safe storage. Stdio uses limited reconnect with exponential backoff.
    */
   async callTool(
     serverId: string,
@@ -181,24 +202,74 @@ export class McpClientManager {
       throw new Error(`MCP server is disabled: ${serverId}`)
     }
 
-    // Always build a fresh transport for callTool so API keys resolve at call
-    // time and we never reuse a transport that was created with a previous key.
-    const transport = this.createTransport(config)
-
     try {
-      const result = await transport.callTool(toolName, args)
+      const result = await this.withStdioRetry(config, async (transport) => {
+        if (config.transport === 'stdio') {
+          await transport.connect()
+        }
+        return transport.callTool(toolName, args)
+      })
       const entry = this.ensureEntry(serverId)
       entry.state = 'connected'
       entry.lastError = null
       entry.lastCheckedAt = new Date().toISOString()
+      mcpLogService.appendLog({
+        serverId,
+        level: 'info',
+        message: `Tool call ok: ${toolName}`,
+        metadata: { toolName }
+      })
       return result
     } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : String(err)
       const entry = this.ensureEntry(serverId)
       entry.state = 'error'
-      entry.lastError = err instanceof Error ? err.message : String(err)
+      entry.lastError = message
       entry.lastCheckedAt = new Date().toISOString()
+      mcpLogService.appendLog({
+        serverId,
+        level: 'error',
+        message: `Tool call failed: ${toolName} — ${message}`,
+        metadata: { toolName }
+      })
       throw err
     }
+  }
+
+  private async withStdioRetry<T>(
+    config: McpServerConfig,
+    fn: (transport: McpTransport) => Promise<T>
+  ): Promise<T> {
+    const attempts = config.transport === 'stdio' ? STDIO_MAX_ATTEMPTS : 1
+    let lastError: unknown
+
+    for (let attempt = 1; attempt <= attempts; attempt++) {
+      const transport = this.createTransport(config)
+      try {
+        return await fn(transport)
+      } catch (err: unknown) {
+        lastError = err
+        try {
+          await transport.close()
+        } catch {
+          /* ignore */
+        }
+        if (attempt < attempts) {
+          const delayMs = 200 * 2 ** (attempt - 1)
+          mcpLogService.appendLog({
+            serverId: config.id,
+            level: 'warn',
+            message: `Stdio attempt ${attempt}/${attempts} failed — retry in ${delayMs}ms`,
+            metadata: {
+              error: err instanceof Error ? err.message : String(err)
+            }
+          })
+          await sleep(delayMs)
+        }
+      }
+    }
+
+    throw lastError instanceof Error ? lastError : new Error(String(lastError))
   }
 
   private ensureEntry(serverId: string): RuntimeEntry {
@@ -211,6 +282,13 @@ export class McpClientManager {
   }
 
   private createTransport(config: McpServerConfig): McpTransport {
+    if (config.transport === 'internal') {
+      if (config.id === 'exa') {
+        return new InternalExaTransport()
+      }
+      throw new Error(`Unknown internal MCP adapter: ${config.id}`)
+    }
+
     if (config.transport === 'http' || config.transport === 'sse') {
       if (!config.url) {
         throw new Error(`MCP server "${config.id}" is missing url for HTTP transport`)

@@ -709,7 +709,7 @@ export interface IpcApi {
         name: string
         description?: string
         enabled: boolean
-        transport: 'http' | 'stdio' | 'sse'
+        transport: 'http' | 'stdio' | 'sse' | 'internal'
         url?: string
         command?: string
         args?: string[]
@@ -739,7 +739,7 @@ export interface IpcApi {
       id: string
       name: string
       description?: string
-      transport: 'http' | 'stdio' | 'sse'
+      transport: 'http' | 'stdio' | 'sse' | 'internal'
       url?: string
       command?: string
       args?: string[]
@@ -754,7 +754,7 @@ export interface IpcApi {
       id: string
       name?: string
       description?: string
-      transport?: 'http' | 'stdio' | 'sse'
+      transport?: 'http' | 'stdio' | 'sse' | 'internal'
       url?: string
       command?: string
       args?: string[]
@@ -813,6 +813,22 @@ export interface IpcApi {
       tools: Array<{ name: string; description?: string; inputSchema?: Record<string, unknown> }>
       error?: string
     }>
+    getLogs: (
+      serverId: string,
+      limit?: number
+    ) => Promise<{
+      success: boolean
+      logs: Array<{
+        id: string
+        serverId: string
+        level: 'info' | 'warn' | 'error'
+        message: string
+        metadata?: Record<string, unknown>
+        createdAt: string
+      }>
+      error?: string
+    }>
+    clearLogs: (serverId: string) => Promise<{ success: boolean; cleared?: number; error?: string }>
     updateDisabledTools: (
       id: string,
       disabledTools: string[]

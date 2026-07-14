@@ -14,7 +14,9 @@ const mockApi = {
     getAllStatuses: vi.fn(),
     getCachedTools: vi.fn(),
     refreshTools: vi.fn(),
-    updateDisabledTools: vi.fn()
+    updateDisabledTools: vi.fn(),
+    getLogs: vi.fn(),
+    clearLogs: vi.fn()
   }
 }
 
@@ -39,7 +41,7 @@ function baseServer(overrides: Record<string, unknown> = {}) {
 beforeEach(() => {
   ;(globalThis as unknown as { window: unknown }).window = { api: mockApi }
   vi.clearAllMocks()
-  useMcpStore.setState({ servers: [], loading: false, error: null })
+  useMcpStore.setState({ servers: [], loading: false, error: null, serverLogs: {} })
 })
 
 describe('useMcpStore (P1 renderer store)', () => {
@@ -122,5 +124,44 @@ describe('useMcpStore (P1 renderer store)', () => {
     const result = await useMcpStore.getState().updateServer('x', { name: 'X' })
     expect(result.success).toBe(true)
     expect(mockApi.mcp.updateServer).toHaveBeenCalledWith({ id: 'x', name: 'X' })
+  })
+
+  it('loadLogs stores chronological-ready log entries', async () => {
+    mockApi.mcp.getLogs.mockResolvedValue({
+      success: true,
+      logs: [
+        {
+          id: '1',
+          serverId: 'c7',
+          level: 'info',
+          message: 'Connected',
+          createdAt: '2026-07-13T10:00:00.000Z'
+        }
+      ]
+    })
+    const result = await useMcpStore.getState().loadLogs('c7')
+    expect(result.success).toBe(true)
+    expect(mockApi.mcp.getLogs).toHaveBeenCalledWith('c7', 50)
+    expect(useMcpStore.getState().serverLogs.c7).toHaveLength(1)
+  })
+
+  it('clearLogs empties cached logs for server', async () => {
+    useMcpStore.setState({
+      serverLogs: {
+        c7: [
+          {
+            id: '1',
+            serverId: 'c7',
+            level: 'error',
+            message: 'failed',
+            createdAt: 'now'
+          }
+        ]
+      }
+    })
+    mockApi.mcp.clearLogs.mockResolvedValue({ success: true, cleared: 1 })
+    const result = await useMcpStore.getState().clearLogs('c7')
+    expect(result.success).toBe(true)
+    expect(useMcpStore.getState().serverLogs.c7).toEqual([])
   })
 })

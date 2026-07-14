@@ -6,12 +6,23 @@ export interface McpCachedTool {
   inputSchema?: Record<string, unknown>
 }
 
+export type McpLogLevel = 'info' | 'warn' | 'error'
+
+export interface McpLogEntry {
+  id: string
+  serverId: string
+  level: McpLogLevel
+  message: string
+  metadata?: Record<string, unknown>
+  createdAt: string
+}
+
 export interface McpServerEntry {
   id: string
   name: string
   description?: string
   enabled: boolean
-  transport: 'http' | 'stdio' | 'sse'
+  transport: 'http' | 'stdio' | 'sse' | 'internal'
   url?: string
   command?: string
   args?: string[]
@@ -40,13 +51,14 @@ interface McpState {
   loading: boolean
   error: string | null
   cachedTools: Record<string, McpCachedTool[]>
+  serverLogs: Record<string, McpLogEntry[]>
 
   loadServers: () => Promise<void>
   addServer: (params: {
     id: string
     name: string
     description?: string
-    transport: 'http' | 'stdio' | 'sse'
+    transport: 'http' | 'stdio' | 'sse' | 'internal'
     url?: string
     command?: string
     args?: string[]
@@ -68,6 +80,8 @@ interface McpState {
   loadCachedTools: (serverId: string) => Promise<void>
   refreshTools: (serverId: string) => Promise<{ success: boolean; error?: string }>
   updateDisabledTools: (serverId: string, disabledTools: string[]) => Promise<void>
+  loadLogs: (serverId: string, limit?: number) => Promise<{ success: boolean; error?: string }>
+  clearLogs: (serverId: string) => Promise<{ success: boolean; error?: string }>
 }
 
 export const useMcpStore = create<McpState>((set, get) => ({
@@ -75,6 +89,7 @@ export const useMcpStore = create<McpState>((set, get) => ({
   loading: false,
   error: null,
   cachedTools: {},
+  serverLogs: {},
 
   loadServers: async () => {
     set({ loading: true, error: null })
@@ -211,6 +226,41 @@ export const useMcpStore = create<McpState>((set, get) => ({
       }
     } catch {
       // best-effort
+    }
+  },
+
+  loadLogs: async (serverId: string, limit = 50) => {
+    try {
+      const result = await window.api.mcp.getLogs(serverId, limit)
+      if (result.success) {
+        set((state) => ({
+          serverLogs: {
+            ...state.serverLogs,
+            [serverId]: result.logs as McpLogEntry[]
+          }
+        }))
+        return { success: true }
+      }
+      return { success: false, error: result.error }
+    } catch (err: unknown) {
+      return { success: false, error: err instanceof Error ? err.message : String(err) }
+    }
+  },
+
+  clearLogs: async (serverId: string) => {
+    try {
+      const result = await window.api.mcp.clearLogs(serverId)
+      if (result.success) {
+        set((state) => ({
+          serverLogs: {
+            ...state.serverLogs,
+            [serverId]: []
+          }
+        }))
+      }
+      return { success: result.success, error: result.error }
+    } catch (err: unknown) {
+      return { success: false, error: err instanceof Error ? err.message : String(err) }
     }
   }
 }))
