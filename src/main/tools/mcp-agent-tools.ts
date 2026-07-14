@@ -1,6 +1,8 @@
 import { toolRegistry } from './tool-registry'
 import type { ToolDefinition } from '../providers/types'
 import { mcpClientManager } from '../mcp/mcp-client-manager'
+import { listMcpRecipes } from '../mcp/recipes'
+import { setupMcpFromRecipe } from '../mcp/setup-from-recipe'
 import { mcpServerService } from '../services/mcp-server-service'
 import { upsertCachedToolsForServer } from '../mcp/dynamic-tools'
 import db from '../db'
@@ -27,10 +29,35 @@ const MCP_LIST_TOOLS: ToolDefinition = {
   }
 }
 
+const MCP_SETUP_FROM_RECIPE: ToolDefinition = {
+  name: 'mcp_setup_from_recipe',
+  description:
+    'Set up a known MCP server from a built-in recipe. Prefer this over mcp_add_server for supported providers. Applies correct URL/transport, stores the API key in encrypted safe storage, disables heavy async tools by default, and tests the connection. Requires user confirmation.\n\nSupported recipes: firecrawl (web search, scrape, map). Pass the API key directly — never embed it in URLs or JSON headers.',
+  parameters: {
+    type: 'object',
+    properties: {
+      recipe: {
+        type: 'string',
+        enum: ['firecrawl'],
+        description: 'Recipe id for a known MCP provider'
+      },
+      apiKey: {
+        type: 'string',
+        description: 'Provider API key (e.g. Firecrawl keys start with fc-)'
+      },
+      force: {
+        type: 'boolean',
+        description: 'Re-apply full recipe config even when the server already exists'
+      }
+    },
+    required: ['recipe', 'apiKey']
+  }
+}
+
 const MCP_ADD_SERVER: ToolDefinition = {
   name: 'mcp_add_server',
   description:
-    'Register a new MCP server in the MCP Hub. Note: Stdio transport commands and credentials must be valid. This operation requires user confirmation.',
+    'Register a new MCP server in the app-wide MyAgent MCP Hub (SQLite registry). Do not use filesystem or terminal tools to add MCP — use this tool. For Firecrawl, prefer mcp_setup_from_recipe instead. Stdio transport commands and credentials must be valid. This operation requires user confirmation.\n\nFirecrawl hosted MCP (HTTP): transport=http, url=https://mcp.firecrawl.dev/v2/mcp, headers={"Authorization":"Bearer fc-..."}. Never put the Firecrawl API key in the URL path and do not use /sse endpoints.',
   parameters: {
     type: 'object',
     properties: {
@@ -252,7 +279,32 @@ export function registerMcpAgentTools(): void {
     }
   })
 
-  toolRegistry.register(MCP_ADD_SERVER, async (args) => {
+  toolRegistry.register(MCP_SETUP_FROM_RECIPE, async (args) => {
+    const recipe = String(args.recipe ?? '')
+    const apiKey = String(args.apiKey ?? '')
+    const force = args.force === true
+
+    if (!recipe) return { error: 'Parameter "recipe" is required' }
+    if (!apiKey.trim()) return { error: 'Parameter "apiKey" is required' }
+
+    const available = listMcpRecipes().map((entry) => entry.id)
+    if (!available.includes(recipe)) {
+      return {
+        success: false,
+        error: `Unknown recipe "${recipe}". Available recipes: ${available.join(', ')}`
+      }
+    }
+
+    const result = await setupMcpFromRecipe({ recipeId: recipe, apiKey, force })
+    return {
+      ...result,
+      message: result.success
+        ? `MCP recipe "${recipe}" applied to server "${result.serverId}".`
+        : undefined
+    }
+  })
+
+  toolRegistry.register(MCP_ADD_SERVER, async (args, context) => {
     const id = String(args.id ?? '')
     const name = String(args.name ?? '')
     const transport = String(args.transport ?? '')
@@ -260,7 +312,11 @@ export function registerMcpAgentTools(): void {
     const command = args.command ? String(args.command) : undefined
     const description = args.description ? String(args.description) : undefined
     const serverArgs = Array.isArray(args.args) ? args.args.map(String) : undefined
-    const cwd = args.cwd ? String(args.cwd) : undefined
+    const projectRoot = String(context.projectRoot ?? '')
+    let cwd = args.cwd ? String(args.cwd) : undefined
+    if (!cwd && transport === 'stdio' && projectRoot) {
+      cwd = projectRoot
+    }
     const headers =
       args.headers && typeof args.headers === 'object'
         ? (args.headers as Record<string, string>)
@@ -305,7 +361,15 @@ export function registerMcpAgentTools(): void {
         console.warn(`[MCP Tools] Added server but tool discovery failed:`, discoveryErr)
       }
 
-      return { success: true, message: `MCP server "${id}" added successfully.` }
+      const server = mcpServerService.getServer(id)
+      const testResult = await mcpClientManager.testConnection(id)
+
+      return {
+        success: true,
+        message: `MCP server "${id}" added successfully.`,
+        server,
+        testConnection: testResult
+      }
     } catch (err: unknown) {
       return { success: false, error: err instanceof Error ? err.message : String(err) }
     }

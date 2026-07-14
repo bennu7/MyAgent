@@ -437,6 +437,105 @@ describe('mcp:discover-tools', () => {
   })
 })
 
+describe('mcp:list-recipes', () => {
+  beforeEach(() => {
+    for (const k of Object.keys(handlers)) delete handlers[k]
+    vi.clearAllMocks()
+    mockAll.mockReturnValue([])
+    mockGet.mockReturnValue(undefined)
+    mockRun.mockReturnValue({ changes: 1 })
+  })
+
+  it('returns catalog entries with install status', async () => {
+    mockGet.mockReturnValueOnce({
+      id: 'firecrawl',
+      name: 'Firecrawl',
+      description: 'Firecrawl hosted MCP',
+      enabled: 1,
+      transport: 'http',
+      url: 'https://mcp.firecrawl.dev/v2/mcp',
+      command: null,
+      args: null,
+      cwd: null,
+      headers: { Authorization: 'Bearer $FIRECRAWL_API_KEY' },
+      env: null,
+      allowed_tools: null,
+      disabled_tools: JSON.stringify(['firecrawl_agent']),
+      timeout_ms: 30000,
+      sort_order: 0,
+      is_builtin: 0,
+      created_at: 'now',
+      updated_at: 'now'
+    })
+
+    const register = (await import('../mcp-ipc')).registerMcpIpcHandlers
+    register()
+    const result = (await handlers['mcp:list-recipes'](null)) as {
+      success: boolean
+      recipes: Array<{ id: string; alreadyInstalled: boolean; preferredTools: string[] }>
+    }
+
+    expect(result.success).toBe(true)
+    expect(result.recipes.some((r) => r.id === 'firecrawl')).toBe(true)
+    const firecrawl = result.recipes.find((r) => r.id === 'firecrawl')
+    expect(firecrawl?.alreadyInstalled).toBe(true)
+    expect(firecrawl?.preferredTools).toContain('firecrawl_search')
+  })
+})
+
+describe('mcp:setup-from-recipe', () => {
+  beforeEach(() => {
+    for (const k of Object.keys(handlers)) delete handlers[k]
+    vi.clearAllMocks()
+    mockAll.mockReturnValue([])
+    mockGet.mockReturnValue(undefined)
+    mockRun.mockReturnValue({ changes: 1 })
+  })
+
+  it('delegates to setupMcpFromRecipe', async () => {
+    const setupMod = await import('../../mcp/setup-from-recipe')
+    const spy = vi.spyOn(setupMod, 'setupMcpFromRecipe').mockResolvedValue({
+      success: true,
+      recipe: 'firecrawl',
+      serverId: 'firecrawl',
+      created: true,
+      updated: false,
+      corrections: ['Registered MCP server from recipe.'],
+      toolsDiscovered: 26,
+      disabledTools: ['firecrawl_agent'],
+      preferredTools: ['firecrawl_search']
+    })
+
+    const register = (await import('../mcp-ipc')).registerMcpIpcHandlers
+    register()
+    const result = (await handlers['mcp:setup-from-recipe'](null, {
+      recipeId: 'firecrawl',
+      apiKey: 'fc-test-key'
+    })) as { success: boolean; toolsDiscovered: number }
+
+    expect(result.success).toBe(true)
+    expect(result.toolsDiscovered).toBe(26)
+    expect(spy).toHaveBeenCalledWith({
+      recipeId: 'firecrawl',
+      apiKey: 'fc-test-key',
+      force: false
+    })
+
+    spy.mockRestore()
+  })
+
+  it('validates required fields', async () => {
+    const register = (await import('../mcp-ipc')).registerMcpIpcHandlers
+    register()
+    const result = (await handlers['mcp:setup-from-recipe'](null, {
+      recipeId: 'firecrawl',
+      apiKey: ''
+    })) as { success: boolean; error: string }
+    expect(result.success).toBe(false)
+    expect(result.error).toMatch(/API key is required/)
+  })
+})
+
 describe('mcp:get-status', () => {
   beforeEach(() => {
     for (const k of Object.keys(handlers)) delete handlers[k]

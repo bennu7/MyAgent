@@ -9,6 +9,8 @@ import {
 import { formatLogTime, parseLogTimestamp } from '../../lib/log-timestamp'
 import { useSettingsStore } from '../../stores/settings-store'
 import ProviderApiKeyForm from './ProviderApiKeyForm'
+import McpApiKeyForm from './McpApiKeyForm'
+import McpCatalogModal from './McpCatalogModal'
 import {
   Plus,
   Plug,
@@ -27,7 +29,9 @@ import {
   Wrench,
   ScrollText,
   Copy,
-  Key
+  Key,
+  Eye,
+  EyeOff
 } from 'lucide-react'
 
 type LogLevelFilter = 'all' | McpLogLevel
@@ -35,6 +39,13 @@ type LogLevelFilter = 'all' | McpLogLevel
 const MAX_LOGS_PER_SERVER = 200
 
 type ModalMode = 'add' | 'edit' | null
+
+const MANAGED_MCP_API_KEY_SERVERS = new Set(['firecrawl'])
+const FIRECRAWL_DEFAULT_URL = 'https://mcp.firecrawl.dev/v2/mcp'
+
+function isManagedMcpApiKeyServer(serverId: string): boolean {
+  return MANAGED_MCP_API_KEY_SERVERS.has(serverId)
+}
 
 export default function MCPToolsSettings(): React.JSX.Element {
   const {
@@ -56,6 +67,7 @@ export default function MCPToolsSettings(): React.JSX.Element {
   } = useMcpStore()
 
   const [modalMode, setModalMode] = useState<ModalMode>(null)
+  const [showCatalog, setShowCatalog] = useState(false)
   const [editingServer, setEditingServer] = useState<McpServerEntry | null>(null)
   const [testingId, setTestingId] = useState<string | null>(null)
   const [removingId, setRemovingId] = useState<string | null>(null)
@@ -112,13 +124,21 @@ export default function MCPToolsSettings(): React.JSX.Element {
             place.
           </p>
         </div>
-        <button
-          onClick={() => setModalMode('add')}
-          className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-accent text-accent-foreground text-xs font-medium hover:bg-accent/90 transition-colors cursor-pointer"
-        >
-          <Plus className="size-3.5" />
-          Add Server
-        </button>
+        <div className="flex items-center gap-2">
+          <button
+            onClick={() => setShowCatalog(true)}
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-accent text-accent-foreground text-xs font-medium hover:bg-accent/90 transition-colors cursor-pointer"
+          >
+            <Plus className="size-3.5" />
+            Add from catalog
+          </button>
+          <button
+            onClick={() => setModalMode('add')}
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-border bg-muted/30 text-foreground text-xs font-medium hover:bg-muted/60 transition-colors cursor-pointer"
+          >
+            Custom server
+          </button>
+        </div>
       </div>
 
       {/* MCP Servers from mcp_servers table */}
@@ -128,15 +148,24 @@ export default function MCPToolsSettings(): React.JSX.Element {
           <span className="ml-2 text-xs">Loading servers...</span>
         </div>
       ) : servers.length === 0 ? (
-        <div className="text-center py-12 text-muted-foreground">
-          <Plug className="size-8 mx-auto mb-2 opacity-40" />
+        <div className="text-center py-12 text-muted-foreground space-y-3">
+          <Plug className="size-8 mx-auto opacity-40" />
           <p className="text-xs">No MCP servers configured.</p>
-          <button
-            onClick={() => setModalMode('add')}
-            className="mt-3 text-xs text-accent hover:underline cursor-pointer"
-          >
-            Add your first MCP server
-          </button>
+          <div className="flex items-center justify-center gap-3">
+            <button
+              onClick={() => setShowCatalog(true)}
+              className="text-xs text-accent hover:underline cursor-pointer"
+            >
+              Browse catalog
+            </button>
+            <span className="text-muted-foreground/40">·</span>
+            <button
+              onClick={() => setModalMode('add')}
+              className="text-xs text-accent hover:underline cursor-pointer"
+            >
+              Add custom server
+            </button>
+          </div>
         </div>
       ) : (
         <div className="space-y-3">
@@ -166,6 +195,13 @@ export default function MCPToolsSettings(): React.JSX.Element {
             />
           ))}
         </div>
+      )}
+
+      {showCatalog && (
+        <McpCatalogModal
+          onClose={() => setShowCatalog(false)}
+          onSuccess={() => setShowCatalog(false)}
+        />
       )}
 
       {/* Add/Edit Modal */}
@@ -224,13 +260,17 @@ function ServerCard({
   isRemoving: boolean
 }): React.JSX.Element {
   const isExaServer = server.id === 'exa'
+  const isFirecrawlServer = isManagedMcpApiKeyServer(server.id)
   const exaApiKey = useSettingsStore((state) => state.providers.exa?.apiKey ?? null)
+  const firecrawlKeyConfigured = server.apiKeyConfigured ?? false
   const status = server.status
   const isConnected = status?.connected ?? false
   const hasError = status?.state === 'error'
   const [showTools, setShowTools] = useState(false)
   const [showLogs, setShowLogs] = useState(false)
   const [showApiKey, setShowApiKey] = useState(false)
+  const [showFirecrawlApiKey, setShowFirecrawlApiKey] = useState(false)
+  const { loadServers } = useMcpStore()
   const [refreshing, setRefreshing] = useState(false)
   const [logsLoading, setLogsLoading] = useState(false)
   const [logsError, setLogsError] = useState<string | null>(null)
@@ -326,6 +366,24 @@ function ServerCard({
                 }
               />
             )}
+            {isFirecrawlServer && (
+              <span
+                className={`inline-block w-1.5 h-1.5 rounded-full shrink-0 ${
+                  server.enabled && firecrawlKeyConfigured
+                    ? 'bg-green-500'
+                    : server.enabled
+                      ? 'bg-blue-400'
+                      : 'bg-muted-foreground/30'
+                }`}
+                title={
+                  server.enabled && firecrawlKeyConfigured
+                    ? 'API key configured'
+                    : server.enabled
+                      ? 'Enabled — API key missing'
+                      : 'Disabled'
+                }
+              />
+            )}
           </div>
           <StatusBadge enabled={server.enabled} connected={isConnected} hasError={hasError} />
         </div>
@@ -368,6 +426,22 @@ function ServerCard({
               {showApiKey ? <ChevronUp className="size-3" /> : <ChevronDown className="size-3" />}
             </button>
           )}
+          {isFirecrawlServer && (
+            <button
+              onClick={() => setShowFirecrawlApiKey(!showFirecrawlApiKey)}
+              className="flex items-center gap-0.5 hover:text-foreground transition-colors cursor-pointer"
+              aria-expanded={showFirecrawlApiKey}
+              aria-label={`${showFirecrawlApiKey ? 'Hide' : 'Show'} Firecrawl API key settings`}
+            >
+              <Key className="size-3" />
+              <span>{firecrawlKeyConfigured ? 'API key' : 'Add key'}</span>
+              {showFirecrawlApiKey ? (
+                <ChevronUp className="size-3" />
+              ) : (
+                <ChevronDown className="size-3" />
+              )}
+            </button>
+          )}
           {(status?.toolCount !== null && status?.toolCount !== undefined) ||
           cachedTools.length > 0 ? (
             <button
@@ -407,6 +481,37 @@ function ServerCard({
         </button>
       )}
 
+      {/* Firecrawl API key — inline on card like Exa */}
+      {isFirecrawlServer && showFirecrawlApiKey && (
+        <div className="rounded-lg border border-border/60 bg-background/40 overflow-hidden">
+          <div className="px-3 py-1.5 border-b border-border/60 bg-muted/20">
+            <span className="text-[10px] font-medium text-muted-foreground uppercase tracking-wider">
+              Firecrawl API Key
+            </span>
+          </div>
+          <div
+            className={`p-3 transition-opacity duration-200 ${server.enabled ? '' : 'opacity-50 pointer-events-none'}`}
+          >
+            <McpApiKeyForm
+              serverId={server.id}
+              serverName="Firecrawl"
+              placeholder="Enter Firecrawl API key (fc-...)"
+              onSaved={() => void loadServers()}
+              description={
+                <>
+                  <p className="text-foreground font-medium">
+                    Powers Firecrawl MCP tools (search, scrape, map).
+                  </p>
+                  <p>
+                    Stored encrypted in safe storage — never saved as plaintext in the MCP registry.
+                  </p>
+                </>
+              }
+            />
+          </div>
+        </div>
+      )}
+
       {/* Exa API key — single place for enable toggle + credentials */}
       {isExaServer && showApiKey && (
         <div className="rounded-lg border border-border/60 bg-background/40 overflow-hidden">
@@ -424,7 +529,9 @@ function ServerCard({
               placeholder="Enter Exa API key..."
               description={
                 <>
-                  <p className="text-foreground font-medium">Powers Exa MCP tools and webResearch</p>
+                  <p className="text-foreground font-medium">
+                    Powers Exa MCP tools and webResearch
+                  </p>
                   <p>
                     `mcp_exa_search` / `mcp_exa_fetch` and `webResearch` use this key first, then
                     fall back to DuckDuckGo/Yahoo when disabled or missing.
@@ -860,10 +967,26 @@ function McpServerModal({
   )
   const [envStr, setEnvStr] = useState(server?.env ? JSON.stringify(server.env, null, 2) : '')
   const [timeoutMs, setTimeoutMs] = useState(server?.timeoutMs ?? 30000)
+  const [apiKey, setApiKey] = useState('')
+  const [showApiKey, setShowApiKey] = useState(false)
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
   const isEdit = mode === 'edit'
+  const managedServerId = isEdit ? (server?.id ?? '') : id.trim()
+  const usesManagedApiKey = isManagedMcpApiKeyServer(managedServerId)
+
+  useEffect(() => {
+    if (!isEdit && id.trim() === 'firecrawl') {
+      setTransport('http')
+      setUrl(FIRECRAWL_DEFAULT_URL)
+      setName((current) => current || 'Firecrawl')
+      setDescription(
+        (current) =>
+          current || 'Firecrawl hosted MCP server for web scraping, crawling, and search.'
+      )
+    }
+  }, [id, isEdit])
 
   const handleSubmit = async () => {
     setError(null)
@@ -880,7 +1003,7 @@ function McpServerModal({
     let headers: Record<string, string> | undefined
     let env: Record<string, string> | undefined
 
-    if (headersStr.trim()) {
+    if (!usesManagedApiKey && headersStr.trim()) {
       try {
         headers = JSON.parse(headersStr)
       } catch {
@@ -929,11 +1052,23 @@ function McpServerModal({
 
     setSubmitting(true)
     const result = await onSubmit(params as Parameters<typeof onSubmit>[0])
-    setSubmitting(false)
-
     if (!result.success) {
+      setSubmitting(false)
       setError(result.error ?? 'Failed to save server')
+      return
     }
+
+    const targetServerId = isEdit ? server!.id : id.trim()
+    if (usesManagedApiKey && apiKey.trim()) {
+      const keyResult = await window.api.mcp.setApiKey(targetServerId, apiKey.trim())
+      if (!keyResult.success) {
+        setSubmitting(false)
+        setError(keyResult.error ?? 'Server saved but API key failed to save')
+        return
+      }
+    }
+
+    setSubmitting(false)
   }
 
   return (
@@ -944,9 +1079,16 @@ function McpServerModal({
       <div className="w-full max-w-lg mx-4 rounded-2xl bg-panel border border-border shadow-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-200">
         {/* Header */}
         <div className="flex items-center justify-between px-5 py-4 border-b border-border">
-          <h2 className="text-sm font-semibold text-foreground">
-            {isEdit ? 'Edit MCP Server' : 'Add MCP Server'}
-          </h2>
+          <div className="min-w-0">
+            <h2 className="text-sm font-semibold text-foreground">
+              {isEdit ? 'Edit MCP Server' : 'Add custom MCP server'}
+            </h2>
+            {!isEdit && (
+              <p className="text-[10px] text-muted-foreground mt-0.5">
+                For known providers like Firecrawl, use Add from catalog instead.
+              </p>
+            )}
+          </div>
           <button
             onClick={onClose}
             className="flex size-7 items-center justify-center rounded-lg text-muted-foreground/70 hover:text-foreground hover:bg-foreground/[0.06] transition-colors cursor-pointer"
@@ -1060,19 +1202,48 @@ function McpServerModal({
             </>
           )}
 
-          {/* Headers */}
-          <div>
-            <label className="block text-[10px] font-medium text-muted-foreground mb-1">
-              Headers (JSON, optional)
-            </label>
-            <textarea
-              value={headersStr}
-              onChange={(e) => setHeadersStr(e.target.value)}
-              placeholder='{"API_KEY": "$API_KEY"}'
-              rows={2}
-              className="w-full px-3 py-1.5 rounded-lg bg-muted border border-border text-foreground text-xs focus:outline-none focus-visible:ring-2 focus-visible:ring-accent focus:border-accent transition-colors font-mono resize-none"
-            />
-          </div>
+          {usesManagedApiKey ? (
+            <div>
+              <label className="block text-[10px] font-medium text-muted-foreground mb-1">
+                API Key
+              </label>
+              <div className="relative">
+                <input
+                  type={showApiKey ? 'text' : 'password'}
+                  value={apiKey}
+                  onChange={(e) => setApiKey(e.target.value)}
+                  placeholder="Enter API key (fc-...)"
+                  className="w-full px-3 py-2 pr-10 rounded-lg bg-muted border border-border text-foreground text-xs focus:outline-none focus-visible:ring-2 focus-visible:ring-accent focus:border-accent transition-colors font-mono"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowApiKey(!showApiKey)}
+                  aria-label={showApiKey ? 'Hide API key' : 'Show API key'}
+                  className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-muted-foreground hover:text-foreground transition-colors"
+                >
+                  {showApiKey ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
+                </button>
+              </div>
+              <p className="mt-1 text-[10px] text-muted-foreground">
+                {isEdit
+                  ? 'Leave empty to keep the current key. Stored encrypted — not saved in SQLite.'
+                  : 'Required for connection. Stored encrypted in safe storage.'}
+              </p>
+            </div>
+          ) : (
+            <div>
+              <label className="block text-[10px] font-medium text-muted-foreground mb-1">
+                Headers (JSON, optional)
+              </label>
+              <textarea
+                value={headersStr}
+                onChange={(e) => setHeadersStr(e.target.value)}
+                placeholder='{"API_KEY": "$API_KEY"}'
+                rows={2}
+                className="w-full px-3 py-1.5 rounded-lg bg-muted border border-border text-foreground text-xs focus:outline-none focus-visible:ring-2 focus-visible:ring-accent focus:border-accent transition-colors font-mono resize-none"
+              />
+            </div>
+          )}
 
           {/* Environment */}
           <div>

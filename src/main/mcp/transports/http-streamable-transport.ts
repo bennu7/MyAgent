@@ -14,12 +14,17 @@ export interface HttpStreamableTransportOptions {
   perCallSession?: boolean
 }
 
+type HttpSessionMode = 'unknown' | 'session' | 'stateless'
+
 /**
  * MCP Streamable HTTP transport.
  *
- * Flow (per-call session mode):
+ * Session-based flow (Context7):
  *   1. POST initialize → mcp-session-id response header
  *   2. POST tools/list or tools/call with MCP-Session-Id
+ *
+ * Stateless flow (Firecrawl and similar hosted servers):
+ *   initialize may succeed without mcp-session-id; subsequent RPCs omit the header.
  *
  * Supports both SSE (`data: {...}`) and plain JSON response bodies.
  */
@@ -29,6 +34,7 @@ export class HttpStreamableTransport implements McpTransport {
   private readonly timeoutMs: number
   private readonly clientInfo: { name: string; version: string }
   private readonly perCallSession: boolean
+  private sessionMode: HttpSessionMode = 'unknown'
   private sessionId: string | null = null
   private nextId = 1
 
@@ -41,11 +47,12 @@ export class HttpStreamableTransport implements McpTransport {
   }
 
   async connect(): Promise<void> {
-    this.sessionId = await this.initializeSession()
+    await this.ensureSession()
   }
 
   async close(): Promise<void> {
     this.sessionId = null
+    this.sessionMode = 'unknown'
   }
 
   async listTools(): Promise<McpToolInfo[]> {
@@ -82,7 +89,13 @@ export class HttpStreamableTransport implements McpTransport {
     }
   }
 
-  private async initializeSession(): Promise<string> {
+  /**
+   * Probes or refreshes the MCP session.
+   *
+   * Returns a session ID for session-based servers, or null for stateless servers
+   * that accept RPC calls without MCP-Session-Id.
+   */
+  private async initializeSession(): Promise<string | null> {
     const response = await this.fetchJsonRpc({
       method: 'initialize',
       params: {
@@ -97,34 +110,67 @@ export class HttpStreamableTransport implements McpTransport {
       throw new Error(`MCP initialize failed (${response.status}): ${errText}`)
     }
 
+    const bodyText = await response.text()
     const sessionId = response.headers.get('mcp-session-id')
-    if (!sessionId) {
-      throw new Error('MCP server did not return a session ID in the initialize response header')
+
+    if (sessionId) {
+      this.sessionMode = 'session'
+      parseMcpResponse(bodyText)
+      return sessionId
     }
 
-    // Drain body so the connection can be reused / closed cleanly.
-    await response.text().catch(() => {})
+    // Hosted servers such as Firecrawl complete initialize in the body only.
+    parseMcpResponse(bodyText)
+    this.sessionMode = 'stateless'
+    return null
+  }
+
+  /**
+   * Ensures the transport is ready for RPC calls and returns the active session ID
+   * when the server requires one.
+   */
+  private resolveProbedSession(sessionId: string | null): string | null {
+    if (this.sessionMode === 'stateless') {
+      return null
+    }
+    if (!this.perCallSession && sessionId) {
+      this.sessionId = sessionId
+    }
+    return sessionId
+  }
+
+  private async ensureSession(): Promise<string | null> {
+    if (this.sessionMode === 'unknown') {
+      const sessionId = await this.initializeSession()
+      return this.resolveProbedSession(sessionId)
+    }
+
+    if (this.sessionMode === 'stateless') {
+      return null
+    }
+
+    if (this.perCallSession) {
+      return this.initializeSession()
+    }
+    if (this.sessionId) {
+      return this.sessionId
+    }
+    const sessionId = await this.initializeSession()
+    this.sessionId = sessionId
     return sessionId
   }
 
   /**
-   * JSON-RPC helper. In per-call session mode, always initializes a fresh session
-   * before the target method (except for initialize itself).
+   * JSON-RPC helper. Session-based servers initialize before each call when
+   * perCallSession is enabled; stateless servers skip the extra initialize hop.
    */
   private async rpc(method: string, params: Record<string, unknown>): Promise<unknown> {
-    let sessionId = this.sessionId
-
-    if (this.perCallSession || !sessionId) {
-      sessionId = await this.initializeSession()
-      if (!this.perCallSession) {
-        this.sessionId = sessionId
-      }
-    }
+    const sessionId = await this.ensureSession()
 
     const response = await this.fetchJsonRpc({
       method,
       params,
-      sessionId
+      sessionId: sessionId ?? undefined
     })
 
     if (!response.ok) {

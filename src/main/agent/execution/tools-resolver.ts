@@ -2,6 +2,9 @@ import { toolRegistry } from '../../tools/tool-registry'
 import type { TaskType } from '../runtime/model-routing'
 import { requiresWorkspaceMutation } from '../governor/tool-capability'
 import { getAllCachedMcpToolDefinitions } from '../../mcp/dynamic-tools'
+import { hasMcpIntent } from '../../mcp/mcp-intent'
+
+export { hasMcpIntent } from '../../mcp/mcp-intent'
 
 /**
  * Reads Context7 enable flag from mcp_servers (preferred) with legacy
@@ -133,28 +136,6 @@ export function hasReadOnlyGitIntent(prompt?: string): boolean {
   )
 }
 
-/**
- * Returns true when the prompt mentions MCP, plugins, or active server details.
- */
-export function hasMcpIntent(prompt?: string): boolean {
-  if (!prompt) return false
-  const normalized = prompt.toLowerCase()
-  return (
-    normalized.includes('mcp') ||
-    normalized.includes('plugin') ||
-    normalized.includes('mcp-server') ||
-    normalized.includes('mcp server') ||
-    normalized.includes('mcp hub') ||
-    normalized.includes('mcp tool') ||
-    normalized.includes('mcp_') ||
-    normalized.includes('aktif mcp') ||
-    normalized.includes('daftar mcp') ||
-    normalized.includes('tambah mcp') ||
-    normalized.includes('delete mcp') ||
-    normalized.includes('hapus mcp')
-  )
-}
-
 function resolveDynamicGitToolNames({
   prompt,
   taskType
@@ -275,6 +256,7 @@ export function resolveAgentTools({
     if (hasMcpIntent(prompt)) {
       const visibleNames = new Set(tools.map((tool) => tool.name))
       const mcpAgentTools = [
+        'mcp_setup_from_recipe',
         'mcp_list_servers',
         'mcp_list_tools',
         'mcp_add_server',

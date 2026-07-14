@@ -119,11 +119,10 @@ export async function prepareAgentExecutionContext({
     .prepare('SELECT system_prompt, tools FROM agents WHERE id = ?')
     .get(agentId) as { system_prompt: string | null; tools: string | null } | undefined
 
-  // Discover and cache tools from enabled user-added MCP servers so the
-  // resolver can include them synchronously. Best-effort: failures are
-  // logged and do not block the agent run.
+  // Discover MCP tools only when cache is stale/empty or the prompt has MCP
+  // intent. Fresh cache is reused to avoid connect overhead on routine chats.
   try {
-    await discoverAndCacheMcpTools()
+    await discoverAndCacheMcpTools({ prompt: currentPrompt })
   } catch (e) {
     console.warn('[AgentPreparer] MCP tool discovery failed:', e)
   }

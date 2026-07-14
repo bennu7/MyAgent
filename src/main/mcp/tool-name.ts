@@ -35,7 +35,8 @@ const ADMIN_MCP_TOOLS = new Set([
   'mcp_disable_server',
   'mcp_remove_server',
   'mcp_call_tool',
-  'mcp_create_python_server'
+  'mcp_create_python_server',
+  'mcp_setup_from_recipe'
 ])
 
 /**

@@ -336,7 +336,13 @@ const api = {
       ipcRenderer.invoke('mcp:get-logs', { serverId, limit }),
     clearLogs: (serverId: string) => ipcRenderer.invoke('mcp:clear-logs', { serverId }),
     updateDisabledTools: (id: string, disabledTools: string[]) =>
-      ipcRenderer.invoke('mcp:update-disabled-tools', { id, disabledTools })
+      ipcRenderer.invoke('mcp:update-disabled-tools', { id, disabledTools }),
+    getApiKeyStatus: (serverId: string) => ipcRenderer.invoke('mcp:get-api-key-status', serverId),
+    setApiKey: (serverId: string, apiKey: string) =>
+      ipcRenderer.invoke('mcp:set-api-key', { serverId, apiKey }),
+    listRecipes: () => ipcRenderer.invoke('mcp:list-recipes'),
+    setupFromRecipe: (params: { recipeId: string; apiKey: string; force?: boolean }) =>
+      ipcRenderer.invoke('mcp:setup-from-recipe', params)
   }
 }
 

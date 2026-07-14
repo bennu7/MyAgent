@@ -67,6 +67,7 @@ const TOOL_CATEGORY_MAP: Record<string, ToolCategory> = {
   // MCP administration
   mcp_list_servers: 'read',
   mcp_list_tools: 'read',
+  mcp_setup_from_recipe: 'write',
   mcp_add_server: 'write',
   mcp_update_server: 'write',
   mcp_enable_server: 'write',
@@ -150,6 +151,8 @@ export function describeToolAction(toolName: string, toolArgs: Record<string, un
       return `Stage files: ${Array.isArray(toolArgs.files) ? toolArgs.files.join(', ') : String(toolArgs.files || '')}`
     case 'gitCommit':
       return `Commit changes: ${String(toolArgs.message || '').slice(0, 120)}`
+    case 'mcp_setup_from_recipe':
+      return `Set up MCP server from recipe: ${String(toolArgs.recipe || '')}`
     case 'mcp_add_server':
       return `Add MCP server: ${String(toolArgs.name || toolArgs.id || '')}`
     case 'mcp_update_server':

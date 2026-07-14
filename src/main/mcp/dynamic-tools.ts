@@ -1,9 +1,18 @@
 import db from '../db'
 import { mcpClientManager } from './mcp-client-manager'
 import { mcpServerService } from '../services/mcp-server-service'
+import { MCP_DISCOVERY_TTL_MS, shouldRediscoverMcpServer } from './discovery-cache'
 import { buildMcpToolName, isDynamicMcpTool, parseMcpToolName } from './tool-name'
 import type { McpToolInfo } from './types'
 import type { ToolDefinition } from '../providers/types'
+
+export interface DiscoverAndCacheMcpToolsInput {
+  prompt?: string
+  force?: boolean
+  ttlMs?: number
+}
+
+export { MCP_DISCOVERY_TTL_MS, invalidateServerDiscoveryCache } from './discovery-cache'
 
 interface CachedToolRow {
   server_id: string
@@ -22,22 +31,36 @@ function isDynamicMcpServer(server: { id: string; enabled: boolean }): boolean {
 }
 
 /**
- * Discovers tools from all enabled dynamic MCP servers and persists them
- * to `mcp_tools_cache`.
+ * Discovers tools from enabled dynamic MCP servers and persists them to
+ * `mcp_tools_cache`.
  *
- * Best-effort: servers that fail discovery are skipped without aborting the
- * entire batch. Called before each agent run so the resolver can read
- * fresh tool definitions synchronously from the cache.
+ * Skips live connect/discover when cache is fresh (< TTL) unless the prompt
+ * has MCP intent or `force` is set. Settings refresh and server mutations
+ * invalidate cache explicitly.
  */
-export async function discoverAndCacheMcpTools(): Promise<void> {
+export async function discoverAndCacheMcpTools({
+  prompt,
+  force = false,
+  ttlMs = MCP_DISCOVERY_TTL_MS
+}: DiscoverAndCacheMcpToolsInput = {}): Promise<void> {
   const servers = mcpServerService.listServers().filter(isDynamicMcpServer)
 
   for (const server of servers) {
+    if (
+      !shouldRediscoverMcpServer({
+        serverId: server.id,
+        prompt,
+        force,
+        ttlMs
+      })
+    ) {
+      continue
+    }
+
     try {
       const tools = await mcpClientManager.discoverTools(server.id)
       upsertCachedToolsForServer(server.id, tools)
     } catch (err) {
-      // Best-effort: log and continue with other servers
       console.warn(
         `[MCP dynamic] Failed to discover tools for "${server.id}":`,
         err instanceof Error ? err.message : String(err)
@@ -51,18 +74,20 @@ export async function discoverAndCacheMcpTools(): Promise<void> {
  * Exported so IPC handlers can re-cache after a manual refresh.
  */
 export function upsertCachedToolsForServer(serverId: string, tools: McpToolInfo[]): void {
+  const discoveredAt = new Date().toISOString()
   const tx = db.transaction(() => {
     db.prepare('DELETE FROM mcp_tools_cache WHERE server_id = ?').run(serverId)
     const insert = db.prepare(
-      `INSERT INTO mcp_tools_cache (server_id, tool_name, description, input_schema)
-       VALUES (?, ?, ?, ?)`
+      `INSERT INTO mcp_tools_cache (server_id, tool_name, description, input_schema, discovered_at)
+       VALUES (?, ?, ?, ?, ?)`
     )
     for (const tool of tools) {
       insert.run(
         serverId,
         tool.name,
         tool.description ?? null,
-        tool.inputSchema ? JSON.stringify(tool.inputSchema) : null
+        tool.inputSchema ? JSON.stringify(tool.inputSchema) : null,
+        discoveredAt
       )
     }
   })

@@ -61,6 +61,48 @@ describe('HttpStreamableTransport', () => {
     expect(fetchMock.mock.calls[1][1].headers['MCP-Session-Id']).toBe(sessionId)
   })
 
+  it('listTools works on stateless servers without mcp-session-id', async () => {
+    const fetchMock = vi.fn().mockImplementation(async (_url: string, init: RequestInit) => {
+      const body = JSON.parse(init.body as string) as { method: string }
+      if (body.method === 'initialize') {
+        return {
+          ok: true,
+          headers: { get: () => null },
+          text: async () =>
+            `event: message\ndata: ${JSON.stringify({
+              jsonrpc: '2.0',
+              id: 1,
+              result: { protocolVersion: '2024-11-05', capabilities: {} }
+            })}\n\n`
+        }
+      }
+      if (body.method === 'tools/list') {
+        expect(init.headers).not.toHaveProperty('MCP-Session-Id')
+        return {
+          ok: true,
+          headers: { get: () => null },
+          text: async () =>
+            JSON.stringify({
+              result: {
+                tools: [{ name: 'firecrawl_scrape', description: 'Scrape a URL' }]
+              }
+            })
+        }
+      }
+      return { ok: false, status: 500, headers: { get: () => null }, text: async () => 'err' }
+    })
+    global.fetch = fetchMock
+
+    const transport = new HttpStreamableTransport({
+      url: 'https://mcp.firecrawl.dev/v2/mcp',
+      headers: { Authorization: 'Bearer test' }
+    })
+
+    const tools = await transport.listTools()
+    expect(tools).toEqual([{ name: 'firecrawl_scrape', description: 'Scrape a URL' }])
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+  })
+
   it('callTool uses per-call session', async () => {
     let initCount = 0
     const fetchMock = vi.fn().mockImplementation(async (_url: string, init: RequestInit) => {

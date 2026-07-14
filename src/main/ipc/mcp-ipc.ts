@@ -2,7 +2,20 @@ import { ipcMain } from 'electron'
 import { mcpServerService } from '../services/mcp-server-service'
 import { mcpLogService } from '../services/mcp-log-service'
 import { mcpClientManager } from '../mcp/mcp-client-manager'
-import { getCachedToolsForServer, upsertCachedToolsForServer } from '../mcp/dynamic-tools'
+import {
+  getCachedToolsForServer,
+  invalidateServerDiscoveryCache,
+  upsertCachedToolsForServer
+} from '../mcp/dynamic-tools'
+import {
+  getMcpApiKeyStatus,
+  migratePlaintextMcpApiKey,
+  sanitizeMcpServerForRenderer,
+  saveMcpApiKey
+} from '../mcp/mcp-api-key'
+import { getMcpAuthProfile } from '../mcp/auth-profiles'
+import { listMcpRecipes, type McpRecipeCatalogEntry } from '../mcp/recipes'
+import { setupMcpFromRecipe } from '../mcp/setup-from-recipe'
 import type { McpTransportKind } from '../mcp/types'
 
 interface AddServerParams {
@@ -27,12 +40,15 @@ export function registerMcpIpcHandlers(): void {
   ipcMain.handle('mcp:list-servers', async () => {
     try {
       const servers = mcpServerService.listServers()
+      for (const server of servers) {
+        migratePlaintextMcpApiKey(server.id)
+      }
       const statuses = mcpClientManager.getAllStatuses()
       const statusMap = new Map(statuses.map((s) => [s.serverId, s]))
       return {
         success: true,
         servers: servers.map((s) => ({
-          ...s,
+          ...sanitizeMcpServerForRenderer(s),
           status: statusMap.get(s.id) ?? null
         }))
       }
@@ -48,9 +64,10 @@ export function registerMcpIpcHandlers(): void {
 
   ipcMain.handle('mcp:get-server', async (_, serverId: string) => {
     try {
+      migratePlaintextMcpApiKey(serverId)
       const server = mcpServerService.getServer(serverId)
       if (!server) return { success: false, error: 'Server not found' }
-      return { success: true, server }
+      return { success: true, server: sanitizeMcpServerForRenderer(server) }
     } catch (error: unknown) {
       console.error('MCP get server error:', error)
       return { success: false, error: error instanceof Error ? error.message : String(error) }
@@ -69,7 +86,8 @@ export function registerMcpIpcHandlers(): void {
         }
       }
       const server = mcpServerService.addServer(params)
-      return { success: true, server }
+      invalidateServerDiscoveryCache(server.id)
+      return { success: true, server: sanitizeMcpServerForRenderer(server) }
     } catch (error: unknown) {
       console.error('MCP add server error:', error)
       return { success: false, error: error instanceof Error ? error.message : String(error) }
@@ -82,8 +100,9 @@ export function registerMcpIpcHandlers(): void {
       try {
         const server = mcpServerService.updateServer(id, patch)
         if (!server) return { success: false, error: 'Server not found' }
+        invalidateServerDiscoveryCache(id)
         await mcpClientManager.disconnect(id)
-        return { success: true, server }
+        return { success: true, server: sanitizeMcpServerForRenderer(server) }
       } catch (error: unknown) {
         console.error('MCP update server error:', error)
         return { success: false, error: error instanceof Error ? error.message : String(error) }
@@ -108,7 +127,9 @@ export function registerMcpIpcHandlers(): void {
       try {
         const success = mcpServerService.setEnabled(id, enabled)
         if (!success) return { success: false, error: 'Server not found' }
-        if (!enabled) {
+        if (enabled) {
+          invalidateServerDiscoveryCache(id)
+        } else {
           await mcpClientManager.disconnect(id)
         }
         return { success: true }
@@ -136,6 +157,7 @@ export function registerMcpIpcHandlers(): void {
   ipcMain.handle('mcp:discover-tools', async (_, serverId: string) => {
     try {
       const tools = await mcpClientManager.discoverTools(serverId)
+      upsertCachedToolsForServer(serverId, tools)
       return { success: true, tools }
     } catch (error: unknown) {
       console.error('MCP discover tools error:', error)
@@ -220,11 +242,124 @@ export function registerMcpIpcHandlers(): void {
       try {
         const server = mcpServerService.updateServer(id, { disabledTools })
         if (!server) return { success: false, error: 'Server not found' }
-        return { success: true, server }
+        return { success: true, server: sanitizeMcpServerForRenderer(server) }
       } catch (error: unknown) {
         console.error('MCP update disabled tools error:', error)
         return {
           success: false,
+          error: error instanceof Error ? error.message : String(error)
+        }
+      }
+    }
+  )
+
+  ipcMain.handle('mcp:get-api-key-status', async (_, serverId: string) => {
+    try {
+      migratePlaintextMcpApiKey(serverId)
+      const status = getMcpApiKeyStatus(serverId)
+      return { success: true, ...status }
+    } catch (error: unknown) {
+      console.error('MCP get API key status error:', error)
+      return {
+        success: false,
+        configured: false,
+        masked: null,
+        error: error instanceof Error ? error.message : String(error)
+      }
+    }
+  })
+
+  ipcMain.handle(
+    'mcp:set-api-key',
+    async (_, { serverId, apiKey }: { serverId: string; apiKey: string }) => {
+      try {
+        saveMcpApiKey(serverId, apiKey)
+        invalidateServerDiscoveryCache(serverId)
+        await mcpClientManager.disconnect(serverId)
+        const status = getMcpApiKeyStatus(serverId)
+        return { success: true, ...status }
+      } catch (error: unknown) {
+        console.error('MCP set API key error:', error)
+        return {
+          success: false,
+          error: error instanceof Error ? error.message : String(error)
+        }
+      }
+    }
+  )
+
+  ipcMain.handle('mcp:list-recipes', async () => {
+    try {
+      const recipes: McpRecipeCatalogEntry[] = listMcpRecipes().map((recipe) => {
+        const existing = mcpServerService.getServer(recipe.serverId)
+        const profile = getMcpAuthProfile(recipe.serverId)
+        const apiKeyConfigured = profile ? getMcpApiKeyStatus(recipe.serverId).configured : false
+
+        return {
+          id: recipe.id,
+          serverId: recipe.serverId,
+          name: recipe.name,
+          description: recipe.description,
+          transport: recipe.transport,
+          requiresApiKey: Boolean(profile),
+          preferredTools: recipe.preferredTools,
+          disabledToolsByDefault: recipe.disabledToolsByDefault,
+          alreadyInstalled: Boolean(existing),
+          apiKeyConfigured,
+          enabled: existing?.enabled ?? false
+        }
+      })
+
+      return { success: true, recipes }
+    } catch (error: unknown) {
+      console.error('MCP list recipes error:', error)
+      return {
+        success: false,
+        error: error instanceof Error ? error.message : String(error),
+        recipes: []
+      }
+    }
+  })
+
+  ipcMain.handle(
+    'mcp:setup-from-recipe',
+    async (
+      _,
+      {
+        recipeId,
+        apiKey,
+        force
+      }: {
+        recipeId: string
+        apiKey: string
+        force?: boolean
+      }
+    ) => {
+      try {
+        if (!recipeId?.trim()) {
+          return { success: false, error: 'Recipe id is required' }
+        }
+        if (!apiKey?.trim()) {
+          return { success: false, error: 'API key is required' }
+        }
+
+        return await setupMcpFromRecipe({
+          recipeId: recipeId.trim(),
+          apiKey: apiKey.trim(),
+          force: force === true
+        })
+      } catch (error: unknown) {
+        console.error('MCP setup from recipe error:', error)
+        return {
+          success: false,
+          recipe: recipeId,
+          serverId: recipeId,
+          created: false,
+          updated: false,
+          corrections: [],
+          toolsDiscovered: 0,
+          disabledTools: [],
+          preferredTools: [],
           error: error instanceof Error ? error.message : String(error)
         }
       }

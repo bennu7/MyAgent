@@ -17,6 +17,33 @@ export interface McpLogEntry {
   createdAt: string
 }
 
+export interface McpRecipeCatalogEntry {
+  id: string
+  serverId: string
+  name: string
+  description: string
+  transport: 'http' | 'stdio' | 'sse' | 'internal'
+  requiresApiKey: boolean
+  preferredTools: string[]
+  disabledToolsByDefault: string[]
+  alreadyInstalled: boolean
+  apiKeyConfigured: boolean
+  enabled: boolean
+}
+
+export interface McpSetupFromRecipeResult {
+  success: boolean
+  recipe: string
+  serverId: string
+  created: boolean
+  updated: boolean
+  corrections: string[]
+  toolsDiscovered: number
+  disabledTools: string[]
+  preferredTools: string[]
+  error?: string
+}
+
 export interface McpServerEntry {
   id: string
   name: string
@@ -34,6 +61,7 @@ export interface McpServerEntry {
   timeoutMs: number
   sortOrder: number
   isBuiltin: boolean
+  apiKeyConfigured?: boolean
   createdAt: string
   updatedAt: string
   status: {
@@ -82,6 +110,12 @@ interface McpState {
   updateDisabledTools: (serverId: string, disabledTools: string[]) => Promise<void>
   loadLogs: (serverId: string, limit?: number) => Promise<{ success: boolean; error?: string }>
   clearLogs: (serverId: string) => Promise<{ success: boolean; error?: string }>
+  listRecipes: () => Promise<{ success: boolean; recipes: McpRecipeCatalogEntry[]; error?: string }>
+  setupFromRecipe: (params: {
+    recipeId: string
+    apiKey: string
+    force?: boolean
+  }) => Promise<McpSetupFromRecipeResult>
 }
 
 export const useMcpStore = create<McpState>((set, get) => ({
@@ -261,6 +295,53 @@ export const useMcpStore = create<McpState>((set, get) => ({
       return { success: result.success, error: result.error }
     } catch (err: unknown) {
       return { success: false, error: err instanceof Error ? err.message : String(err) }
+    }
+  },
+
+  listRecipes: async () => {
+    try {
+      const result = await window.api.mcp.listRecipes()
+      if (!result.success) {
+        return {
+          success: false,
+          recipes: [],
+          error: result.error ?? 'Failed to load MCP recipes'
+        }
+      }
+      return {
+        success: true,
+        recipes: result.recipes as McpRecipeCatalogEntry[]
+      }
+    } catch (err: unknown) {
+      return {
+        success: false,
+        recipes: [],
+        error: err instanceof Error ? err.message : String(err)
+      }
+    }
+  },
+
+  setupFromRecipe: async (params) => {
+    try {
+      const result = await window.api.mcp.setupFromRecipe(params)
+      if (result.success) {
+        await get().loadServers()
+        await get().loadCachedTools(result.serverId)
+      }
+      return result as McpSetupFromRecipeResult
+    } catch (err: unknown) {
+      return {
+        success: false,
+        recipe: params.recipeId,
+        serverId: params.recipeId,
+        created: false,
+        updated: false,
+        corrections: [],
+        toolsDiscovered: 0,
+        disabledTools: [],
+        preferredTools: [],
+        error: err instanceof Error ? err.message : String(err)
+      }
     }
   }
 }))

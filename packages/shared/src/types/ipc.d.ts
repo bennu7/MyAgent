@@ -836,6 +836,63 @@ export interface IpcApi {
       success: boolean
       error?: string
     }>
+    getApiKeyStatus: (serverId: string) => Promise<{
+      success: boolean
+      configured: boolean
+      masked: string | null
+      error?: string
+    }>
+    setApiKey: (
+      serverId: string,
+      apiKey: string
+    ) => Promise<{
+      success: boolean
+      configured: boolean
+      masked: string | null
+      error?: string
+    }>
+    listRecipes: () => Promise<{
+      success: boolean
+      recipes: Array<{
+        id: string
+        serverId: string
+        name: string
+        description: string
+        transport: 'http' | 'stdio' | 'sse' | 'internal'
+        requiresApiKey: boolean
+        preferredTools: string[]
+        disabledToolsByDefault: string[]
+        alreadyInstalled: boolean
+        apiKeyConfigured: boolean
+        enabled: boolean
+      }>
+      error?: string
+    }>
+    setupFromRecipe: (params: { recipeId: string; apiKey: string; force?: boolean }) => Promise<{
+      success: boolean
+      recipe: string
+      serverId: string
+      created: boolean
+      updated: boolean
+      corrections: string[]
+      testConnection?: {
+        success: boolean
+        status: {
+          serverId: string
+          state: 'idle' | 'connecting' | 'connected' | 'error'
+          connected: boolean
+          lastError: string | null
+          toolCount: number | null
+          lastCheckedAt: string | null
+        }
+        tools?: Array<{ name: string; description?: string }>
+        error?: string
+      }
+      toolsDiscovered: number
+      disabledTools: string[]
+      preferredTools: string[]
+      error?: string
+    }>
   }
 }
 

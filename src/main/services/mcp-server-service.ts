@@ -1,4 +1,8 @@
 import db from '../db'
+import { saveApiKey } from '../safe-storage'
+import { getMcpAuthProfile } from '../mcp/auth-profiles'
+import { migratePlaintextMcpApiKey } from '../mcp/mcp-api-key'
+import { normalizeMcpServerRegistration } from '../mcp/server-config-normalize'
 import type { McpServerConfig, McpServerRow, McpTransportKind } from '../mcp/types'
 
 function parseJsonArray(raw: string | null): string[] | undefined {
@@ -140,6 +144,24 @@ export class McpServerService {
       throw new Error(`MCP server with id "${config.id}" already exists`)
     }
 
+    const {
+      config: normalized,
+      corrections,
+      extractedApiKey
+    } = normalizeMcpServerRegistration(config)
+    if (corrections.length > 0) {
+      console.log(
+        `[MCP Server Service] Auto-corrected "${normalized.id}" registration: ${corrections.join(' ')}`
+      )
+    }
+
+    if (extractedApiKey && normalized.id) {
+      const profile = getMcpAuthProfile(normalized.id)
+      if (profile) {
+        saveApiKey(extractedApiKey, profile.storageKey)
+      }
+    }
+
     db.prepare(
       `INSERT INTO mcp_servers (
         id, name, description, enabled, transport, url, command, args, cwd,
@@ -147,23 +169,25 @@ export class McpServerService {
         is_builtin, created_at, updated_at
       ) VALUES (?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, datetime('now'), datetime('now'))`
     ).run(
-      config.id,
-      config.name,
-      config.description ?? null,
-      config.transport,
-      config.url ?? null,
-      config.command ?? null,
-      config.args ? JSON.stringify(config.args) : null,
-      config.cwd ?? null,
-      config.headers ? JSON.stringify(config.headers) : null,
-      config.env ? JSON.stringify(config.env) : null,
-      config.allowedTools ? JSON.stringify(config.allowedTools) : null,
-      config.disabledTools ? JSON.stringify(config.disabledTools) : null,
-      config.timeoutMs ?? 30000,
+      normalized.id,
+      normalized.name,
+      normalized.description ?? null,
+      normalized.transport,
+      normalized.url ?? null,
+      normalized.command ?? null,
+      normalized.args ? JSON.stringify(normalized.args) : null,
+      normalized.cwd ?? null,
+      normalized.headers ? JSON.stringify(normalized.headers) : null,
+      normalized.env ? JSON.stringify(normalized.env) : null,
+      normalized.allowedTools ? JSON.stringify(normalized.allowedTools) : null,
+      normalized.disabledTools ? JSON.stringify(normalized.disabledTools) : null,
+      normalized.timeoutMs ?? 30000,
       this.nextSortOrder()
     )
 
-    return this.getServer(config.id)!
+    const created = this.getServer(normalized.id!)!
+    migratePlaintextMcpApiKey(created.id)
+    return this.getServer(normalized.id!)!
   }
 
   /**
@@ -191,60 +215,104 @@ export class McpServerService {
     const current = this.getServer(serverId)
     if (!current) return null
 
+    const merged = {
+      id: serverId,
+      name: patch.name ?? current.name,
+      description: patch.description ?? current.description,
+      transport: patch.transport ?? current.transport,
+      url: patch.url ?? current.url,
+      command: patch.command ?? current.command,
+      args: patch.args ?? current.args,
+      cwd: patch.cwd ?? current.cwd,
+      headers: patch.headers ?? current.headers,
+      env: patch.env ?? current.env,
+      timeoutMs: patch.timeoutMs ?? current.timeoutMs
+    }
+    const {
+      config: normalized,
+      corrections,
+      extractedApiKey
+    } = normalizeMcpServerRegistration(merged)
+    let effectivePatch = { ...patch }
+    if (corrections.length > 0) {
+      console.log(
+        `[MCP Server Service] Auto-corrected "${serverId}" update: ${corrections.join(' ')}`
+      )
+      effectivePatch = {
+        ...effectivePatch,
+        transport: normalized.transport,
+        url: normalized.url,
+        headers: normalized.headers,
+        env: normalized.env
+      }
+    }
+
+    if (extractedApiKey) {
+      const profile = getMcpAuthProfile(serverId)
+      if (profile) {
+        saveApiKey(extractedApiKey, profile.storageKey)
+        effectivePatch = {
+          ...effectivePatch,
+          headers: normalized.headers ?? profile.headerTemplate
+        }
+      }
+    }
+
     const sets: string[] = ["updated_at = datetime('now')"]
     const values: unknown[] = []
 
-    if (patch.name !== undefined) {
+    if (effectivePatch.name !== undefined) {
       sets.push('name = ?')
-      values.push(patch.name)
+      values.push(effectivePatch.name)
     }
-    if (patch.description !== undefined) {
+    if (effectivePatch.description !== undefined) {
       sets.push('description = ?')
-      values.push(patch.description)
+      values.push(effectivePatch.description)
     }
-    if (patch.transport !== undefined) {
+    if (effectivePatch.transport !== undefined) {
       sets.push('transport = ?')
-      values.push(patch.transport)
+      values.push(effectivePatch.transport)
     }
-    if (patch.url !== undefined) {
+    if (effectivePatch.url !== undefined) {
       sets.push('url = ?')
-      values.push(patch.url)
+      values.push(effectivePatch.url)
     }
-    if (patch.command !== undefined) {
+    if (effectivePatch.command !== undefined) {
       sets.push('command = ?')
-      values.push(patch.command)
+      values.push(effectivePatch.command)
     }
-    if (patch.args !== undefined) {
+    if (effectivePatch.args !== undefined) {
       sets.push('args = ?')
-      values.push(JSON.stringify(patch.args))
+      values.push(JSON.stringify(effectivePatch.args))
     }
-    if (patch.cwd !== undefined) {
+    if (effectivePatch.cwd !== undefined) {
       sets.push('cwd = ?')
-      values.push(patch.cwd)
+      values.push(effectivePatch.cwd)
     }
-    if (patch.headers !== undefined) {
+    if (effectivePatch.headers !== undefined) {
       sets.push('headers = ?')
-      values.push(JSON.stringify(patch.headers))
+      values.push(JSON.stringify(effectivePatch.headers))
     }
-    if (patch.env !== undefined) {
+    if (effectivePatch.env !== undefined) {
       sets.push('env = ?')
-      values.push(JSON.stringify(patch.env))
+      values.push(JSON.stringify(effectivePatch.env))
     }
-    if (patch.allowedTools !== undefined) {
+    if (effectivePatch.allowedTools !== undefined) {
       sets.push('allowed_tools = ?')
-      values.push(JSON.stringify(patch.allowedTools))
+      values.push(JSON.stringify(effectivePatch.allowedTools))
     }
-    if (patch.disabledTools !== undefined) {
+    if (effectivePatch.disabledTools !== undefined) {
       sets.push('disabled_tools = ?')
-      values.push(JSON.stringify(patch.disabledTools))
+      values.push(JSON.stringify(effectivePatch.disabledTools))
     }
-    if (patch.timeoutMs !== undefined) {
+    if (effectivePatch.timeoutMs !== undefined) {
       sets.push('timeout_ms = ?')
-      values.push(patch.timeoutMs)
+      values.push(effectivePatch.timeoutMs)
     }
 
     db.prepare(`UPDATE mcp_servers SET ${sets.join(', ')} WHERE id = ?`).run(...values, serverId)
 
+    migratePlaintextMcpApiKey(serverId)
     return this.getServer(serverId) ?? null
   }
 

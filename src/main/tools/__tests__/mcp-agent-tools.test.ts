@@ -20,13 +20,19 @@ vi.mock('../../mcp/mcp-client-manager', () => ({
   mcpClientManager: {
     getStatus: vi.fn(),
     disconnect: vi.fn(),
-    discoverTools: vi.fn()
+    discoverTools: vi.fn(),
+    testConnection: vi.fn()
   }
+}))
+
+vi.mock('../../mcp/setup-from-recipe', () => ({
+  setupMcpFromRecipe: vi.fn()
 }))
 
 import { registerMcpAgentTools } from '../mcp-agent-tools'
 import { toolRegistry } from '../tool-registry'
 import { mcpClientManager } from '../../mcp/mcp-client-manager'
+import { setupMcpFromRecipe } from '../../mcp/setup-from-recipe'
 import * as fs from 'fs'
 import * as path from 'path'
 
@@ -120,6 +126,34 @@ describe('MCP Agent Tools', () => {
     expect(mcpClientManager.discoverTools).toHaveBeenCalledWith('c7')
     expect(result.tools).toHaveLength(1)
     expect(result.tools[0].name).toBe('context7_resolve_library_id')
+  })
+
+  it('mcp_setup_from_recipe delegates to setupMcpFromRecipe', async () => {
+    vi.mocked(setupMcpFromRecipe).mockResolvedValue({
+      success: true,
+      recipe: 'firecrawl',
+      serverId: 'firecrawl',
+      created: true,
+      updated: false,
+      corrections: ['Registered MCP server from recipe.'],
+      toolsDiscovered: 26,
+      disabledTools: ['firecrawl_agent'],
+      preferredTools: ['firecrawl_search']
+    })
+
+    const result = (await toolRegistry.execute(
+      'mcp_setup_from_recipe',
+      { recipe: 'firecrawl', apiKey: 'fc-test-key-123' },
+      {}
+    )) as any
+
+    expect(setupMcpFromRecipe).toHaveBeenCalledWith({
+      recipeId: 'firecrawl',
+      apiKey: 'fc-test-key-123',
+      force: false
+    })
+    expect(result.success).toBe(true)
+    expect(result.toolsDiscovered).toBe(26)
   })
 
   it('mcp_enable_server sets enabled flag', async () => {
