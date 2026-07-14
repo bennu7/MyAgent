@@ -6,7 +6,7 @@ interface TerminalSessionInfo {
   projectId: string
   shell: string
   cwd: string
-  status: 'active' | 'ended'
+  status: 'active' | 'ended' | 'detached'
   pid?: number
   title?: string
   startedAt: string

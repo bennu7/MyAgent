@@ -68,6 +68,11 @@
   --sidebar-border: hsl(37 10% 87%);
   --sidebar-ring: hsl(37 53% 50%);
 
+  --shell-glass: hsl(37 20% 93% / 0.38);
+  --shell-chrome-glass: hsl(37 20% 93% / 0.2);
+  --dock-glass: hsl(37 18% 94% / 0.3);
+  --terminal-glass: hsl(240 10% 4% / 0.1);
+
   --radius: 0.75rem;
   --radius-xl: 1rem;
   --radius-2xl: 1.5rem;
@@ -138,6 +143,11 @@
   --sidebar-accent-foreground: hsl(240 4% 64%);
   --sidebar-border: hsl(240 4% 16%);
   --sidebar-ring: hsl(37 65% 62%);
+
+  --shell-glass: hsl(240 6% 10% / 0.32);
+  --shell-chrome-glass: hsl(240 6% 10% / 0.2);
+  --dock-glass: hsl(240 6% 10% / 0.26);
+  --terminal-glass: hsl(240 10% 4% / 0.1);
 }
 
 /* DIM THEME — reduced contrast variant */
@@ -203,4 +213,9 @@
   --sidebar-accent-foreground: hsl(215 14% 70%);
   --sidebar-border: hsl(220 14% 22%);
   --sidebar-ring: hsl(37 55% 55%);
+
+  --shell-glass: hsl(220 16% 14% / 0.32);
+  --shell-chrome-glass: hsl(220 16% 14% / 0.2);
+  --dock-glass: hsl(220 16% 14% / 0.26);
+  --terminal-glass: hsl(220 18% 8% / 0.1);
 }

@@ -6,7 +6,7 @@ interface UseChatPanelIpcProps {
 }
 
 export function useChatPanelIpc({ handleToggleTerminal }: UseChatPanelIpcProps): void {
-  // Listen for Ctrl + ` keyboard shortcut to toggle terminal sidebar
+  // Legacy shortcut: Ctrl + ` toggles the right dock (Cmd/Ctrl+J is handled in AppShell).
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.ctrlKey && e.key === '`') {

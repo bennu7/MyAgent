@@ -36,6 +36,11 @@
   --color-terminal: var(--terminal-background);
   --color-terminal-foreground: var(--terminal-foreground);
 
+  --color-shell-glass: var(--shell-glass);
+  --color-shell-chrome-glass: var(--shell-chrome-glass);
+  --color-dock-glass: var(--dock-glass);
+  --color-terminal-glass: var(--terminal-glass);
+
   --color-artifact: var(--artifact-background);
   --color-artifact-foreground: var(--artifact-foreground);
   --color-artifact-border: var(--artifact-border);
@@ -98,7 +103,9 @@
       sans-serif;
   }
 
-  body.mac-os {
+  html.mac-os,
+  body.mac-os,
+  body.mac-os #root {
     background-color: transparent !important;
   }
 
@@ -116,6 +123,143 @@
     transition:
       flex-grow 280ms cubic-bezier(0.33, 1, 0.68, 1),
       flex-basis 280ms cubic-bezier(0.33, 1, 0.68, 1);
+  }
+
+  /* macOS vibrancy shell surfaces — opaque fallback elsewhere */
+  body.mac-os .shell-app,
+  body.mac-os [data-slot='resizable-panel-group'],
+  body.mac-os [data-panel] {
+    background-color: transparent !important;
+  }
+
+  .shell-sidebar {
+    @apply bg-panel;
+  }
+
+  body.mac-os .shell-sidebar {
+    background-color: var(--shell-glass);
+    -webkit-backdrop-filter: blur(32px) saturate(1.35);
+    backdrop-filter: blur(32px) saturate(1.35);
+  }
+
+  .shell-topbar {
+    @apply bg-panel/80;
+  }
+
+  body.mac-os .shell-topbar {
+    background-color: var(--shell-glass);
+    -webkit-backdrop-filter: blur(20px) saturate(1.25);
+    backdrop-filter: blur(20px) saturate(1.25);
+  }
+
+  .shell-dock {
+    @apply bg-background;
+  }
+
+  /* Dock shell stays clear so terminal glass is not double-stacked opaque */
+  body.mac-os .shell-dock {
+    background-color: transparent;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+
+  .shell-dock-header {
+    @apply bg-panel;
+  }
+
+  body.mac-os .shell-dock-header {
+    background-color: var(--shell-glass);
+    -webkit-backdrop-filter: blur(32px) saturate(1.35);
+    backdrop-filter: blur(32px) saturate(1.35);
+  }
+
+  .shell-terminal {
+    @apply bg-terminal;
+  }
+
+  body.mac-os .shell-terminal {
+    background-color: var(--shell-glass);
+    -webkit-backdrop-filter: blur(32px) saturate(1.35);
+    backdrop-filter: blur(32px) saturate(1.35);
+  }
+
+  .shell-workspace-main {
+    @apply bg-background;
+  }
+
+  body.mac-os .shell-workspace-main {
+    background-color: hsl(from var(--background) h s l / 0.97);
+  }
+
+  /*
+   * Option B — flat workspace:
+   * chat full-bleed, opaque center column. Glass only on sidebar, terminal, footer.
+   */
+  .shell-chat-column {
+    @apply flex flex-col h-full min-h-0;
+  }
+
+  .shell-chat-card {
+    @apply flex flex-col flex-1 min-h-0 overflow-hidden bg-background;
+  }
+
+  body.mac-os .shell-chat-card {
+    @apply bg-background;
+  }
+
+  .shell-chat-card .shell-topbar {
+    @apply border-b border-border bg-panel/90;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+
+  body.mac-os .shell-chat-card .shell-topbar {
+    background-color: hsl(from var(--background) h s l / 0.97);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+
+  .shell-chat-body {
+    @apply flex-1 min-h-0 bg-background;
+  }
+
+  .shell-chat-chrome-bottom {
+    @apply shrink-0 border-t border-border bg-panel/90;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+
+  body.mac-os .shell-chat-chrome-bottom {
+    background-color: hsl(from var(--background) h s l / 0.97);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+
+  .shell-chat-chrome-bottom > div {
+    @apply border-t-0 bg-transparent shadow-none;
+  }
+
+  /* Subtle depth for message scroll area (Option B flat shell) */
+  .shell-chat-messages {
+    @apply border-t border-border/40 bg-muted/10;
+  }
+
+  .shell-statusbar {
+    @apply bg-panel;
+  }
+
+  body.mac-os .shell-statusbar {
+    background-color: var(--shell-glass);
+    -webkit-backdrop-filter: blur(20px) saturate(1.25);
+    backdrop-filter: blur(20px) saturate(1.25);
+  }
+
+  body.mac-os .shell-terminal .xterm,
+  body.mac-os .shell-terminal .xterm .xterm-viewport,
+  body.mac-os .shell-terminal .xterm .xterm-screen,
+  body.mac-os .shell-terminal .xterm .xterm-rows,
+  body.mac-os .shell-terminal .xterm .xterm-scrollable-element {
+    background-color: transparent !important;
   }
 }
 

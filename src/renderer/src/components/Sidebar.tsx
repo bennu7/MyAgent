@@ -25,6 +25,8 @@ interface Props {
   hasApiKey: boolean
   isCollapsed: boolean
   onCollapse: () => void
+  showRightDock?: boolean
+  onToggleRightDock?: () => void
 }
 
 export default function Sidebar({
@@ -33,7 +35,9 @@ export default function Sidebar({
   onOpenSettings,
   hasApiKey,
   isCollapsed,
-  onCollapse
+  onCollapse,
+  showRightDock = false,
+  onToggleRightDock
 }: Props): React.JSX.Element {
   const { projects, activeProject, setActiveProject, deleteProject } = useProjects()
 
@@ -132,7 +136,7 @@ export default function Sidebar({
   }
 
   return (
-    <aside className="w-full h-full bg-panel/60 border-r border-border flex flex-col overflow-hidden">
+    <aside className="shell-sidebar w-full h-full border-r border-border flex flex-col overflow-hidden">
       {/* Logo */}
       <div
         className={`px-4 border-b border-border flex items-center justify-between shrink-0 select-none ${
@@ -249,8 +253,8 @@ export default function Sidebar({
           <SidebarNavItem
             icon={Terminal}
             label="Terminal"
-            active={activeTab === 'terminal'}
-            onClick={() => onTabChange('terminal')}
+            active={showRightDock}
+            onClick={() => onToggleRightDock?.()}
           />
           <SidebarNavItem
             icon={FileText}

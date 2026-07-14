@@ -1,12 +1,14 @@
-import { useState, useEffect } from 'react'
-import { Terminal, Info, Trash2, Download, Maximize2 } from 'lucide-react'
+import { useState, useEffect, useRef, useCallback } from 'react'
+import { Terminal, Trash2, Download, Maximize2, Plus, Loader2 } from 'lucide-react'
 import { Tooltip, TooltipContent, TooltipTrigger } from '../ui/tooltip'
 import { Button } from '../ui/button'
+import { useChatSessionStore, type ChatSession } from '../../stores/chat-session-store'
 
 interface Props {
-  sessionName: string
-  modelName: string
-  projectPath?: string
+  sessions: ChatSession[]
+  activeSessionId: string | null
+  onSelectSession: (sessionId: string) => void
+  onCreateSession: () => void
   onClearHistory: () => void
   showTerminal: boolean
   onToggleTerminal: () => void
@@ -15,13 +17,14 @@ interface Props {
 }
 
 /**
- * Premium top bar for the active chat session.
- * Features consistent Radix tooltips, Lucide icons, and Escape-key dismissible confirm dialogs.
+ * Workspace header with horizontal session tabs and workspace actions.
+ * Replaces the single-session ChatTopBar with a multi-tab workspace chrome.
  */
-export default function ChatTopBar({
-  sessionName,
-  modelName,
-  projectPath,
+export default function WorkspaceTopBar({
+  sessions,
+  activeSessionId,
+  onSelectSession,
+  onCreateSession,
   onClearHistory,
   showTerminal,
   onToggleTerminal,
@@ -29,8 +32,22 @@ export default function ChatTopBar({
   onExpandSidebar
 }: Props): React.JSX.Element {
   const [showClearConfirm, setShowClearConfirm] = useState(false)
+  const tabsContainerRef = useRef<HTMLDivElement>(null)
+  const activeTabRef = useRef<HTMLButtonElement>(null)
+  const runningSessionIds = useChatSessionStore((s) => s.runningSessionIds)
 
-  // Listen for Escape key and clicks outside to dismiss clear confirmation popover
+  const scrollActiveTabIntoView = useCallback(() => {
+    activeTabRef.current?.scrollIntoView({
+      behavior: 'smooth',
+      block: 'nearest',
+      inline: 'nearest'
+    })
+  }, [])
+
+  useEffect(() => {
+    scrollActiveTabIntoView()
+  }, [activeSessionId, scrollActiveTabIntoView])
+
   useEffect(() => {
     if (!showClearConfirm) return
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -41,8 +58,8 @@ export default function ChatTopBar({
 
     const handleClickOutside = (e: MouseEvent) => {
       const target = e.target as HTMLElement
-      const popover = document.getElementById('clear-confirm-popover')
-      const trashBtn = document.getElementById('trash-icon-btn')
+      const popover = document.getElementById('workspace-clear-confirm-popover')
+      const trashBtn = document.getElementById('workspace-trash-icon-btn')
       if (popover && !popover.contains(target) && trashBtn && !trashBtn.contains(target)) {
         setShowClearConfirm(false)
       }
@@ -60,13 +77,13 @@ export default function ChatTopBar({
 
   return (
     <div
-      className="flex items-center justify-between px-4 py-2.5 border-b border-border bg-panel/30 shrink-0 h-[53px] select-none"
-      style={{ WebkitAppRegion: 'drag' } as any}
+      className="shell-topbar flex items-center gap-2 px-3 py-2 border-b border-border shrink-0 h-[53px] select-none"
+      style={{ WebkitAppRegion: 'drag' } as React.CSSProperties}
     >
-      {/* Left: session name + subtitle */}
+      {/* Left: sidebar expand + session tabs */}
       <div
-        className={`flex items-center gap-2.5 min-w-0 ${
-          isMac && isSidebarCollapsed ? 'pl-[75px]' : ''
+        className={`flex items-center gap-1.5 min-w-0 flex-1 ${
+          isMac && isSidebarCollapsed ? 'pl-[62px]' : ''
         }`}
       >
         {isSidebarCollapsed && (
@@ -74,7 +91,7 @@ export default function ChatTopBar({
             <TooltipTrigger asChild>
               <button
                 onClick={onExpandSidebar}
-                style={{ WebkitAppRegion: 'no-drag' } as any}
+                style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
                 className="flex items-center justify-center size-7 rounded-lg border border-border/80 text-muted-foreground hover:text-foreground hover:bg-muted/80 hover:border-border transition-all cursor-pointer shrink-0 animate-in fade-in duration-200"
               >
                 <svg
@@ -98,19 +115,63 @@ export default function ChatTopBar({
             </TooltipContent>
           </Tooltip>
         )}
-        <div className="min-w-0">
-          <p className="text-[13px] font-semibold text-foreground leading-snug truncate max-w-[200px] sm:max-w-[300px]">
-            {sessionName}
-          </p>
-          <p className="text-[10px] font-medium text-muted-foreground/85 leading-none mt-1 uppercase tracking-wider">
-            {modelName.split('/')[1] || modelName}
-          </p>
+
+        <div
+          ref={tabsContainerRef}
+          className="flex items-center gap-0.5 min-w-0 overflow-x-auto scrollbar-none"
+          style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
+        >
+          {sessions.map((session) => {
+            const isActive = session.id === activeSessionId
+            const isRunning = !!runningSessionIds[session.id]
+
+            return (
+              <button
+                key={session.id}
+                ref={isActive ? activeTabRef : undefined}
+                type="button"
+                onClick={() => onSelectSession(session.id)}
+                className={`group relative flex items-center gap-1.5 max-w-[160px] px-2.5 py-1.5 rounded-lg text-[12px] font-medium transition-all cursor-pointer shrink-0 ${
+                  isActive
+                    ? 'bg-muted/90 text-foreground shadow-sm border border-border/60'
+                    : 'text-muted-foreground hover:text-foreground hover:bg-muted/50 border border-transparent'
+                }`}
+              >
+                {isRunning && (
+                  <Loader2 className="size-3 shrink-0 animate-spin text-accent" aria-hidden />
+                )}
+                <span className="truncate">{session.title}</span>
+                {isActive && (
+                  <span className="absolute inset-x-2 -bottom-[9px] h-0.5 rounded-full bg-accent" />
+                )}
+              </button>
+            )
+          })}
+
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <button
+                type="button"
+                onClick={onCreateSession}
+                className="flex items-center justify-center size-7 rounded-lg border border-dashed border-border/70 text-muted-foreground hover:text-foreground hover:bg-muted/50 hover:border-border transition-all cursor-pointer shrink-0"
+                aria-label="New chat session"
+              >
+                <Plus className="size-3.5" />
+              </button>
+            </TooltipTrigger>
+            <TooltipContent side="bottom" align="start">
+              New session{' '}
+              <span className="text-[10px] text-muted-foreground">({isMac ? '⌘T' : 'Ctrl+T'})</span>
+            </TooltipContent>
+          </Tooltip>
         </div>
       </div>
 
-      {/* Right: Clear + Download + Maximize icon buttons */}
-      <div className="flex items-center gap-1.5" style={{ WebkitAppRegion: 'no-drag' } as any}>
-        {/* Toggle Terminal Sidebar */}
+      {/* Right: workspace actions */}
+      <div
+        className="flex items-center gap-1.5 shrink-0"
+        style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
+      >
         <Tooltip>
           <TooltipTrigger asChild>
             <button
@@ -125,32 +186,15 @@ export default function ChatTopBar({
             </button>
           </TooltipTrigger>
           <TooltipContent side="bottom" align="center">
-            {showTerminal ? 'Hide Terminal' : 'Show Terminal'}
+            {showTerminal ? 'Hide Terminal' : 'Show Terminal'} ({isMac ? '⌘J' : 'Ctrl+J'})
           </TooltipContent>
         </Tooltip>
 
-        {/* Project Path Tooltip Info */}
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <button className="flex items-center justify-center size-7 rounded-lg bg-transparent border border-border/80 text-muted-foreground cursor-pointer hover:text-foreground hover:bg-muted/80 transition-all">
-              <Info className="size-3" />
-            </button>
-          </TooltipTrigger>
-          <TooltipContent
-            side="bottom"
-            align="center"
-            className="max-w-[450px] whitespace-nowrap overflow-hidden text-ellipsis"
-          >
-            <span className="font-mono text-[10px]">{projectPath || 'No project selected'}</span>
-          </TooltipContent>
-        </Tooltip>
-
-        {/* Clear history */}
         <div className="relative">
           <Tooltip>
             <TooltipTrigger asChild>
               <button
-                id="trash-icon-btn"
+                id="workspace-trash-icon-btn"
                 onClick={() => setShowClearConfirm(true)}
                 className={`flex items-center justify-center size-7 rounded-lg bg-transparent border transition-all cursor-pointer ${
                   showClearConfirm
@@ -166,10 +210,9 @@ export default function ChatTopBar({
             </TooltipContent>
           </Tooltip>
 
-          {/* Clear confirmation dialog */}
           {showClearConfirm && (
             <div
-              id="clear-confirm-popover"
+              id="workspace-clear-confirm-popover"
               className="absolute top-full right-0 mt-2 bg-panel border border-border/85 rounded-xl p-3.5 z-50 shadow-xl min-w-[240px] animate-in fade-in zoom-in-95 duration-150"
             >
               <p className="text-[12px] font-semibold text-foreground mb-3">
@@ -200,7 +243,6 @@ export default function ChatTopBar({
           )}
         </div>
 
-        {/* Download */}
         <Tooltip>
           <TooltipTrigger asChild>
             <button
@@ -215,7 +257,6 @@ export default function ChatTopBar({
           </TooltipContent>
         </Tooltip>
 
-        {/* Maximize */}
         <Tooltip>
           <TooltipTrigger asChild>
             <button

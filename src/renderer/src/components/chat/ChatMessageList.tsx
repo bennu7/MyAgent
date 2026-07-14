@@ -107,7 +107,7 @@ const ChatMessageList = memo(function ChatMessageList({
       key={activeProjectId ?? 'no-project'}
       ref={scrollContainerRef}
       onScroll={onScroll}
-      className="flex-1 space-y-4 overflow-y-auto px-3 pt-4 sm:px-5 lg:px-6"
+      className="shell-chat-messages flex-1 space-y-4 overflow-y-auto px-3 pt-4 sm:px-5 lg:px-6"
       style={{ willChange: 'transform' }}
     >
       {messages.length === 0 && !isSearchActive && (

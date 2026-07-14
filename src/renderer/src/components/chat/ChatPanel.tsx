@@ -3,7 +3,8 @@ import { useSettings } from '../../hooks/useStores'
 import { useChatHistory } from '../../hooks/useChatHistory'
 import { useProjectStore } from '../../stores/project-store'
 import { useSettingsStore } from '../../stores/settings-store'
-import ChatTopBar from './ChatTopBar'
+import WorkspaceTopBar from '../shell/WorkspaceTopBar'
+import { useChatSessionStore } from '../../stores/chat-session-store'
 import ChatMessageList from './ChatMessageList'
 import ChatInputBar from './ChatInputBar'
 import ScrollToBottomButton from './ScrollToBottomButton'
@@ -12,15 +13,7 @@ import { isNearBottom, scrollContainerToBottom } from '../../lib/chat-scroll'
 import { useSessionTokens } from '../../hooks/chat/useSessionTokens'
 import { useChatToolCalls } from '../../hooks/chat/useChatToolCalls'
 import { useAgentExecution } from '../../hooks/chat/useAgentExecution'
-import TerminalPane from '../terminal/TerminalPane'
-import SelectTerminalModal from './SelectTerminalModal'
 import ApprovalCard from './ApprovalCard'
-
-import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from '../ui/resizable'
-import { TERMINAL_MAX_PX, TERMINAL_MIN_PX } from '../../lib/panel-layout-defaults'
-
-import { useChatPanelResize } from '../../hooks/chat/useChatPanelResize'
-import { useChatPanelIpc } from '../../hooks/chat/useChatPanelIpc'
 import { useChatPanelState } from '../../hooks/chat/useChatPanelState'
 import { useChatPanelActions } from '../../hooks/chat/useChatPanelActions'
 import { usePermissionDialog } from '../../hooks/chat/usePermissionDialog'
@@ -36,13 +29,17 @@ interface Props {
   isSettingsOpen?: boolean
   isSidebarCollapsed: boolean
   onExpandSidebar: () => void
+  showRightDock: boolean
+  onToggleRightDock: () => void
 }
 
 export default function ChatPanel({
   onOpenSettings,
   isSettingsOpen = false,
   isSidebarCollapsed,
-  onExpandSidebar
+  onExpandSidebar,
+  showRightDock,
+  onToggleRightDock
 }: Props): React.JSX.Element {
   const [isScrolled, setIsScrolled] = useState(false)
   const isNearBottomRef = React.useRef(true)
@@ -53,6 +50,17 @@ export default function ChatPanel({
   React.useEffect(() => {
     isSettingsOpenRef.current = isSettingsOpen
   }, [isSettingsOpen])
+
+  React.useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key === 'f') {
+        e.preventDefault()
+        useChatSearchStore.getState().setIsSearchActive(true)
+      }
+    }
+    window.addEventListener('keydown', handleKeyDown)
+    return () => window.removeEventListener('keydown', handleKeyDown)
+  }, [])
 
   const { activePermission, handleResolvePermission } = usePermissionDialog()
 
@@ -97,28 +105,6 @@ export default function ChatPanel({
     syncScrollButtonVisibility
   } = useChatPanelState({
     loadHistory
-  })
-
-  // 2. Resize Hook
-  const {
-    showRightTerminal,
-    embeddedSessionId,
-    showSelectModal,
-    setShowSelectModal,
-    activeSessionsForSelect,
-    terminalPanelRef,
-    handleToggleTerminal,
-    openSelectionFromSidebar,
-    handleSelectSession,
-    handleCreateNewSessionFromModal,
-    handleCloseSidebar
-  } = useChatPanelResize({
-    activeProject
-  })
-
-  // 3. IPC & Shortcuts Hook
-  useChatPanelIpc({
-    handleToggleTerminal
   })
 
   // Other hooks used by ChatPanel
@@ -305,157 +291,140 @@ export default function ChatPanel({
 
   const isSettingsLoaded = useSettingsStore((s) => s.isLoaded)
   const hasApiKey = !isSettingsLoaded || Object.values(providers).some((p: any) => p.apiKey)
-  const activeSessionObj = sessions.find((s) => s.id === activeSessionId)
+  const setActiveSessionId = useChatSessionStore((s) => s.setActiveSessionId)
+  const createSession = useChatSessionStore((s) => s.createSession)
+
+  const handleSelectSession = useCallback(
+    (sessionId: string) => {
+      setActiveSessionId(sessionId)
+    },
+    [setActiveSessionId]
+  )
+
+  const handleCreateSession = useCallback(() => {
+    if (!activeProject?.id) return
+    void createSession(activeProject.id)
+  }, [activeProject?.id, createSession])
 
   const { userMessage: stickyUserMessage, scrollToMessage: scrollToStickyMessage } =
     useStickyUserMessage(messages, scrollContainerRef, activeSessionId)
-  const sessionName = activeSessionObj ? activeSessionObj.title : 'MyAgent Workspace'
-
-  // Resolve model display name if available
-  const parseModelComposite = (compositeId: string) => {
-    if (compositeId.includes(':')) {
-      const parts = compositeId.split(':')
-      const providerId = parts[0]
-      const modelName = parts.slice(1).join(':')
-      return { providerId, modelName }
-    }
-    return { providerId: undefined, modelName: compositeId }
-  }
-
-  const { providerId: selProviderId, modelName: selModelName } = parseModelComposite(selectedModel)
-  const activeModelObj = availableModels.find((m) => {
-    if (selProviderId && (m as any).provider) {
-      return (m as any).provider === selProviderId && m.name === selModelName
-    }
-    return m.name === selModelName
-  })
-  const modelDisplayName = activeModelObj?.displayName || selModelName
 
   return (
-    <div className="flex flex-col h-full bg-background overflow-hidden">
-      <ChatTopBar
-        sessionName={sessionName}
-        modelName={modelDisplayName}
-        projectPath={activeProject?.path}
-        onClearHistory={handleClearHistory}
-        showTerminal={showRightTerminal}
-        onToggleTerminal={handleToggleTerminal}
-        isSidebarCollapsed={isSidebarCollapsed}
-        onExpandSidebar={onExpandSidebar}
-      />
+    <div className="shell-chat-column">
+      <div className="shell-chat-card">
+        <WorkspaceTopBar
+          sessions={sessions}
+          activeSessionId={activeSessionId}
+          onSelectSession={handleSelectSession}
+          onCreateSession={handleCreateSession}
+          onClearHistory={handleClearHistory}
+          showTerminal={showRightDock}
+          onToggleTerminal={onToggleRightDock}
+          isSidebarCollapsed={isSidebarCollapsed}
+          onExpandSidebar={onExpandSidebar}
+        />
 
-      <div className="flex-1 flex min-h-0 w-full overflow-hidden">
-        <ResizablePanelGroup orientation="horizontal">
-          {/* Chat Messages & Input Panel */}
-          <ResizablePanel id="chat-area-panel" animated defaultSize="75%" minSize="40%">
-            <div className="grow flex flex-col h-full min-w-0">
-              <div className="relative flex flex-1 flex-col min-h-0" {...dragHandlers}>
-                {/* Visual drag and drop overlay */}
-                {isDragging && (
-                  <div className="absolute inset-0 bg-accent/15 border-2 border-dashed border-accent/40 z-50 flex flex-col items-center justify-center pointer-events-none backdrop-blur-[2px] animate-in fade-in duration-150 rounded-lg m-2">
-                    <div className="bg-background/95 border border-border p-6 rounded-xl shadow-xl flex flex-col items-center gap-3">
-                      <div className="w-12 h-12 rounded-full bg-accent/10 text-accent flex items-center justify-center">
-                        <svg
-                          className="w-6 h-6 animate-bounce"
-                          fill="none"
-                          viewBox="0 0 24 24"
-                          stroke="currentColor"
-                          strokeWidth={2.5}
-                        >
-                          <path
-                            strokeLinecap="round"
-                            strokeLinejoin="round"
-                            d="M12 16.5V9.75m0 0l3 3m-3-3l-3 3M6.75 19.5a4.5 4.5 0 01-1.41-8.775 5.25 5.25 0 0110.233-2.33 3 3 0 013.758 3.848A3.752 3.752 0 0118 19.5H6.75z"
-                          />
-                        </svg>
-                      </div>
-                      <div className="text-center">
-                        <p className="text-sm font-semibold text-foreground">Drop images here</p>
-                        <p className="text-xs text-muted-foreground mt-0.5">
-                          Supports PNG, JPG, WEBP, GIF (Max 20MB)
-                        </p>
-                      </div>
+        <div className="shell-chat-body flex min-h-0 w-full overflow-hidden">
+          <div className="grow flex flex-col h-full min-w-0 w-full">
+            <div className="relative flex flex-1 flex-col min-h-0" {...dragHandlers}>
+              {/* Visual drag and drop overlay */}
+              {isDragging && (
+                <div className="absolute inset-0 bg-accent/15 border-2 border-dashed border-accent/40 z-50 flex flex-col items-center justify-center pointer-events-none backdrop-blur-[2px] animate-in fade-in duration-150 rounded-lg m-2">
+                  <div className="bg-background/95 border border-border p-6 rounded-xl shadow-xl flex flex-col items-center gap-3">
+                    <div className="w-12 h-12 rounded-full bg-accent/10 text-accent flex items-center justify-center">
+                      <svg
+                        className="w-6 h-6 animate-bounce"
+                        fill="none"
+                        viewBox="0 0 24 24"
+                        stroke="currentColor"
+                        strokeWidth={2.5}
+                      >
+                        <path
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                          d="M12 16.5V9.75m0 0l3 3m-3-3l-3 3M6.75 19.5a4.5 4.5 0 01-1.41-8.775 5.25 5.25 0 0110.233-2.33 3 3 0 013.758 3.848A3.752 3.752 0 0118 19.5H6.75z"
+                        />
+                      </svg>
+                    </div>
+                    <div className="text-center">
+                      <p className="text-sm font-semibold text-foreground">Drop images here</p>
+                      <p className="text-xs text-muted-foreground mt-0.5">
+                        Supports PNG, JPG, WEBP, GIF (Max 20MB)
+                      </p>
                     </div>
                   </div>
-                )}
-
-                <RateLimitBanner
-                  conversationId={activeSessionId || ''}
-                  isLoading={isLoading}
-                  onContinue={(checkpointId) => {
-                    console.log('Continue from rate limit:', checkpointId)
-                    handleSendMessage('lanjutin')
-                  }}
-                  onDiscard={async (checkpointId) => {
-                    await window.electron.ipcRenderer.invoke(
-                      'agent:checkpoint:discard',
-                      checkpointId
-                    )
-                  }}
-                />
-
-                <CheckpointBanner
-                  conversationId={activeSessionId || ''}
-                  messageId={messages.filter((m) => m.role === 'assistant').at(-1)?.id}
-                  isLoading={isLoading}
-                  onContinue={(checkpointId) => {
-                    console.log('Continue from checkpoint:', checkpointId)
-                    handleSendMessage('lanjutin')
-                  }}
-                  onDiscard={async (checkpointId) => {
-                    await window.electron.ipcRenderer.invoke(
-                      'agent:checkpoint:discard',
-                      checkpointId
-                    )
-                  }}
-                />
-                <CheckpointChips
-                  conversationId={activeSessionId || ''}
-                  onChipClick={(message) => {
-                    handleSendMessage(message)
-                  }}
-                />
-
-                <ChatMessageList
-                  messages={messages}
-                  toolCallsMap={toolCallsMap}
-                  isLoading={isLoading || isManualCompacting}
-                  isStreaming={isLoading}
-                  isCompressingContext={isCompressingContext || isManualCompacting}
-                  hasApiKey={hasApiKey}
-                  isSettingsLoaded={isSettingsLoaded}
-                  activeProjectId={activeProject?.id ?? null}
-                  messagesEndRef={messagesEndRef}
-                  scrollContainerRef={scrollContainerRef}
-                  onScroll={handleScrollWithShadow}
-                  onOpenSettings={onOpenSettings}
-                  onEditMessage={handleEditMessage}
-                  isFetchingMore={isFetchingMore}
-                  projectPath={activeProject?.path}
-                />
-                <StickyUserMessage
-                  userMessage={stickyUserMessage}
-                  onClick={scrollToStickyMessage}
-                />
-                <ScrollToBottomButton
-                  visible={showScrollButton}
-                  onClick={() => {
-                    isNearBottomRef.current = true
-                    handleScrollToBottom(isLoading ? 'auto' : 'smooth')
-                  }}
-                  hasUnread={hasUnreadNewMessages}
-                />
-                <ChatSearchBox
-                  activeSessionId={activeSessionId}
-                  scrollContainerRef={scrollContainerRef}
-                  searchHistory={searchHistory}
-                />
-              </div>
-
-              {activePermission && (
-                <ApprovalCard data={activePermission} onResolve={handleResolvePermission} />
+                </div>
               )}
 
+              <RateLimitBanner
+                conversationId={activeSessionId || ''}
+                isLoading={isLoading}
+                onContinue={(checkpointId) => {
+                  console.log('Continue from rate limit:', checkpointId)
+                  handleSendMessage('lanjutin')
+                }}
+                onDiscard={async (checkpointId) => {
+                  await window.electron.ipcRenderer.invoke('agent:checkpoint:discard', checkpointId)
+                }}
+              />
+
+              <CheckpointBanner
+                conversationId={activeSessionId || ''}
+                messageId={messages.filter((m) => m.role === 'assistant').at(-1)?.id}
+                isLoading={isLoading}
+                onContinue={(checkpointId) => {
+                  console.log('Continue from checkpoint:', checkpointId)
+                  handleSendMessage('lanjutin')
+                }}
+                onDiscard={async (checkpointId) => {
+                  await window.electron.ipcRenderer.invoke('agent:checkpoint:discard', checkpointId)
+                }}
+              />
+              <CheckpointChips
+                conversationId={activeSessionId || ''}
+                onChipClick={(message) => {
+                  handleSendMessage(message)
+                }}
+              />
+
+              <ChatMessageList
+                messages={messages}
+                toolCallsMap={toolCallsMap}
+                isLoading={isLoading || isManualCompacting}
+                isStreaming={isLoading}
+                isCompressingContext={isCompressingContext || isManualCompacting}
+                hasApiKey={hasApiKey}
+                isSettingsLoaded={isSettingsLoaded}
+                activeProjectId={activeProject?.id ?? null}
+                messagesEndRef={messagesEndRef}
+                scrollContainerRef={scrollContainerRef}
+                onScroll={handleScrollWithShadow}
+                onOpenSettings={onOpenSettings}
+                onEditMessage={handleEditMessage}
+                isFetchingMore={isFetchingMore}
+                projectPath={activeProject?.path}
+              />
+              <StickyUserMessage userMessage={stickyUserMessage} onClick={scrollToStickyMessage} />
+              <ScrollToBottomButton
+                visible={showScrollButton}
+                onClick={() => {
+                  isNearBottomRef.current = true
+                  handleScrollToBottom(isLoading ? 'auto' : 'smooth')
+                }}
+                hasUnread={hasUnreadNewMessages}
+              />
+              <ChatSearchBox
+                activeSessionId={activeSessionId}
+                scrollContainerRef={scrollContainerRef}
+                searchHistory={searchHistory}
+              />
+            </div>
+
+            {activePermission && (
+              <ApprovalCard data={activePermission} onResolve={handleResolvePermission} />
+            )}
+
+            <div className="shell-chat-chrome-bottom">
               <ChatInputBar
                 input={input}
                 isLoading={isLoading || isManualCompacting}
@@ -484,68 +453,9 @@ export default function ChatPanel({
                 projectPath={activeProject?.path}
               />
             </div>
-          </ResizablePanel>
-
-          <ResizableHandle disabled={!showRightTerminal} />
-
-          <ResizablePanel
-            id="terminal-area-panel"
-            ref={terminalPanelRef}
-            animated
-            collapsible
-            collapsedSize={0}
-            defaultSize={0}
-            minSize={TERMINAL_MIN_PX}
-            maxSize={TERMINAL_MAX_PX}
-            onResize={(size) => {
-              if (size.inPixels > 0 && !terminalPanelRef.current?.isCollapsed()) {
-                ;(terminalPanelRef as any).current.lastTerminalWidth = size.inPixels
-              }
-            }}
-          >
-            {showRightTerminal && embeddedSessionId && (
-              <div className="w-full h-full border-l border-border flex flex-col bg-background overflow-hidden">
-                <div className="flex items-center justify-between px-3 py-2 border-b border-border bg-panel shrink-0">
-                  <div className="flex items-center gap-1.5 min-w-0">
-                    <span className="w-1.5 h-1.5 rounded-full bg-accent animate-pulse" />
-                    <span className="text-xs font-semibold font-mono truncate text-foreground">
-                      {activeSessionsForSelect.find((s) => s.id === embeddedSessionId)?.title ||
-                        'Terminal'}
-                    </span>
-                  </div>
-                  <div className="flex items-center gap-1.5">
-                    <button
-                      onClick={openSelectionFromSidebar}
-                      className="px-2 py-1 text-[10px] border border-border rounded hover:bg-muted text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
-                    >
-                      Switch Session
-                    </button>
-                    <button
-                      onClick={handleCloseSidebar}
-                      className="p-1 rounded text-muted-foreground hover:text-foreground hover:bg-muted transition-colors cursor-pointer text-xs"
-                      title="Close Panel"
-                    >
-                      ✕
-                    </button>
-                  </div>
-                </div>
-
-                <TerminalPane sessionId={embeddedSessionId} />
-              </div>
-            )}
-          </ResizablePanel>
-        </ResizablePanelGroup>
+          </div>
+        </div>
       </div>
-
-      {showSelectModal && (
-        <SelectTerminalModal
-          isOpen={showSelectModal}
-          sessions={activeSessionsForSelect}
-          onSelect={handleSelectSession}
-          onCreateNew={handleCreateNewSessionFromModal}
-          onClose={() => setShowSelectModal(false)}
-        />
-      )}
 
       {previewAttachment && (
         <ImagePreviewDialog

@@ -4,9 +4,18 @@ import { FitAddon } from '@xterm/addon-fit'
 import { useSettingsStore } from '../../stores/settings-store'
 import '@xterm/xterm/css/xterm.css'
 
+function isMacGlassShell(): boolean {
+  return (
+    typeof document !== 'undefined' &&
+    (document.body.classList.contains('mac-os') ||
+      document.documentElement.classList.contains('mac-os'))
+  )
+}
+
 function getThemeColors(): Record<string, string> {
   const style = getComputedStyle(document.documentElement)
-  const bg = style.getPropertyValue('--terminal-background').trim() || 'hsl(240 10% 4%)'
+  const opaqueBg = style.getPropertyValue('--terminal-background').trim() || 'hsl(240 10% 4%)'
+  const bg = isMacGlassShell() ? 'transparent' : opaqueBg
   const fg = style.getPropertyValue('--terminal-foreground').trim() || 'hsl(0 0% 90%)'
   const cursor = style.getPropertyValue('--accent').trim() || 'hsl(160 84% 39%)'
 
@@ -14,7 +23,7 @@ function getThemeColors(): Record<string, string> {
     background: bg,
     foreground: fg,
     cursor: cursor,
-    cursorAccent: bg,
+    cursorAccent: isMacGlassShell() ? opaqueBg : bg,
     selectionBackground: 'rgba(255, 255, 255, 0.15)',
     black: '#000000',
     red: '#ef4444',
@@ -57,7 +66,9 @@ export function useXterm(sessionId: string | null): UseXtermResult {
       fontSize: terminalFontSize,
       fontFamily: terminalFontFamily,
       theme: getThemeColors(),
-      allowProposedApi: true
+      allowProposedApi: true,
+      // Required for transparent theme.background on macOS glass shell.
+      allowTransparency: isMacGlassShell()
     })
 
     const fitAddon = new FitAddon()
