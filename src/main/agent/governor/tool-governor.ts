@@ -13,6 +13,7 @@ import type { TaskType } from '../runtime/model-routing'
 import { logToolGovernorMetrics } from '../../logger'
 import { evaluateArchitectureSupportingRead } from './architecture-evaluator'
 import { evaluateBoundedFileAnalysisRead } from './bounded-analysis-evaluator'
+import { evaluateMcpStatusPollLimit, isMcpAsyncStatusTool } from './mcp-poll-evaluator'
 
 export type ToolGovernorAction =
   | 'allow'
@@ -81,6 +82,8 @@ export interface ToolGovernorState {
    * model cannot bypass the skip by switching from readFile to grepFile.
    */
   skippedSupportingPaths: Set<string>
+  /** Poll counts for async MCP status tools keyed by tool+job id. */
+  mcpStatusPollCounts: Map<string, number>
 }
 
 const WRITE_TOOL_NAMES = new Set([
@@ -127,7 +130,8 @@ export function createToolGovernorState(
     },
     progressKeys: new Set(),
     supportingReadPaths: new Set(),
-    skippedSupportingPaths: new Set()
+    skippedSupportingPaths: new Set(),
+    mcpStatusPollCounts: new Map()
   }
 }
 
@@ -245,10 +249,19 @@ export function evaluateToolCall({
     }
   }
 
+  const mcpPollLimit = evaluateMcpStatusPollLimit({ toolCall, context })
+  if (mcpPollLimit) return mcpPollLimit
+
   if (isDuplicate) {
+    const duplicateMessage = isMcpAsyncStatusTool(toolCall.name)
+      ? context.useEnglishPrompt
+        ? `Duplicate status poll skipped for "${toolCall.name}". The job is still processing — do not poll again. Use a direct action tool from the same MCP server or answer from existing results.`
+        : `Polling status duplikat dilewati untuk "${toolCall.name}". Job masih processing — jangan poll lagi. Gunakan tool aksi langsung dari server MCP yang sama atau jawab dari hasil yang sudah ada.`
+      : `Duplicate tool call skipped. "${toolCall.name}" already ran with the same arguments. Use the existing result.`
+
     return skipDecision({
       reason: 'duplicate_tool_call',
-      message: `Duplicate tool call skipped. "${toolCall.name}" already ran with the same arguments. Use the existing result.`
+      message: duplicateMessage
     })
   }
 

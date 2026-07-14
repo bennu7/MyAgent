@@ -31,7 +31,11 @@ vi.mock('../../mcp/mcp-client-manager', () => ({
   }
 }))
 
-import { buildSystemPrompt, buildMcpHubSummary } from '../system-prompt-service'
+import {
+  buildSystemPrompt,
+  buildMcpHubSummary,
+  buildResolvedToolGuidance
+} from '../system-prompt-service'
 
 describe('buildSystemPrompt', () => {
   beforeEach(() => {
@@ -83,7 +87,20 @@ describe('buildSystemPrompt', () => {
 
     const { systemPrompt } = buildSystemPrompt(undefined, 'agentrouter')
     expect(systemPrompt).toContain(
-      '[MCP Hub] 1 server: Context7 (enabled, http, 5 tools). Use mcp_list_servers for details.'
+      '[MCP Hub] 1 server: Context7 (enabled, http, 5 tools). Registry is app-wide (not in project files).'
     )
+    expect(systemPrompt).toContain('## MCP Hub Architecture')
+    expect(systemPrompt).toContain('Do NOT use listFiles')
+  })
+
+  it('buildResolvedToolGuidance prioritizes firecrawl_search over firecrawl_agent', () => {
+    const guidance = buildResolvedToolGuidance({
+      toolNames: ['mcp_firecrawl_firecrawl_search', 'mcp_firecrawl_firecrawl_agent'],
+      useEnglish: true,
+      taskType: 'simple_question'
+    })
+
+    expect(guidance).toContain('mcp_firecrawl_firecrawl_search')
+    expect(guidance).toContain('Do NOT use mcp_firecrawl_firecrawl_agent')
   })
 })

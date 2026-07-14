@@ -202,9 +202,51 @@ export function buildSystemPrompt(
   const mcpSummary = buildMcpHubSummary()
   if (mcpSummary) {
     systemPrompt += `\n${mcpSummary}\n`
+    systemPrompt += buildMcpArchitectureGuidance(useEnglish, projectPath)
   }
 
   return { systemPrompt, projectPath }
+}
+
+/**
+ * Explains where MCP configuration lives so the model does not confuse it with
+ * `.workspace`, `.kiro`, or other project-local files.
+ */
+export function buildMcpArchitectureGuidance(
+  useEnglish: boolean,
+  projectPath: string | null
+): string {
+  const projectLine = projectPath
+    ? useEnglish
+      ? `- Active project root for scaffolds and stdio cwd defaults: \`${projectPath}\`\n`
+      : `- Root project aktif untuk scaffold dan default cwd stdio: \`${projectPath}\`\n`
+    : ''
+
+  if (useEnglish) {
+    return `
+## MCP Hub Architecture
+- MCP servers are registered **app-wide** in MyAgent MCP Hub (SQLite), not in project files.
+- Do NOT use listFiles, readFile, getProjectTree, grepFile, or terminal_exec to search for MCP config under .workspace, .kiro, mcp.json, or similar paths.
+- The .workspace folder is for project memory/architecture notes only — it is NOT the MCP registry.
+- To list MCP servers: use mcp_list_servers or the [MCP Hub] summary line above.
+- To add known providers: use mcp_setup_from_recipe (firecrawl) with the API key directly — preferred over mcp_add_server.
+- To add custom servers or update config: use mcp_add_server / mcp_update_server (user approval required).
+- Firecrawl: never embed the API key in the URL path; mcp_setup_from_recipe handles URL, transport, and safe storage.
+- Project-local Python MCP scaffolds are created under \`.myagent/mcp/<serverId>/\` inside the active project.
+${projectLine}`
+  }
+
+  return `
+## Arsitektur MCP Hub
+- MCP server didaftarkan **secara app-wide** di MyAgent MCP Hub (SQLite), bukan di file project.
+- JANGAN pakai listFiles, readFile, getProjectTree, grepFile, atau terminal_exec untuk mencari config MCP di .workspace, .kiro, mcp.json, atau path serupa.
+- Folder .workspace hanya untuk memory/architecture project — BUKAN registry MCP.
+- Untuk melihat server MCP: gunakan mcp_list_servers atau baris ringkasan [MCP Hub] di atas.
+- Untuk provider yang dikenal: gunakan mcp_setup_from_recipe (firecrawl) dengan API key langsung — lebih disukai daripada mcp_add_server.
+- Untuk server custom atau update config: gunakan mcp_add_server / mcp_update_server (butuh approval user).
+- Firecrawl: jangan taruh API key di URL; mcp_setup_from_recipe yang mengurus URL, transport, dan safe storage.
+- Scaffold Python MCP lokal dibuat di \`.myagent/mcp/<serverId>/\` pada project aktif.
+${projectLine}`
 }
 
 /**
@@ -233,7 +275,7 @@ export function buildMcpHubSummary(): string {
       return `${s.name} (${detailStr})`
     })
 
-    return `[MCP Hub] ${servers.length} server${servers.length !== 1 ? 's' : ''}: ${summaries.join(', ')}. Use mcp_list_servers for details.`
+    return `[MCP Hub] ${servers.length} server${servers.length !== 1 ? 's' : ''}: ${summaries.join(', ')}. Registry is app-wide (not in project files). Use mcp_list_servers / mcp_add_server — do not search the filesystem for MCP config.`
   } catch (e) {
     console.error('Failed to build MCP Hub summary:', e)
     return ''
@@ -348,6 +390,66 @@ export function buildResolvedToolGuidance({
         [
           'Tool dokumentasi Context7 tersedia pada run ini: context7_resolve_library_id, context7_query_docs.',
           'Ketika mencari dokumentasi developer resmi, referensi library, spesifikasi API, atau fitur spesifik versi (untuk framework seperti React, Next.js, Vue, Tailwind, dll.), prioritaskan Context7 daripada pencarian web umum.'
+        ].join('\n')
+      )
+    }
+  }
+
+  const mcpAdminTools = toolNames.filter((name) =>
+    [
+      'mcp_setup_from_recipe',
+      'mcp_list_servers',
+      'mcp_list_tools',
+      'mcp_add_server',
+      'mcp_update_server',
+      'mcp_enable_server',
+      'mcp_disable_server',
+      'mcp_remove_server',
+      'mcp_call_tool',
+      'mcp_create_python_server'
+    ].includes(name)
+  )
+
+  if (mcpAdminTools.length > 0) {
+    if (useEnglish) {
+      sections.push(
+        [
+          `MCP administration tools are available in this run: ${mcpAdminTools.join(', ')}.`,
+          'Use these tools to manage the app-wide MCP Hub registry. Do not inspect .workspace, .kiro, mcp.json, or run ls/find/terminal commands to register MCP servers.',
+          'For Firecrawl setup, use mcp_setup_from_recipe with the API key — not mcp_add_server with manual URL/header JSON.',
+          'For stdio MCP servers tied to the active project, prefer mcp_add_server with cwd set to the active project root when the command should run from that directory.'
+        ].join('\n')
+      )
+    } else {
+      sections.push(
+        [
+          `Tool administrasi MCP tersedia pada run ini: ${mcpAdminTools.join(', ')}.`,
+          'Gunakan tool ini untuk mengelola registry MCP Hub yang bersifat app-wide. Jangan inspeksi .workspace, .kiro, mcp.json, atau menjalankan ls/find/terminal untuk mendaftarkan server MCP.',
+          'Untuk setup Firecrawl, gunakan mcp_setup_from_recipe dengan API key — bukan mcp_add_server dengan URL/header JSON manual.',
+          'Untuk server MCP stdio yang terkait project aktif, utamakan mcp_add_server dengan cwd mengarah ke root project aktif bila command harus dijalankan dari direktori tersebut.'
+        ].join('\n')
+      )
+    }
+  }
+
+  const hasFirecrawl = toolNames.some((name) => name.startsWith('mcp_firecrawl_'))
+  if (hasFirecrawl) {
+    if (useEnglish) {
+      sections.push(
+        [
+          'Firecrawl MCP tools are available in this run.',
+          'For web search, news, recent bugs, or finding information online, use mcp_firecrawl_firecrawl_search first — it returns results immediately.',
+          'Do NOT use mcp_firecrawl_firecrawl_agent for simple search queries. Reserve firecrawl_agent only for complex multi-page autonomous research.',
+          'Do not poll mcp_firecrawl_firecrawl_agent_status repeatedly. Poll at most twice; if still processing, switch to firecrawl_search and answer from those results.'
+        ].join('\n')
+      )
+    } else {
+      sections.push(
+        [
+          'Tool Firecrawl MCP tersedia pada run ini.',
+          'Untuk pencarian web, berita, bug terbaru, atau informasi online, utamakan mcp_firecrawl_firecrawl_search — hasilnya langsung.',
+          'JANGAN gunakan mcp_firecrawl_firecrawl_agent untuk pencarian sederhana. Pakai firecrawl_agent hanya untuk riset multi-halaman yang kompleks.',
+          'Jangan polling mcp_firecrawl_firecrawl_agent_status berulang kali. Maksimal 2 kali; jika masih processing, beralih ke firecrawl_search dan jawab dari hasil itu.'
         ].join('\n')
       )
     }

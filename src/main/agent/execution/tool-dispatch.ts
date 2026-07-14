@@ -58,6 +58,7 @@ import {
   markModified
 } from '../governor'
 import { resolveToolCallFocusedPaths } from '../governor'
+import { recordMcpStatusPoll } from '../governor/mcp-poll-evaluator'
 
 /**
  * Maximum cumulative duplicate tool calls tolerated within a single run before
@@ -995,6 +996,10 @@ export async function dispatchToolCalls(
       // PLAN-3A: Record successful tool call information in execution history
       if (result && !result.error) {
         const tcArgs = tc.args as Record<string, unknown>
+
+        if (isDynamicMcpTool(tc.name)) {
+          recordMcpStatusPoll({ toolCall: tc, context })
+        }
 
         if (tc.name === 'readFile') {
           context.fullReadHistory.add(normalizePathValue(String(tcArgs.path || '')))
