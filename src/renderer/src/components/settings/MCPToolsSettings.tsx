@@ -26,7 +26,8 @@ import {
   ChevronUp,
   Wrench,
   ScrollText,
-  Copy
+  Copy,
+  Key
 } from 'lucide-react'
 
 type LogLevelFilter = 'all' | McpLogLevel
@@ -53,7 +54,6 @@ export default function MCPToolsSettings(): React.JSX.Element {
     clearLogs,
     serverLogs
   } = useMcpStore()
-  const { providers, toggleMcpEnabled } = useSettingsStore()
 
   const [modalMode, setModalMode] = useState<ModalMode>(null)
   const [editingServer, setEditingServer] = useState<McpServerEntry | null>(null)
@@ -99,8 +99,6 @@ export default function MCPToolsSettings(): React.JSX.Element {
     setEditingServer(null)
   }
 
-  const exaProvider = providers.exa
-
   return (
     <div className="p-6 overflow-y-auto flex-1 space-y-6 animate-in fade-in duration-150">
       {/* Header */}
@@ -110,7 +108,8 @@ export default function MCPToolsSettings(): React.JSX.Element {
             MCP Hub
           </h3>
           <p className="text-[11px] text-muted-foreground mt-0.5">
-            Manage MCP servers — connect, test, and toggle external tool integrations.
+            Manage MCP servers — connect, test, and configure built-in adapters like Exa from one
+            place.
           </p>
         </div>
         <button
@@ -169,66 +168,6 @@ export default function MCPToolsSettings(): React.JSX.Element {
         </div>
       )}
 
-      {/* Legacy Exa section — Exa stays on app_settings until P3 adapter migration */}
-      <div className="pt-4 border-t border-border">
-        <h4 className="text-[10px] font-semibold text-muted-foreground uppercase tracking-wider mb-3">
-          Search Provider
-        </h4>
-        <div className="p-5 rounded-xl border border-border bg-muted/10 space-y-4">
-          <div className="flex items-center justify-between">
-            <div className="space-y-1 pr-4">
-              <h4 className="text-sm font-semibold text-foreground flex items-center gap-2">
-                {exaProvider?.name ?? 'Exa Search'}
-                <span
-                  className={`inline-block w-2 h-2 rounded-full ${
-                    exaProvider?.enabled !== false && exaProvider?.apiKey
-                      ? 'bg-green-500'
-                      : exaProvider?.enabled !== false
-                        ? 'bg-blue-400'
-                        : 'bg-muted-foreground/30'
-                  }`}
-                />
-              </h4>
-              <p className="text-xs text-muted-foreground">
-                Primary backend for web research. Falls back to DuckDuckGo/Yahoo when disabled or no
-                API key.
-              </p>
-            </div>
-            <button
-              onClick={() => toggleMcpEnabled('exa', !(exaProvider?.enabled !== false))}
-              className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${
-                exaProvider?.enabled !== false ? 'bg-accent' : 'bg-muted'
-              }`}
-              aria-label="Toggle Exa Search"
-            >
-              <span
-                className={`pointer-events-none inline-block h-4 w-4 transform rounded-full bg-background shadow ring-0 transition duration-200 ease-in-out ${
-                  exaProvider?.enabled !== false ? 'translate-x-4' : 'translate-x-0'
-                }`}
-              />
-            </button>
-          </div>
-          <div
-            className={`pt-4 border-t border-border/50 transition-opacity duration-200 ${exaProvider?.enabled === false ? 'opacity-50 pointer-events-none' : ''}`}
-          >
-            <ProviderApiKeyForm
-              providerId="exa"
-              providerName="Exa Search"
-              placeholder="Enter Exa API key..."
-              description={
-                <>
-                  <p className="text-foreground font-medium">Primary backend for web research</p>
-                  <p>
-                    `webResearch` will use Exa search and extracted page content first, then fall
-                    back to public search when no Exa key is configured or Exa fails.
-                  </p>
-                </>
-              }
-            />
-          </div>
-        </div>
-      </div>
-
       {/* Add/Edit Modal */}
       {modalMode && (
         <McpServerModal
@@ -284,11 +223,14 @@ function ServerCard({
   isTesting: boolean
   isRemoving: boolean
 }): React.JSX.Element {
+  const isExaServer = server.id === 'exa'
+  const exaApiKey = useSettingsStore((state) => state.providers.exa?.apiKey ?? null)
   const status = server.status
   const isConnected = status?.connected ?? false
   const hasError = status?.state === 'error'
   const [showTools, setShowTools] = useState(false)
   const [showLogs, setShowLogs] = useState(false)
+  const [showApiKey, setShowApiKey] = useState(false)
   const [refreshing, setRefreshing] = useState(false)
   const [logsLoading, setLogsLoading] = useState(false)
   const [logsError, setLogsError] = useState<string | null>(null)
@@ -366,6 +308,24 @@ function ServerCard({
                 Built-in
               </span>
             )}
+            {isExaServer && (
+              <span
+                className={`inline-block w-1.5 h-1.5 rounded-full shrink-0 ${
+                  server.enabled && exaApiKey
+                    ? 'bg-green-500'
+                    : server.enabled
+                      ? 'bg-blue-400'
+                      : 'bg-muted-foreground/30'
+                }`}
+                title={
+                  server.enabled && exaApiKey
+                    ? 'API key configured'
+                    : server.enabled
+                      ? 'Enabled — API key missing'
+                      : 'Disabled'
+                }
+              />
+            )}
           </div>
           <StatusBadge enabled={server.enabled} connected={isConnected} hasError={hasError} />
         </div>
@@ -388,12 +348,26 @@ function ServerCard({
       <div className="flex items-center justify-between text-[11px] text-muted-foreground">
         <span className="font-mono truncate">
           {server.transport === 'internal'
-            ? 'internal adapter (in-process)'
+            ? isExaServer
+              ? 'internal adapter · powers webResearch + mcp_exa_*'
+              : 'internal adapter (in-process)'
             : server.transport === 'http' || server.transport === 'sse'
               ? (server.url ?? '—')
               : `${server.command ?? '—'} ${(server.args ?? []).join(' ')}`.trim()}
         </span>
         <div className="flex items-center gap-3 shrink-0 ml-2">
+          {isExaServer && (
+            <button
+              onClick={() => setShowApiKey(!showApiKey)}
+              className="flex items-center gap-0.5 hover:text-foreground transition-colors cursor-pointer"
+              aria-expanded={showApiKey}
+              aria-label={`${showApiKey ? 'Hide' : 'Show'} Exa API key settings`}
+            >
+              <Key className="size-3" />
+              <span>{exaApiKey ? 'API key' : 'Add key'}</span>
+              {showApiKey ? <ChevronUp className="size-3" /> : <ChevronDown className="size-3" />}
+            </button>
+          )}
           {(status?.toolCount !== null && status?.toolCount !== undefined) ||
           cachedTools.length > 0 ? (
             <button
@@ -431,6 +405,35 @@ function ServerCard({
           <AlertCircle className="size-3 shrink-0 mt-0.5" />
           <span className="truncate">{status.lastError}</span>
         </button>
+      )}
+
+      {/* Exa API key — single place for enable toggle + credentials */}
+      {isExaServer && showApiKey && (
+        <div className="rounded-lg border border-border/60 bg-background/40 overflow-hidden">
+          <div className="px-3 py-1.5 border-b border-border/60 bg-muted/20">
+            <span className="text-[10px] font-medium text-muted-foreground uppercase tracking-wider">
+              Exa API Key
+            </span>
+          </div>
+          <div
+            className={`p-3 transition-opacity duration-200 ${server.enabled ? '' : 'opacity-50 pointer-events-none'}`}
+          >
+            <ProviderApiKeyForm
+              providerId="exa"
+              providerName="Exa Search"
+              placeholder="Enter Exa API key..."
+              description={
+                <>
+                  <p className="text-foreground font-medium">Powers Exa MCP tools and webResearch</p>
+                  <p>
+                    `mcp_exa_search` / `mcp_exa_fetch` and `webResearch` use this key first, then
+                    fall back to DuckDuckGo/Yahoo when disabled or missing.
+                  </p>
+                </>
+              }
+            />
+          </div>
+        </div>
       )}
 
       {/* Tools drawer */}
@@ -548,13 +551,15 @@ function ServerCard({
           )}
           Test
         </button>
-        <button
-          onClick={onEdit}
-          className="flex items-center gap-1 px-2.5 py-1 rounded-md text-[10px] font-medium bg-foreground/[0.04] hover:bg-foreground/[0.08] text-foreground transition-colors cursor-pointer"
-        >
-          <Pencil className="size-3" />
-          Edit
-        </button>
+        {!isExaServer && (
+          <button
+            onClick={onEdit}
+            className="flex items-center gap-1 px-2.5 py-1 rounded-md text-[10px] font-medium bg-foreground/[0.04] hover:bg-foreground/[0.08] text-foreground transition-colors cursor-pointer"
+          >
+            <Pencil className="size-3" />
+            Edit
+          </button>
+        )}
         {!server.isBuiltin && (
           <button
             onClick={onRemove}
