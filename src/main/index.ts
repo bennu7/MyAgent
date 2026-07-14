@@ -35,7 +35,8 @@ function createWindow(): void {
       ? {
           transparent: true,
           backgroundColor: '#00000000',
-          vibrancy: 'sidebar' as const,
+          // under-window blurs the full window; sidebar only affects native titlebar regions.
+          vibrancy: 'under-window' as const,
           visualEffectState: 'active' as const,
           titleBarStyle: 'hidden' as const
         }

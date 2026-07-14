@@ -318,6 +318,14 @@ const api = {
     listFiles: (params: { projectPath: string; maxDepth?: number; limit?: number }) =>
       ipcRenderer.invoke('workspace:list-files', params)
   },
+  git: {
+    changes: (params: { projectPath: string }) => ipcRenderer.invoke('git:changes', params),
+    fileDiff: (params: {
+      projectPath: string
+      path: string
+      kind: 'modified' | 'added' | 'deleted' | 'renamed' | 'untracked' | 'conflict' | 'other'
+    }) => ipcRenderer.invoke('git:file-diff', params)
+  },
   mcp: {
     listServers: () => ipcRenderer.invoke('mcp:list-servers'),
     getServer: (id: string) => ipcRenderer.invoke('mcp:get-server', id),

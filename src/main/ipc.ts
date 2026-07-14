@@ -21,6 +21,7 @@ import { registerAgentIpcHandlers } from './ipc/agent-ipc'
 import { registerExportIpcHandlers } from './ipc/export-ipc'
 import { registerCheckpointHandlers } from './ipc/checkpoint-handlers'
 import { registerWorkspaceIpcHandlers } from './ipc/workspace-ipc'
+import { registerGitIpcHandlers } from './ipc/git-ipc'
 import { registerTokenUsageIpcHandlers } from './ipc/token-usage-ipc'
 import { registerMcpIpcHandlers } from './ipc/mcp-ipc'
 
@@ -69,6 +70,7 @@ export function registerIpcHandlers(): void {
   registerAgentIpcHandlers()
   registerCheckpointHandlers()
   registerWorkspaceIpcHandlers()
+  registerGitIpcHandlers()
   registerTokenUsageIpcHandlers()
   registerMcpIpcHandlers()
 }
