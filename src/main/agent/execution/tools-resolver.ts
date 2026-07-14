@@ -26,13 +26,21 @@ function isContext7EnabledFromDb(dbInstance: any): boolean {
   }
 }
 
-/** Exa remains on app_settings until the P3 MCP adapter migration. */
+/** Exa enable flag from mcp_servers (preferred) with legacy app_settings fallback. */
 function isExaEnabledFromDb(dbInstance: any): boolean {
   try {
-    const row = dbInstance
+    const row = dbInstance.prepare('SELECT enabled FROM mcp_servers WHERE id = ?').get('exa') as
+      | { enabled: number }
+      | undefined
+    if (row) return row.enabled === 1
+  } catch {
+    /* table may not exist in tests */
+  }
+  try {
+    const legacy = dbInstance
       .prepare(`SELECT value FROM app_settings WHERE key = 'mcp-enabled-exa'`)
       .get() as { value: string } | undefined
-    return !row || row.value === 'true'
+    return !legacy || legacy.value === 'true'
   } catch {
     return true
   }
@@ -215,9 +223,9 @@ export function resolveAgentTools({
   }
 
   // 2. Filter tools for disabled MCP / search hosts.
-  // Context7: single source of truth is mcp_servers.enabled.
-  // Exa: still app_settings mcp-enabled-exa until P3 adapter migration.
+  // Context7 + Exa: single source of truth is mcp_servers.enabled.
   // IMPORTANT: disabling Exa must NOT hide webResearch/webFetch (DDG/Yahoo fallback).
+  // It only hides legacy exa_* names and mcp_exa_* dynamic tools (via cache filter).
   try {
     const context7Enabled = isContext7EnabledFromDb(dbInstance)
     if (!context7Enabled) {
@@ -226,7 +234,7 @@ export function resolveAgentTools({
 
     const exaEnabled = isExaEnabledFromDb(dbInstance)
     if (!exaEnabled) {
-      tools = tools.filter((t) => !t.name.startsWith('exa_'))
+      tools = tools.filter((t) => !t.name.startsWith('exa_') && !t.name.startsWith('mcp_exa_'))
     }
   } catch (e) {
     console.error('Failed to read MCP enabled settings from DB:', e)
@@ -270,9 +278,11 @@ export function resolveAgentTools({
         'mcp_list_servers',
         'mcp_list_tools',
         'mcp_add_server',
+        'mcp_update_server',
         'mcp_enable_server',
         'mcp_disable_server',
         'mcp_remove_server',
+        'mcp_call_tool',
         'mcp_create_python_server'
       ]
       const matchingTools = allTools.filter((t) => mcpAgentTools.includes(t.name))

@@ -68,9 +68,11 @@ const TOOL_CATEGORY_MAP: Record<string, ToolCategory> = {
   mcp_list_servers: 'read',
   mcp_list_tools: 'read',
   mcp_add_server: 'write',
+  mcp_update_server: 'write',
   mcp_enable_server: 'write',
   mcp_disable_server: 'write',
   mcp_remove_server: 'write',
+  mcp_call_tool: 'mcp',
   mcp_create_python_server: 'write'
 }
 
@@ -150,14 +152,18 @@ export function describeToolAction(toolName: string, toolArgs: Record<string, un
       return `Commit changes: ${String(toolArgs.message || '').slice(0, 120)}`
     case 'mcp_add_server':
       return `Add MCP server: ${String(toolArgs.name || toolArgs.id || '')}`
+    case 'mcp_update_server':
+      return `Update MCP server: ${String(toolArgs.id || '')}`
     case 'mcp_enable_server':
       return `Enable MCP server: ${String(toolArgs.id || '')}`
     case 'mcp_disable_server':
       return `Disable MCP server: ${String(toolArgs.id || '')}`
     case 'mcp_remove_server':
       return `Remove MCP server: ${String(toolArgs.id || '')}`
+    case 'mcp_call_tool':
+      return `Call MCP tool: ${String(toolArgs.serverId || '')}/${String(toolArgs.toolName || '')}`
     case 'mcp_create_python_server':
-      return `Create Python MCP server: ${String(toolArgs.id || '')}`
+      return `Create Python MCP server: ${String(toolArgs.serverId || toolArgs.id || '')}`
     default: {
       // Generic description using tool name and first string arg
       const firstArg = Object.entries(toolArgs).find(([, v]) => typeof v === 'string')

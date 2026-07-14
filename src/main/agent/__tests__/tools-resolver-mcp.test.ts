@@ -35,6 +35,11 @@ vi.mock('../../tools/tool-registry', () => ({
         description: 'exa',
         parameters: { type: 'object', properties: {} }
       },
+      {
+        name: 'mcp_exa_search',
+        description: 'exa mcp',
+        parameters: { type: 'object', properties: {} }
+      },
       { name: 'readFile', description: 'read', parameters: { type: 'object', properties: {} } }
     ]
   }
@@ -50,8 +55,9 @@ function makeDb({
   return {
     prepare: vi.fn().mockImplementation((query: string) => ({
       get: vi.fn().mockImplementation((...args: unknown[]) => {
-        if (query.includes('FROM mcp_servers') && args[0] === 'context7') {
-          return { enabled: context7Enabled ? 1 : 0 }
+        if (query.includes('FROM mcp_servers') || query.includes('mcp_servers')) {
+          if (args[0] === 'context7') return { enabled: context7Enabled ? 1 : 0 }
+          if (args[0] === 'exa') return { enabled: exaEnabled ? 1 : 0 }
         }
         if (query.includes('mcp-enabled-exa')) {
           return exaEnabled ? undefined : { value: 'false' }
@@ -98,6 +104,18 @@ describe('tools-resolver MCP filtering (P0)', () => {
     expect(names).toContain('webFetch')
     expect(names).not.toContain('exa_search')
     expect(names).toContain('context7_resolve_library_id')
+  })
+
+  it('hides mcp_exa_* tools when Exa mcp_servers.enabled is 0', () => {
+    // Inject path only applies for cached tools; this filters legacy/dynamic names
+    // already present on the resolved list (e.g. from agent allowlist expansion).
+    const tools = resolveAgentTools({
+      agentRowTools: JSON.stringify(['webResearch', 'mcp_exa_search', 'readFile']),
+      dbInstance: makeDb({ exaEnabled: false })
+    })
+    const names = tools.map((t) => t.name)
+    expect(names).toContain('webResearch')
+    expect(names).not.toContain('mcp_exa_search')
   })
 
   it('keeps context7 tools when enabled', () => {

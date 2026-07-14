@@ -47,6 +47,8 @@ describe('parseMcpToolName', () => {
     expect(parseMcpToolName('mcp_list_servers')).toBeNull()
     expect(parseMcpToolName('mcp_list_tools')).toBeNull()
     expect(parseMcpToolName('mcp_add_server')).toBeNull()
+    expect(parseMcpToolName('mcp_update_server')).toBeNull()
+    expect(parseMcpToolName('mcp_call_tool')).toBeNull()
   })
 
   it('returns null for non-mcp tools', () => {
@@ -81,6 +83,8 @@ describe('isDynamicMcpTool', () => {
     expect(isDynamicMcpTool('mcp_list_servers')).toBe(false)
     expect(isDynamicMcpTool('mcp_list_tools')).toBe(false)
     expect(isDynamicMcpTool('mcp_add_server')).toBe(false)
+    expect(isDynamicMcpTool('mcp_update_server')).toBe(false)
+    expect(isDynamicMcpTool('mcp_call_tool')).toBe(false)
   })
 })
 

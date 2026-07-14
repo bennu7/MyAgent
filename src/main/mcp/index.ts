@@ -1,4 +1,6 @@
 export * from './types'
 export * from './secret-resolve'
 export { HttpStreamableTransport, parseMcpResponse } from './transports/http-streamable-transport'
+export { StdioTransport } from './transports/stdio-transport'
+export { InternalExaTransport } from './transports/internal-exa-transport'
 export { McpClientManager, mcpClientManager } from './mcp-client-manager'

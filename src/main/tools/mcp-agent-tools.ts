@@ -72,6 +72,66 @@ const MCP_ADD_SERVER: ToolDefinition = {
   }
 }
 
+const MCP_UPDATE_SERVER: ToolDefinition = {
+  name: 'mcp_update_server',
+  description:
+    'Update an existing MCP server configuration (name, URL, command, headers, env, timeout). This operation requires user confirmation.',
+  parameters: {
+    type: 'object',
+    properties: {
+      id: { type: 'string', description: 'Server ID to update' },
+      name: { type: 'string', description: 'Friendly display name' },
+      description: { type: 'string', description: 'Short description' },
+      transport: {
+        type: 'string',
+        enum: ['http', 'stdio', 'sse', 'internal'],
+        description: 'Transport mode (internal is reserved for built-in adapters)'
+      },
+      url: { type: 'string', description: 'HTTP/SSE URL' },
+      command: { type: 'string', description: 'Stdio command' },
+      args: {
+        type: 'array',
+        items: { type: 'string' },
+        description: 'Stdio arguments'
+      },
+      cwd: { type: 'string', description: 'Working directory for stdio' },
+      headers: {
+        type: 'object',
+        additionalProperties: { type: 'string' },
+        description: 'HTTP headers'
+      },
+      env: {
+        type: 'object',
+        additionalProperties: { type: 'string' },
+        description: 'Environment variables'
+      },
+      timeoutMs: { type: 'number', description: 'Timeout in milliseconds' }
+    },
+    required: ['id']
+  }
+}
+
+const MCP_CALL_TOOL: ToolDefinition = {
+  name: 'mcp_call_tool',
+  description:
+    'Call a tool on an enabled MCP server by serverId + remote tool name. Escape hatch when a dynamic mcp_<server>_<tool> name is not injected; prefer dynamic tools when available. Requires user confirmation for external execution.',
+  parameters: {
+    type: 'object',
+    properties: {
+      serverId: { type: 'string', description: 'MCP server ID' },
+      toolName: {
+        type: 'string',
+        description: 'Remote tool name on that server (e.g. search, resolve-library-id)'
+      },
+      arguments: {
+        type: 'object',
+        description: 'Arguments object passed to the remote tool'
+      }
+    },
+    required: ['serverId', 'toolName']
+  }
+}
+
 const MCP_ENABLE_SERVER: ToolDefinition = {
   name: 'mcp_enable_server',
   description:
@@ -246,6 +306,88 @@ export function registerMcpAgentTools(): void {
       }
 
       return { success: true, message: `MCP server "${id}" added successfully.` }
+    } catch (err: unknown) {
+      return { success: false, error: err instanceof Error ? err.message : String(err) }
+    }
+  })
+
+  toolRegistry.register(MCP_UPDATE_SERVER, async (args) => {
+    const id = String(args.id ?? '')
+    if (!id) return { error: 'Parameter "id" is required' }
+
+    const patch: Parameters<typeof mcpServerService.updateServer>[1] = {}
+    if (args.name !== undefined) patch.name = String(args.name)
+    if (args.description !== undefined) patch.description = String(args.description)
+    if (args.transport !== undefined) {
+      const transport = String(args.transport)
+      if (transport === 'internal') {
+        return { error: 'Cannot set transport to "internal" via agent tools' }
+      }
+      patch.transport = transport as 'http' | 'stdio' | 'sse'
+    }
+    if (args.url !== undefined) patch.url = String(args.url)
+    if (args.command !== undefined) patch.command = String(args.command)
+    if (args.args !== undefined) {
+      patch.args = Array.isArray(args.args) ? args.args.map(String) : undefined
+    }
+    if (args.cwd !== undefined) patch.cwd = String(args.cwd)
+    if (args.headers !== undefined && typeof args.headers === 'object') {
+      patch.headers = args.headers as Record<string, string>
+    }
+    if (args.env !== undefined && typeof args.env === 'object') {
+      patch.env = args.env as Record<string, string>
+    }
+    if (typeof args.timeoutMs === 'number') patch.timeoutMs = args.timeoutMs
+
+    try {
+      const existing = mcpServerService.getServer(id)
+      if (!existing) {
+        return { success: false, error: `MCP server "${id}" not found` }
+      }
+      if (existing.transport === 'internal' && patch.transport && patch.transport !== 'internal') {
+        return { error: `Cannot change transport of built-in internal server "${id}"` }
+      }
+
+      const updated = mcpServerService.updateServer(id, patch)
+      if (!updated) {
+        return { success: false, error: `Failed to update MCP server "${id}"` }
+      }
+      await mcpClientManager.disconnect(id)
+      try {
+        if (updated.enabled) {
+          const tools = await mcpClientManager.discoverTools(id)
+          upsertCachedToolsForServer(id, tools)
+        }
+      } catch (discoveryErr) {
+        console.warn(`[MCP Tools] Updated server but rediscovery failed:`, discoveryErr)
+      }
+      return { success: true, server: updated }
+    } catch (err: unknown) {
+      return { success: false, error: err instanceof Error ? err.message : String(err) }
+    }
+  })
+
+  toolRegistry.register(MCP_CALL_TOOL, async (args) => {
+    const serverId = String(args.serverId ?? '')
+    const toolName = String(args.toolName ?? '')
+    const toolArgs =
+      args.arguments && typeof args.arguments === 'object' && !Array.isArray(args.arguments)
+        ? (args.arguments as Record<string, unknown>)
+        : {}
+
+    if (!serverId) return { error: 'Parameter "serverId" is required' }
+    if (!toolName) return { error: 'Parameter "toolName" is required' }
+
+    try {
+      const config = mcpServerService.getServer(serverId)
+      if (!config) {
+        return { success: false, error: `MCP server "${serverId}" not found` }
+      }
+      if (!config.enabled) {
+        return { success: false, error: `MCP server "${serverId}" is disabled` }
+      }
+      const result = await mcpClientManager.callTool(serverId, toolName, toolArgs)
+      return { success: true, result }
     } catch (err: unknown) {
       return { success: false, error: err instanceof Error ? err.message : String(err) }
     }

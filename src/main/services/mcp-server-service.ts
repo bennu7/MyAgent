@@ -53,7 +53,7 @@ function rowToConfig(row: McpServerRow): McpServerConfig {
  * Persistence layer for the global MCP server registry.
  *
  * Single source of truth for enable/disable of first-party MCP servers
- * (Context7) and future user-added servers.
+ * (Context7, Exa) and user-added servers.
  */
 export class McpServerService {
   listServers(): McpServerConfig[] {
@@ -96,8 +96,12 @@ export class McpServerService {
     } catch {
       // Table may not exist yet during early boot/tests — fail open for builtins
       // that historically defaulted to enabled.
-      return serverId === 'context7'
+      return serverId === 'context7' || serverId === 'exa'
     }
+  }
+
+  isExaEnabled(): boolean {
+    return this.isEnabled('exa')
   }
 
   setEnabled(serverId: string, enabled: boolean): boolean {

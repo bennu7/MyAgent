@@ -13,7 +13,16 @@ interface CachedToolRow {
 }
 
 /**
- * Discovers tools from all enabled, non-builtin MCP servers and persists them
+ * Servers whose tools are injected dynamically via cache (not static registry).
+ * Context7 keeps stable `context7_*` static tools; Exa internal + user servers
+ * use `mcp_<id>_<tool>` names from cache.
+ */
+function isDynamicMcpServer(server: { id: string; enabled: boolean }): boolean {
+  return server.enabled && server.id !== 'context7'
+}
+
+/**
+ * Discovers tools from all enabled dynamic MCP servers and persists them
  * to `mcp_tools_cache`.
  *
  * Best-effort: servers that fail discovery are skipped without aborting the
@@ -21,7 +30,7 @@ interface CachedToolRow {
  * fresh tool definitions synchronously from the cache.
  */
 export async function discoverAndCacheMcpTools(): Promise<void> {
-  const servers = mcpServerService.listServers().filter((s) => s.enabled && !s.isBuiltin)
+  const servers = mcpServerService.listServers().filter(isDynamicMcpServer)
 
   for (const server of servers) {
     try {
@@ -92,12 +101,12 @@ export function getCachedToolDefinitionsForServer(serverId: string): ToolDefinit
 }
 
 /**
- * Reads cached tools for ALL enabled, non-builtin MCP servers and returns
- * merged ToolDefinitions. Used by tools-resolver to inject dynamic MCP tools
- * into the agent's available tool list.
+ * Reads cached tools for ALL enabled dynamic MCP servers (user-added + Exa
+ * internal adapter) and returns merged ToolDefinitions. Used by tools-resolver
+ * to inject dynamic MCP tools into the agent's available tool list.
  */
 export function getAllCachedMcpToolDefinitions(): ToolDefinition[] {
-  const servers = mcpServerService.listServers().filter((s) => s.enabled && !s.isBuiltin)
+  const servers = mcpServerService.listServers().filter(isDynamicMcpServer)
 
   const defs: ToolDefinition[] = []
   for (const server of servers) {

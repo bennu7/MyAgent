@@ -216,10 +216,11 @@ export function registerSettingsIpcHandlers(): void {
 
   ipcMain.handle('settings:get-setting', async (_, key) => {
     try {
-      // Context7 enable lives in mcp_servers after migration 037.
-      if (key === 'mcp-enabled-context7') {
+      // Context7 / Exa enable live in mcp_servers after migrations 037 / 039.
+      if (key === 'mcp-enabled-context7' || key === 'mcp-enabled-exa') {
+        const serverId = key === 'mcp-enabled-context7' ? 'context7' : 'exa'
         try {
-          const row = db.prepare('SELECT enabled FROM mcp_servers WHERE id = ?').get('context7') as
+          const row = db.prepare('SELECT enabled FROM mcp_servers WHERE id = ?').get(serverId) as
             | { enabled: number }
             | undefined
           if (row) return row.enabled === 1 ? 'true' : 'false'
@@ -240,8 +241,9 @@ export function registerSettingsIpcHandlers(): void {
 
   ipcMain.handle('settings:set-setting', async (_, key, value) => {
     try {
-      // Keep Settings UI key shape stable while writing Context7 to mcp_servers.
-      if (key === 'mcp-enabled-context7') {
+      // Keep Settings UI key shape stable while writing Context7/Exa to mcp_servers.
+      if (key === 'mcp-enabled-context7' || key === 'mcp-enabled-exa') {
+        const serverId = key === 'mcp-enabled-context7' ? 'context7' : 'exa'
         const enabled = value === true || value === 'true' || value === 1 || value === '1'
         try {
           const result = db
@@ -250,12 +252,12 @@ export function registerSettingsIpcHandlers(): void {
                SET enabled = ?, updated_at = datetime('now')
                WHERE id = ?`
             )
-            .run(enabled ? 1 : 0, 'context7')
+            .run(enabled ? 1 : 0, serverId)
           if (result.changes > 0) {
             return { success: true }
           }
         } catch (e) {
-          console.error('Failed to update mcp_servers for context7:', e)
+          console.error(`Failed to update mcp_servers for ${serverId}:`, e)
         }
       }
 

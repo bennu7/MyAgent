@@ -30,9 +30,11 @@ const ADMIN_MCP_TOOLS = new Set([
   'mcp_list_servers',
   'mcp_list_tools',
   'mcp_add_server',
+  'mcp_update_server',
   'mcp_enable_server',
   'mcp_disable_server',
   'mcp_remove_server',
+  'mcp_call_tool',
   'mcp_create_python_server'
 ])
 

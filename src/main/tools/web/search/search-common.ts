@@ -20,14 +20,25 @@ export const SEARCH_RESULT_POOL = 10
 export const MAX_SEARCH_QUERIES = 2
 
 /**
- * Checks if Exa search provider is enabled in system settings.
+ * Checks if the built-in Exa MCP server is enabled.
+ *
+ * Prefers `mcp_servers.enabled` (single source of truth after migration 039).
+ * Falls back to legacy `mcp-enabled-exa` app_settings for pre-migration DBs.
  */
 export function isExaEnabled(): boolean {
   try {
-    const row = db.prepare("SELECT value FROM app_settings WHERE key = 'mcp-enabled-exa'").get() as
-      | { value: string }
+    const row = db.prepare('SELECT enabled FROM mcp_servers WHERE id = ?').get('exa') as
+      | { enabled: number }
       | undefined
-    return !row || row.value === 'true'
+    if (row) return row.enabled === 1
+  } catch {
+    /* table may not exist yet */
+  }
+  try {
+    const legacy = db
+      .prepare("SELECT value FROM app_settings WHERE key = 'mcp-enabled-exa'")
+      .get() as { value: string } | undefined
+    return !legacy || legacy.value === 'true'
   } catch {
     return true
   }
