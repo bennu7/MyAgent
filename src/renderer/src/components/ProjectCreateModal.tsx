@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react'
+import { createPortal } from 'react-dom'
 import { useProjectStore } from '../stores/project-store'
 import { Button } from './ui/button'
 import { Input } from './ui/input'
@@ -68,18 +69,22 @@ export default function ProjectCreateModal({ isOpen, onClose }: Props): React.JS
     }
   }
 
-  return (
-    // Overlay
+  // Portal keeps the overlay viewport-centered; shell-sidebar backdrop-filter traps fixed children.
+  return createPortal(
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-background/60 backdrop-blur-sm animate-in fade-in duration-200"
       onClick={onClose}
+      role="presentation"
     >
-      {/* Modal box — stop propagation agar klik dalam modal tidak tutup */}
       <div
         className="w-[420px] bg-panel border border-border rounded-2xl p-6 shadow-2xl animate-in zoom-in-95 duration-200"
         onClick={(e) => e.stopPropagation()}
+        role="dialog"
+        aria-labelledby="create-project-title"
       >
-        <h2 className="text-sm font-semibold text-foreground mb-1">Create new project</h2>
+        <h2 id="create-project-title" className="text-sm font-semibold text-foreground mb-1">
+          Create new project
+        </h2>
         <p className="text-xs text-muted-foreground mb-5">
           Point MyAgent at a folder to start working in it.
         </p>
@@ -151,6 +156,7 @@ export default function ProjectCreateModal({ isOpen, onClose }: Props): React.JS
           </Button>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   )
 }

@@ -45,7 +45,11 @@ export default function AppShell({ onOpenSettings, isSettingsOpen }: Props): Rea
     toggleRightDock,
     openSessionPicker,
     selectSession,
+    selectTerminalSession,
     createSessionFromModal,
+    addTerminalSession,
+    killTerminalSession,
+    renameTerminalSession,
     closeRightDock,
     handleRightDockResize
   } = useWorkspaceLayout({ activeProject })
@@ -195,7 +199,11 @@ export default function AppShell({ onOpenSettings, isSettingsOpen }: Props): Rea
               visible={showRightDock}
               sessionId={embeddedSessionId}
               sessions={activeSessionsForSelect}
-              onSwitchSession={() => void openSessionPicker()}
+              onSelectSession={selectTerminalSession}
+              onAddTerminal={() => void addTerminalSession()}
+              onRenameTerminal={(id, title) => void renameTerminalSession(id, title)}
+              onKillTerminal={(id) => void killTerminalSession(id)}
+              onOpenSessionPicker={() => void openSessionPicker()}
               onClose={closeRightDock}
             />
           </ResizablePanel>

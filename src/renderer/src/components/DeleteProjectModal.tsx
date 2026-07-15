@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react'
+import { createPortal } from 'react-dom'
 import { AlertTriangle, FolderIcon, InfoIcon } from 'lucide-react'
 import type { Project } from '../stores/project-store'
 import { Button } from './ui/button'
@@ -52,7 +53,7 @@ export default function DeleteProjectModal({
     }
   }
 
-  return (
+  return createPortal(
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-background/60 backdrop-blur-sm animate-in fade-in duration-200"
       onClick={onCancel}
@@ -120,6 +121,7 @@ export default function DeleteProjectModal({
           </Button>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   )
 }
