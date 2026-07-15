@@ -1,6 +1,13 @@
 import { ipcMain } from 'electron'
 import { access, realpath, readFile, readdir } from 'fs/promises'
 import { join, resolve, dirname, relative } from 'path'
+import {
+  listDetectedExternalEditors,
+  openFileWithExternalEditor,
+  openFileWithSystemDefault,
+  resolveDefaultExternalEditorId,
+  resolveExternalEditorForOpen
+} from './external-editors'
 
 async function resolveSafePath(inputPath: string, projectRoot: string): Promise<string> {
   const absolutePath = inputPath.startsWith('/') ? inputPath : join(projectRoot, inputPath)
@@ -168,7 +175,90 @@ export function isIgnored(relPath: string, isDir: boolean, rules: GitignoreRule[
   return ignored
 }
 
+interface OpenWorkspaceFileInput {
+  projectPath: string
+  relativePath: string
+  line?: number
+  editorId?: string
+}
+
+interface OpenWorkspaceFileResult {
+  success: boolean
+  method?: string
+  editorId?: string
+  error?: string
+}
+
+/**
+ * Opens a project file in a detected external editor, optionally at a line.
+ *
+ * Uses `cli -r -g file:line projectRoot` when supported so the file opens
+ * inside the project workspace. Silently falls back when the requested editor
+ * is no longer on PATH.
+ */
+async function openWorkspaceFileInEditor({
+  projectPath,
+  relativePath,
+  line,
+  editorId
+}: OpenWorkspaceFileInput): Promise<OpenWorkspaceFileResult> {
+  const absolutePath = await resolveSafePath(relativePath, projectPath)
+  const detectedEditors = await listDetectedExternalEditors()
+  const editor = resolveExternalEditorForOpen({ editors: detectedEditors, editorId })
+
+  if (editor) {
+    const result = await openFileWithExternalEditor({
+      editor,
+      projectPath,
+      absolutePath,
+      line
+    })
+
+    return result.success ? { ...result, editorId: editor.id } : result
+  }
+
+  return openFileWithSystemDefault(absolutePath)
+}
+
 export function registerWorkspaceIpcHandlers(): void {
+  ipcMain.handle('workspace:list-editors', async () => {
+    try {
+      const editors = await listDetectedExternalEditors()
+      return {
+        success: true,
+        editors,
+        defaultEditorId: resolveDefaultExternalEditorId(editors)
+      }
+    } catch (err: unknown) {
+      console.error('Error in workspace:list-editors IPC:', err)
+      return {
+        success: false,
+        editors: [],
+        defaultEditorId: null,
+        error: err instanceof Error ? err.message : String(err)
+      }
+    }
+  })
+
+  ipcMain.handle('workspace:open-file', async (_, params: OpenWorkspaceFileInput) => {
+    try {
+      if (!params?.projectPath) {
+        throw new Error('projectPath is required')
+      }
+      if (!params?.relativePath) {
+        throw new Error('relativePath is required')
+      }
+
+      return await openWorkspaceFileInEditor(params)
+    } catch (err: unknown) {
+      console.error('Error in workspace:open-file IPC:', err)
+      return {
+        success: false,
+        error: err instanceof Error ? err.message : String(err)
+      }
+    }
+  })
+
   ipcMain.handle('workspace:list-files', async (_, { projectPath, maxDepth = 5, limit = 5000 }) => {
     try {
       if (!projectPath) {

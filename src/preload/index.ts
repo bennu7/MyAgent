@@ -316,7 +316,14 @@ const api = {
   },
   workspace: {
     listFiles: (params: { projectPath: string; maxDepth?: number; limit?: number }) =>
-      ipcRenderer.invoke('workspace:list-files', params)
+      ipcRenderer.invoke('workspace:list-files', params),
+    listEditors: () => ipcRenderer.invoke('workspace:list-editors'),
+    openFile: (params: {
+      projectPath: string
+      relativePath: string
+      line?: number
+      editorId?: string
+    }) => ipcRenderer.invoke('workspace:open-file', params)
   },
   git: {
     changes: (params: { projectPath: string }) => ipcRenderer.invoke('git:changes', params),
