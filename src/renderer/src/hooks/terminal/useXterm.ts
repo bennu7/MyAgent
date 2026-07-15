@@ -1,16 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
 import { Terminal } from '@xterm/xterm'
 import { FitAddon } from '@xterm/addon-fit'
+import { isTransparentShellEnabled } from '@renderer/lib/shell-transparency'
 import { useSettingsStore } from '../../stores/settings-store'
 import '@xterm/xterm/css/xterm.css'
-
-function isMacGlassShell(): boolean {
-  return (
-    typeof document !== 'undefined' &&
-    (document.body.classList.contains('mac-os') ||
-      document.documentElement.classList.contains('mac-os'))
-  )
-}
 
 function isLightTheme(): boolean {
   return document.documentElement.dataset.theme === 'light'
@@ -19,10 +12,11 @@ function isLightTheme(): boolean {
 function getThemeColors(): Record<string, string> {
   const style = getComputedStyle(document.documentElement)
   const light = isLightTheme()
+  const glassDock = isTransparentShellEnabled()
   const opaqueBg =
     style.getPropertyValue('--terminal-background').trim() ||
     (light ? 'hsl(37 18% 94%)' : 'hsl(240 10% 4%)')
-  const bg = isMacGlassShell() ? 'transparent' : opaqueBg
+  const bg = glassDock ? 'transparent' : opaqueBg
   const fg =
     style.getPropertyValue('--terminal-foreground').trim() ||
     (light ? 'hsl(30 15% 12%)' : 'hsl(0 0% 90%)')
@@ -33,7 +27,7 @@ function getThemeColors(): Record<string, string> {
         background: bg,
         foreground: fg,
         cursor,
-        cursorAccent: isMacGlassShell() ? opaqueBg : bg,
+        cursorAccent: glassDock ? opaqueBg : bg,
         selectionBackground: 'rgba(0, 0, 0, 0.12)',
         black: '#1f2937',
         red: '#dc2626',
@@ -56,7 +50,7 @@ function getThemeColors(): Record<string, string> {
         background: bg,
         foreground: fg,
         cursor,
-        cursorAccent: isMacGlassShell() ? opaqueBg : bg,
+        cursorAccent: glassDock ? opaqueBg : bg,
         selectionBackground: 'rgba(255, 255, 255, 0.15)',
         black: '#000000',
         red: '#ef4444',
@@ -88,7 +82,7 @@ export function useXterm(sessionId: string | null): UseXtermResult {
   const [terminal, setTerminal] = useState<Terminal | null>(null)
   const fitAddonRef = useRef<FitAddon | null>(null)
   const writeCleanupRef = useRef<(() => void) | null>(null)
-  const { terminalFontFamily, terminalFontSize } = useSettingsStore()
+  const { terminalFontFamily, terminalFontSize, transparentShell } = useSettingsStore()
 
   // 1. Initialize Terminal on Mount
   useEffect(() => {
@@ -101,7 +95,7 @@ export function useXterm(sessionId: string | null): UseXtermResult {
       theme: getThemeColors(),
       allowProposedApi: true,
       // Required for transparent theme.background on macOS glass shell.
-      allowTransparency: isMacGlassShell()
+      allowTransparency: isTransparentShellEnabled()
     })
 
     const fitAddon = new FitAddon()
@@ -130,13 +124,13 @@ export function useXterm(sessionId: string | null): UseXtermResult {
 
     const observer = new MutationObserver((mutations) => {
       for (const m of mutations) {
-        if (m.attributeName === 'data-theme') {
-          // Give DOM a small tick to update styles
+        if (m.attributeName === 'data-theme' || m.attributeName === 'data-transparent-shell') {
           setTimeout(updateTheme, 50)
         }
       }
     })
     observer.observe(document.documentElement, { attributes: true })
+    observer.observe(document.body, { attributes: true })
 
     // 2. Attach to Session on Main Process
     let isAttached = true
@@ -181,6 +175,11 @@ export function useXterm(sessionId: string | null): UseXtermResult {
       setTerminal(null)
     }
   }, [sessionId])
+
+  useEffect(() => {
+    if (!terminal) return
+    terminal.options.theme = getThemeColors()
+  }, [terminal, transparentShell])
 
   // Update terminal font settings dynamically when they change in settings store
   useEffect(() => {

@@ -55,7 +55,6 @@ export function useWorkspaceLayout({ activeProject }: UseWorkspaceLayoutInput) {
     }
     setShowRightDock(false)
     setEmbeddedSessionId(null)
-    setRightDockTab('terminal')
   }, [])
 
   const openRightDock = useCallback(() => {
@@ -78,21 +77,17 @@ export function useWorkspaceLayout({ activeProject }: UseWorkspaceLayoutInput) {
   }, [activeProject?.id])
 
   useLayoutEffect(() => {
-    if (showRightDock && embeddedSessionId) {
-      void openRightDock()
+    if (showRightDock) {
+      openRightDock()
     }
-  }, [showRightDock, embeddedSessionId, openRightDock])
+  }, [showRightDock, openRightDock])
 
   /**
-   * Ensures the right dock is open with an embedded terminal session.
-   * Picks the current session when possible, otherwise the first active session.
+   * Resolves an active embedded terminal session when the Terminal tab needs one.
+   * Spawns a session only when the dock is opened via terminal-specific flows.
    */
-  const ensureRightDockOpen = useCallback(async (): Promise<boolean> => {
-    if (!activeProject?.id) return false
-
-    if (showRightDock && embeddedSessionId) {
-      return true
-    }
+  const ensureTerminalSession = useCallback(async (): Promise<string | null> => {
+    if (!activeProject?.id) return null
 
     try {
       const list = await window.api.terminal.list(activeProject.id)
@@ -117,23 +112,30 @@ export function useWorkspaceLayout({ activeProject }: UseWorkspaceLayoutInput) {
       }
 
       setEmbeddedSessionId(sessionId)
-      setShowRightDock(true)
-      return true
+      return sessionId
     } catch (err) {
-      console.error('Failed to open right workspace dock:', err)
-      return false
+      console.error('Failed to ensure terminal session:', err)
+      return null
     }
-  }, [activeProject?.id, activeProject?.path, showRightDock, embeddedSessionId])
+  }, [activeProject?.id, activeProject?.path, embeddedSessionId])
 
   const openRightDockToTab = useCallback(
     async (tab: WorkspaceDockTab) => {
-      const opened = await ensureRightDockOpen()
-      if (opened) {
-        setRightDockTab(tab)
+      if (!activeProject?.id) return
+
+      setShowRightDock(true)
+      setRightDockTab(tab)
+
+      if (tab === 'terminal') {
+        await ensureTerminalSession()
       }
     },
-    [ensureRightDockOpen]
+    [activeProject?.id, ensureTerminalSession]
   )
+
+  const handleRightDockTabChange = useCallback((tab: WorkspaceDockTab) => {
+    setRightDockTab(tab)
+  }, [])
 
   const toggleRightDock = useCallback(async () => {
     if (showRightDock) {
@@ -142,6 +144,11 @@ export function useWorkspaceLayout({ activeProject }: UseWorkspaceLayoutInput) {
     }
 
     if (!activeProject?.id) return
+
+    if (rightDockTab === 'changes') {
+      setShowRightDock(true)
+      return
+    }
 
     try {
       const list = await window.api.terminal.list(activeProject.id)
@@ -155,12 +162,10 @@ export function useWorkspaceLayout({ activeProject }: UseWorkspaceLayoutInput) {
         setEmbeddedSessionId(newSession.id)
         const updatedList = await window.api.terminal.list(activeProject.id)
         setActiveSessionsForSelect(updatedList.filter((s) => s.status === 'active'))
-        setRightDockTab('terminal')
         setShowRightDock(true)
       } else if (activeSessions.length === 1) {
         setEmbeddedSessionId(activeSessions[0].id)
         setActiveSessionsForSelect(activeSessions)
-        setRightDockTab('terminal')
         setShowRightDock(true)
       } else {
         setActiveSessionsForSelect(activeSessions)
@@ -169,7 +174,7 @@ export function useWorkspaceLayout({ activeProject }: UseWorkspaceLayoutInput) {
     } catch (err) {
       console.error('Failed to toggle right workspace dock:', err)
     }
-  }, [showRightDock, activeProject?.id, activeProject?.path, closeRightDock])
+  }, [showRightDock, rightDockTab, activeProject?.id, activeProject?.path, closeRightDock])
 
   const openSessionPicker = useCallback(async () => {
     if (!activeProject?.id) return
@@ -249,7 +254,6 @@ export function useWorkspaceLayout({ activeProject }: UseWorkspaceLayoutInput) {
         const activeSessions = await refreshActiveSessions()
         if (activeSessions.length === 0) {
           setEmbeddedSessionId(null)
-          closeRightDock()
           return
         }
         if (embeddedSessionId === sessionToKill) {
@@ -259,7 +263,7 @@ export function useWorkspaceLayout({ activeProject }: UseWorkspaceLayoutInput) {
         console.error('Failed to kill terminal session:', err)
       }
     },
-    [embeddedSessionId, activeProject?.id, refreshActiveSessions, closeRightDock]
+    [embeddedSessionId, activeProject?.id, refreshActiveSessions]
   )
 
   const renameTerminalSession = useCallback(
@@ -286,7 +290,7 @@ export function useWorkspaceLayout({ activeProject }: UseWorkspaceLayoutInput) {
     showRightDock,
     embeddedSessionId,
     rightDockTab,
-    setRightDockTab,
+    handleRightDockTabChange,
     showSelectModal,
     setShowSelectModal,
     activeSessionsForSelect,

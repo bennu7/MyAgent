@@ -318,7 +318,7 @@ export default function WorkspaceChangesPane({
   }
 
   return (
-    <div className="flex flex-1 flex-col min-h-0 overflow-hidden">
+    <div className="shell-dock-panel flex flex-1 flex-col min-h-0 overflow-hidden">
       <div className="flex items-center justify-between gap-2 px-3 py-2 border-b border-border/50 shrink-0">
         <div className="flex items-center gap-2 min-w-0 text-[11px] text-muted-foreground">
           <div className="flex items-center gap-1.5 min-w-0">

@@ -51,7 +51,7 @@ export default function RightWorkspaceDock({
     setChangesCount(count)
   }, [])
 
-  if (!visible || !sessionId) {
+  if (!visible) {
     return null
   }
 

@@ -40,7 +40,7 @@ export default function AppShell({ onOpenSettings, isSettingsOpen }: Props): Rea
     showRightDock,
     embeddedSessionId,
     rightDockTab,
-    setRightDockTab,
+    handleRightDockTabChange,
     showSelectModal,
     setShowSelectModal,
     activeSessionsForSelect,
@@ -206,7 +206,7 @@ export default function AppShell({ onOpenSettings, isSettingsOpen }: Props): Rea
               sessionId={embeddedSessionId}
               sessions={activeSessionsForSelect}
               activeTab={rightDockTab}
-              onTabChange={setRightDockTab}
+              onTabChange={handleRightDockTabChange}
               onSelectSession={selectTerminalSession}
               onAddTerminal={() => void addTerminalSession()}
               onRenameTerminal={(id, title) => void renameTerminalSession(id, title)}

@@ -136,7 +136,7 @@
     @apply bg-panel;
   }
 
-  body.mac-os .shell-sidebar {
+  body.mac-os[data-transparent-shell='true'] .shell-sidebar {
     background-color: var(--shell-glass);
     -webkit-backdrop-filter: blur(32px) saturate(1.35);
     backdrop-filter: blur(32px) saturate(1.35);
@@ -157,7 +157,7 @@
   }
 
   /* Dock shell stays clear so terminal glass is not double-stacked opaque */
-  body.mac-os .shell-dock {
+  body.mac-os[data-transparent-shell='true'] .shell-dock {
     background-color: transparent;
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
@@ -167,7 +167,17 @@
     @apply bg-panel;
   }
 
-  body.mac-os .shell-dock-header {
+  body.mac-os[data-transparent-shell='true'] .shell-dock-header {
+    background-color: var(--shell-glass);
+    -webkit-backdrop-filter: blur(32px) saturate(1.35);
+    backdrop-filter: blur(32px) saturate(1.35);
+  }
+
+  .shell-dock-panel {
+    @apply bg-panel;
+  }
+
+  body.mac-os[data-transparent-shell='true'] .shell-dock-panel {
     background-color: var(--shell-glass);
     -webkit-backdrop-filter: blur(32px) saturate(1.35);
     backdrop-filter: blur(32px) saturate(1.35);
@@ -177,7 +187,7 @@
     @apply bg-terminal;
   }
 
-  body.mac-os .shell-terminal {
+  body.mac-os[data-transparent-shell='true'] .shell-terminal {
     background-color: var(--shell-glass);
     -webkit-backdrop-filter: blur(32px) saturate(1.35);
     backdrop-filter: blur(32px) saturate(1.35);
@@ -254,11 +264,11 @@
     backdrop-filter: blur(20px) saturate(1.25);
   }
 
-  body.mac-os .shell-terminal .xterm,
-  body.mac-os .shell-terminal .xterm .xterm-viewport,
-  body.mac-os .shell-terminal .xterm .xterm-screen,
-  body.mac-os .shell-terminal .xterm .xterm-rows,
-  body.mac-os .shell-terminal .xterm .xterm-scrollable-element {
+  body.mac-os[data-transparent-shell='true'] .shell-terminal .xterm,
+  body.mac-os[data-transparent-shell='true'] .shell-terminal .xterm .xterm-viewport,
+  body.mac-os[data-transparent-shell='true'] .shell-terminal .xterm .xterm-screen,
+  body.mac-os[data-transparent-shell='true'] .shell-terminal .xterm .xterm-rows,
+  body.mac-os[data-transparent-shell='true'] .shell-terminal .xterm .xterm-scrollable-element {
     background-color: transparent !important;
   }
 }
