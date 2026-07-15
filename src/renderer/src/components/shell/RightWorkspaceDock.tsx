@@ -5,9 +5,9 @@ import TerminalDockSessionTabs from './TerminalDockSessionTabs'
 import { cn } from '@renderer/lib/utils'
 import { useProjectStore } from '@renderer/stores/project-store'
 
-type DockTab = 'changes' | 'terminal'
+export type WorkspaceDockTab = 'changes' | 'terminal'
 
-const DOCK_TABS: { id: DockTab; label: string }[] = [
+const DOCK_TABS: { id: WorkspaceDockTab; label: string }[] = [
   { id: 'changes', label: 'Changes' },
   { id: 'terminal', label: 'Terminal' }
 ]
@@ -21,6 +21,8 @@ interface Props {
   visible: boolean
   sessionId: string | null
   sessions: TerminalSessionRow[]
+  activeTab: WorkspaceDockTab
+  onTabChange: (tab: WorkspaceDockTab) => void
   onSelectSession: (id: string) => void
   onAddTerminal: () => void
   onRenameTerminal: (id: string, title: string) => void
@@ -33,6 +35,8 @@ export default function RightWorkspaceDock({
   visible,
   sessionId,
   sessions,
+  activeTab,
+  onTabChange,
   onSelectSession,
   onAddTerminal,
   onRenameTerminal,
@@ -40,7 +44,6 @@ export default function RightWorkspaceDock({
   onOpenSessionPicker,
   onClose
 }: Props): React.JSX.Element | null {
-  const [activeTab, setActiveTab] = useState<DockTab>('terminal')
   const [changesCount, setChangesCount] = useState(0)
   const activeProject = useProjectStore((s) => s.activeProject)
 
@@ -71,7 +74,7 @@ export default function RightWorkspaceDock({
                   type="button"
                   role="tab"
                   aria-selected={isActive}
-                  onClick={() => setActiveTab(tab.id)}
+                  onClick={() => onTabChange(tab.id)}
                   className={cn(
                     'px-2.5 py-1 rounded-md text-[10px] font-semibold uppercase tracking-wide transition-colors cursor-pointer',
                     isActive

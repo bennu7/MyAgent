@@ -10,6 +10,7 @@ import RightWorkspaceDock from './RightWorkspaceDock'
 import AppStatusBar from './AppStatusBar'
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from '../ui/resizable'
 import { useWorkspaceLayout } from '../../hooks/shell/useWorkspaceLayout'
+import { useGitChangesSync } from '../../hooks/shell/useGitChangesSync'
 import { useChatPanelIpc } from '../../hooks/chat/useChatPanelIpc'
 import {
   clampPanelWidth,
@@ -38,11 +39,14 @@ export default function AppShell({ onOpenSettings, isSettingsOpen }: Props): Rea
   const {
     showRightDock,
     embeddedSessionId,
+    rightDockTab,
+    setRightDockTab,
     showSelectModal,
     setShowSelectModal,
     activeSessionsForSelect,
     rightDockPanelRef,
     toggleRightDock,
+    openRightDockToTab,
     openSessionPicker,
     selectSession,
     selectTerminalSession,
@@ -54,6 +58,7 @@ export default function AppShell({ onOpenSettings, isSettingsOpen }: Props): Rea
     handleRightDockResize
   } = useWorkspaceLayout({ activeProject })
 
+  useGitChangesSync({ projectPath: activeProject?.path })
   useChatPanelIpc({ handleToggleTerminal: toggleRightDock })
 
   const getSidebarOpenWidthPx = useCallback(() => {
@@ -164,6 +169,7 @@ export default function AppShell({ onOpenSettings, isSettingsOpen }: Props): Rea
                   onExpandSidebar={() => void toggleSidebar()}
                   showRightDock={showRightDock}
                   onToggleRightDock={toggleRightDock}
+                  onOpenChangesPanel={() => void openRightDockToTab('changes')}
                 />
               </div>
 
@@ -199,6 +205,8 @@ export default function AppShell({ onOpenSettings, isSettingsOpen }: Props): Rea
               visible={showRightDock}
               sessionId={embeddedSessionId}
               sessions={activeSessionsForSelect}
+              activeTab={rightDockTab}
+              onTabChange={setRightDockTab}
               onSelectSession={selectTerminalSession}
               onAddTerminal={() => void addTerminalSession()}
               onRenameTerminal={(id, title) => void renameTerminalSession(id, title)}

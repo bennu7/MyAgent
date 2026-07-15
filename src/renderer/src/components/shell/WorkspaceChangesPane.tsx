@@ -1,35 +1,22 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { RefreshCw, GitBranch, ChevronRight, Loader2 } from 'lucide-react'
+import {
+  RefreshCw,
+  GitBranch,
+  ChevronRight,
+  Loader2,
+  UnfoldVertical,
+  FoldVertical
+} from 'lucide-react'
 import { cn } from '@renderer/lib/utils'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@renderer/components/ui/tooltip'
 import { renderFileIcon } from '@renderer/lib/file-icons'
 import { truncatePathMiddle } from '@renderer/lib/truncate-path'
+import { mapWithConcurrency } from '@renderer/lib/map-with-concurrency'
+import { useGitChangesStore } from '@renderer/stores/git-changes-store'
+import type { FileDiffState, GitChangeEntry, GitChangeKind } from '@renderer/types/git-changes'
 
-type GitChangeKind =
-  'modified' | 'added' | 'deleted' | 'renamed' | 'untracked' | 'conflict' | 'other'
-
-interface GitChangeEntry {
-  path: string
-  kind: GitChangeKind
-  staged: boolean
-  codes: string
-  insertions: number
-  deletions: number
-}
-
-interface GitChangesSnapshot {
-  branch: string | null
-  changes: GitChangeEntry[]
-  count: number
-  totalInsertions: number
-  totalDeletions: number
-  error?: string
-}
-
-interface FileDiffState {
-  diff: string
-  truncated?: boolean
-  error?: string
-}
+const DIFF_LOAD_CONCURRENCY = 3
+const BULK_LOAD_MIN_VISIBLE_MS = 450
 
 interface Props {
   projectPath: string | undefined
@@ -46,9 +33,6 @@ const KIND_META: Record<GitChangeKind, { label: string; className: string }> = {
   other: { label: '·', className: 'text-muted-foreground' }
 }
 
-/**
- * Renders the relative path as one truncating line so the leading segment is never clipped.
- */
 function ChangeFileLabel({ path }: { path: string }): React.JSX.Element {
   const displayPath = truncatePathMiddle(path, 56)
 
@@ -106,46 +90,46 @@ export default function WorkspaceChangesPane({
   projectPath,
   onCountChange
 }: Props): React.JSX.Element {
-  const [snapshot, setSnapshot] = useState<GitChangesSnapshot | null>(null)
-  const [isLoading, setIsLoading] = useState(false)
-  const [expandedPath, setExpandedPath] = useState<string | null>(null)
-  const [loadingDiffPath, setLoadingDiffPath] = useState<string | null>(null)
+  const snapshot = useGitChangesStore((s) => (s.projectPath === projectPath ? s.snapshot : null))
+  const isLoading = useGitChangesStore((s) => (s.projectPath === projectPath ? s.isLoading : false))
+  const refreshGitChanges = useGitChangesStore((s) => s.refresh)
+
+  const [expandedPaths, setExpandedPaths] = useState<Set<string>>(() => new Set())
+  const [loadingDiffPaths, setLoadingDiffPaths] = useState<Set<string>>(() => new Set())
+  const [diffLoadProgress, setDiffLoadProgress] = useState<{
+    loaded: number
+    total: number
+  } | null>(null)
   const [diffByPath, setDiffByPath] = useState<Record<string, FileDiffState>>({})
   const diffCacheRef = useRef<Record<string, FileDiffState>>({})
 
-  const loadChanges = useCallback(async () => {
-    if (!projectPath) {
-      setSnapshot(null)
-      onCountChange?.(0)
-      return
-    }
+  const resetPanelState = useCallback(() => {
+    setExpandedPaths(new Set())
+    setLoadingDiffPaths(new Set())
+    setDiffLoadProgress(null)
+    diffCacheRef.current = {}
+    setDiffByPath({})
+  }, [])
 
-    setIsLoading(true)
-    try {
-      const result = await window.api.git.changes({ projectPath })
-      setSnapshot(result)
-      onCountChange?.(result.count)
-      setExpandedPath(null)
-      diffCacheRef.current = {}
-      setDiffByPath({})
-    } catch {
-      setSnapshot({
-        branch: null,
-        changes: [],
-        count: 0,
-        totalInsertions: 0,
-        totalDeletions: 0,
-        error: 'Failed to load git changes'
-      })
-      onCountChange?.(0)
-    } finally {
-      setIsLoading(false)
-    }
-  }, [projectPath, onCountChange])
+  const lastReportedCountRef = useRef<number | null>(null)
 
   useEffect(() => {
-    void loadChanges()
-  }, [loadChanges])
+    resetPanelState()
+    lastReportedCountRef.current = null
+  }, [projectPath, resetPanelState])
+
+  useEffect(() => {
+    const count = snapshot?.count ?? 0
+    if (lastReportedCountRef.current === count) return
+    lastReportedCountRef.current = count
+    onCountChange?.(count)
+  }, [snapshot?.count, onCountChange])
+
+  const handleRefresh = useCallback(async () => {
+    if (!projectPath) return
+    resetPanelState()
+    await refreshGitChanges({ projectPath })
+  }, [projectPath, refreshGitChanges, resetPanelState])
 
   const loadFileDiff = useCallback(
     async (change: GitChangeEntry) => {
@@ -157,7 +141,7 @@ export default function WorkspaceChangesPane({
         return
       }
 
-      setLoadingDiffPath(change.path)
+      setLoadingDiffPaths((prev) => new Set(prev).add(change.path))
       try {
         const result = await window.api.git.fileDiff({
           projectPath,
@@ -172,7 +156,11 @@ export default function WorkspaceChangesPane({
         diffCacheRef.current[change.path] = errorState
         setDiffByPath((prev) => ({ ...prev, [change.path]: errorState }))
       } finally {
-        setLoadingDiffPath(null)
+        setLoadingDiffPaths((prev) => {
+          const next = new Set(prev)
+          next.delete(change.path)
+          return next
+        })
       }
     },
     [projectPath]
@@ -180,9 +168,12 @@ export default function WorkspaceChangesPane({
 
   const toggleExpand = useCallback(
     (change: GitChangeEntry) => {
-      setExpandedPath((current) => {
-        const next = current === change.path ? null : change.path
-        if (next) {
+      setExpandedPaths((current) => {
+        const next = new Set(current)
+        if (next.has(change.path)) {
+          next.delete(change.path)
+        } else {
+          next.add(change.path)
           void loadFileDiff(change)
         }
         return next
@@ -190,6 +181,54 @@ export default function WorkspaceChangesPane({
     },
     [loadFileDiff]
   )
+
+  const expandAll = useCallback(async () => {
+    const changes = snapshot?.changes ?? []
+    if (changes.length === 0 || !projectPath) return
+
+    setExpandedPaths(new Set(changes.map((change) => change.path)))
+
+    const pending = changes.filter((change) => !diffCacheRef.current[change.path])
+    if (pending.length === 0) return
+
+    setDiffLoadProgress({ loaded: 0, total: pending.length })
+    const startedAt = Date.now()
+
+    await mapWithConcurrency({
+      items: pending,
+      concurrency: DIFF_LOAD_CONCURRENCY,
+      mapper: async (change) => {
+        await loadFileDiff(change)
+        setDiffLoadProgress((current) =>
+          current ? { ...current, loaded: Math.min(current.loaded + 1, current.total) } : null
+        )
+      }
+    })
+
+    const elapsed = Date.now() - startedAt
+    if (elapsed < BULK_LOAD_MIN_VISIBLE_MS) {
+      await new Promise((resolve) => setTimeout(resolve, BULK_LOAD_MIN_VISIBLE_MS - elapsed))
+    }
+
+    setDiffLoadProgress(null)
+  }, [snapshot?.changes, projectPath, loadFileDiff])
+
+  const collapseAll = useCallback(() => {
+    setExpandedPaths(new Set())
+    setDiffLoadProgress(null)
+  }, [])
+
+  const changeCount = snapshot?.changes.length ?? 0
+  const allExpanded = changeCount > 0 && expandedPaths.size === changeCount
+  const isBulkDiffLoading = diffLoadProgress !== null
+
+  const toggleExpandAll = useCallback(() => {
+    if (allExpanded) {
+      collapseAll()
+    } else {
+      void expandAll()
+    }
+  }, [allExpanded, collapseAll, expandAll])
 
   if (!projectPath) {
     return (
@@ -205,7 +244,7 @@ export default function WorkspaceChangesPane({
         <p className="text-xs text-muted-foreground">{snapshot.error}</p>
         <button
           type="button"
-          onClick={() => void loadChanges()}
+          onClick={() => void handleRefresh()}
           className="px-2.5 py-1 text-[10px] border border-border rounded-md hover:bg-muted/80 text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
         >
           Retry
@@ -232,17 +271,62 @@ export default function WorkspaceChangesPane({
               )}
             </span>
           )}
+          {isBulkDiffLoading && diffLoadProgress && (
+            <span className="shrink-0 flex items-center gap-1.5 rounded-md border border-accent/25 bg-accent/10 px-2 py-0.5 text-[10px] font-medium text-accent tabular-nums animate-in fade-in duration-150">
+              <Loader2 className="size-3 animate-spin" />
+              Diffs {diffLoadProgress.loaded}/{diffLoadProgress.total}
+            </span>
+          )}
         </div>
-        <button
-          type="button"
-          onClick={() => void loadChanges()}
-          disabled={isLoading}
-          className="flex items-center gap-1 px-2 py-1 text-[10px] border border-border/60 rounded-md hover:bg-muted/80 text-muted-foreground hover:text-foreground transition-colors cursor-pointer disabled:opacity-50"
-          aria-label="Refresh changes"
-        >
-          <RefreshCw className={cn('size-3', isLoading && 'animate-spin')} />
-          Refresh
-        </button>
+        <div className="flex items-center gap-1 shrink-0">
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <button
+                type="button"
+                onClick={toggleExpandAll}
+                disabled={isLoading || changeCount === 0 || isBulkDiffLoading}
+                className={cn(
+                  'flex items-center justify-center size-6 rounded-md border transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed',
+                  isBulkDiffLoading
+                    ? 'border-accent/30 bg-accent/10 text-accent'
+                    : 'border-border/60 hover:bg-muted/80 text-muted-foreground hover:text-foreground'
+                )}
+                aria-label={
+                  isBulkDiffLoading
+                    ? 'Loading git change diffs'
+                    : allExpanded
+                      ? 'Collapse git changes'
+                      : 'Expand git changes'
+                }
+              >
+                {isBulkDiffLoading ? (
+                  <Loader2 className="size-3 animate-spin" />
+                ) : allExpanded ? (
+                  <FoldVertical className="size-3" />
+                ) : (
+                  <UnfoldVertical className="size-3" />
+                )}
+              </button>
+            </TooltipTrigger>
+            <TooltipContent side="bottom" className="text-[10px] px-2 py-1">
+              {isBulkDiffLoading && diffLoadProgress
+                ? `Loading diffs ${diffLoadProgress.loaded}/${diffLoadProgress.total}`
+                : allExpanded
+                  ? 'Collapse git changes'
+                  : 'Expand git changes'}
+            </TooltipContent>
+          </Tooltip>
+          <button
+            type="button"
+            onClick={() => void handleRefresh()}
+            disabled={isLoading}
+            className="flex items-center gap-1 px-2 py-1 text-[10px] border border-border/60 rounded-md hover:bg-muted/80 text-muted-foreground hover:text-foreground transition-colors cursor-pointer disabled:opacity-50"
+            aria-label="Refresh changes"
+          >
+            <RefreshCw className={cn('size-3', isLoading && 'animate-spin')} />
+            Refresh
+          </button>
+        </div>
       </div>
 
       <div className="flex-1 overflow-y-auto min-h-0">
@@ -259,9 +343,9 @@ export default function WorkspaceChangesPane({
           <ul className="py-1">
             {snapshot?.changes.map((change) => {
               const meta = KIND_META[change.kind]
-              const isExpanded = expandedPath === change.path
+              const isExpanded = expandedPaths.has(change.path)
               const diffState = diffByPath[change.path]
-              const isDiffLoading = loadingDiffPath === change.path
+              const isDiffLoading = loadingDiffPaths.has(change.path)
 
               return (
                 <li

@@ -1,11 +1,13 @@
 import AgentDropdown from '../dropdowns/AgentDropdown'
 import ModelDropdown from '../dropdowns/ModelDropdown'
 import TokenUsageIndicator from './TokenUsageIndicator'
+import GitChangesBadge from './GitChangesBadge'
 import { useAgents } from '../../hooks/useStores'
 import type { ImageAttachment } from '../../types/chat'
 import { ImageAttachmentStrip } from './ImageAttachmentStrip'
 import { Paperclip } from 'lucide-react'
 import { useChatSessionStore } from '../../stores/chat-session-store'
+import { useGitChangesSummary } from '@renderer/hooks/shell/useGitChangesSummary'
 
 interface SessionTokenBase {
   baseTokens: number
@@ -41,6 +43,7 @@ interface Props {
   onAddFiles: (files: File[]) => void
   attachmentError?: string | null
   projectPath?: string
+  onOpenChangesPanel?: () => void
 }
 
 import { useState, useEffect, useRef, useCallback } from 'react'
@@ -71,7 +74,8 @@ export default function ChatInputBar({
   onPasteImage,
   onAddFiles,
   attachmentError,
-  projectPath
+  projectPath,
+  onOpenChangesPanel
 }: Props): React.JSX.Element {
   const textareaRef = useRef<HTMLTextAreaElement>(null)
   const overlayRef = useRef<HTMLDivElement>(null)
@@ -85,6 +89,8 @@ export default function ChatInputBar({
       overlayRef.current.scrollTop = textareaRef.current.scrollTop
     }
   }, [input])
+
+  const { summary: gitSummary } = useGitChangesSummary(projectPath)
 
   const mentionPicker = useMentionPicker({
     textareaRef,
@@ -368,104 +374,108 @@ export default function ChatInputBar({
         {announcement}
       </div>
 
-      {/* Meta row: AgentDropdown + ModelDropdown + token counter */}
-      <div className="flex items-center gap-1.5 mt-2 relative min-w-0">
-        <button
-          type="button"
-          onClick={handleAttachmentClick}
-          disabled={isLoading || isQueueFull}
-          className="flex items-center justify-center w-7 h-7 rounded-md border border-border/50 bg-background hover:bg-muted text-muted-foreground hover:text-foreground transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
-          title="Lampirkan Gambar"
-        >
-          <Paperclip size={14} />
-        </button>
-        <input
-          ref={fileInputRef}
-          type="file"
-          accept="image/*"
-          multiple
-          className="hidden"
-          onChange={handleFileChange}
-        />
+      {/* Toolbar: mode, model, usage on the left; git status and send on the right */}
+      <div className="flex items-center gap-2 mt-2 relative min-w-0">
+        <div className="flex items-center gap-1.5 min-w-0 flex-1">
+          <button
+            type="button"
+            onClick={handleAttachmentClick}
+            disabled={isLoading || isQueueFull}
+            className="flex items-center justify-center w-7 h-7 rounded-md border border-border/50 bg-background hover:bg-muted text-muted-foreground hover:text-foreground transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed shrink-0"
+            title="Lampirkan Gambar"
+          >
+            <Paperclip size={14} />
+          </button>
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept="image/*"
+            multiple
+            className="hidden"
+            onChange={handleFileChange}
+          />
 
-        <AgentDropdown compact onOpen={() => setOpenDropdown('agent')} />
-        <ModelDropdown compact onOpen={() => setOpenDropdown('model')} />
-        <TokenUsageIndicator
-          modelName={selectedModel}
-          availableModels={availableModels}
-          usage={lastTokenUsage}
-          sessionBase={sessionTokenBase}
-          inputTokens={inputTokenEstimate}
-        />
-        {recommendedTier && (
-          <div className="flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-medium bg-accent/10 border border-accent/20 text-accent-foreground select-none animate-in fade-in zoom-in-95 duration-200">
-            <span>Suggest:</span>
-            <span className="capitalize font-semibold">{recommendedTier}</span>
-            {taskType && (
-              <span className="text-[9px] opacity-70 font-mono">
-                ({taskType.replace('_', ' ')})
-              </span>
-            )}
-          </div>
-        )}
-        <span className="text-[11px] text-muted-foreground ml-auto whitespace-nowrap">
-          {inputTokenEstimate > 0 ? `~${inputTokenEstimate} tokens` : ''}
-        </span>
-
-        {/* Send button */}
-        <button
-          onClick={isCancelMode ? onCancel : () => onSend(undefined, attachments)}
-          disabled={
-            isQueueFull ? true : isCancelMode ? false : !input.trim() && attachments.length === 0
-          }
-          className={`flex items-center justify-center w-7 h-7 rounded-md border border-border/50 shrink-0 transition-colors ${
-            isQueueFull
-              ? 'bg-muted text-muted-foreground cursor-not-allowed'
-              : isCancelMode
-                ? 'bg-destructive text-white cursor-pointer hover:bg-destructive/90'
-                : input.trim() || attachments.length > 0
-                  ? 'bg-accent text-accent-foreground cursor-pointer hover:bg-accent/90'
-                  : 'bg-muted text-muted-foreground cursor-not-allowed'
-          }`}
-          title={
-            isQueueFull
-              ? 'Queue is full'
-              : isCancelMode
-                ? 'Cancel execution'
-                : isLoading
-                  ? 'Queue message'
-                  : 'Send message'
-          }
-        >
-          {isCancelMode ? (
-            <svg
-              width="13"
-              height="13"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth={2.5}
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            >
-              <rect x="3" y="3" width="18" height="18" rx="2" ry="2" />
-            </svg>
-          ) : (
-            <svg
-              width="13"
-              height="13"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth={2.5}
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            >
-              <line x1="22" y1="2" x2="11" y2="13" />
-              <polygon points="22 2 15 22 11 13 2 9 22 2" />
-            </svg>
+          <AgentDropdown compact onOpen={() => setOpenDropdown('agent')} />
+          <ModelDropdown compact onOpen={() => setOpenDropdown('model')} />
+          <TokenUsageIndicator
+            modelName={selectedModel}
+            availableModels={availableModels}
+            usage={lastTokenUsage}
+            sessionBase={sessionTokenBase}
+            inputTokens={inputTokenEstimate}
+          />
+          {recommendedTier && (
+            <div className="hidden sm:flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-medium bg-accent/10 border border-accent/20 text-accent-foreground select-none animate-in fade-in zoom-in-95 duration-200 shrink-0">
+              <span>Suggest:</span>
+              <span className="capitalize font-semibold">{recommendedTier}</span>
+              {taskType && (
+                <span className="text-[9px] opacity-70 font-mono">
+                  ({taskType.replace('_', ' ')})
+                </span>
+              )}
+            </div>
           )}
-        </button>
+        </div>
+
+        <div className="flex items-center gap-1.5 shrink-0">
+          {gitSummary && onOpenChangesPanel && (
+            <GitChangesBadge summary={gitSummary} onClick={onOpenChangesPanel} />
+          )}
+
+          <button
+            onClick={isCancelMode ? onCancel : () => onSend(undefined, attachments)}
+            disabled={
+              isQueueFull ? true : isCancelMode ? false : !input.trim() && attachments.length === 0
+            }
+            className={`flex items-center justify-center w-7 h-7 rounded-md border border-border/50 shrink-0 transition-colors ${
+              isQueueFull
+                ? 'bg-muted text-muted-foreground cursor-not-allowed'
+                : isCancelMode
+                  ? 'bg-destructive text-white cursor-pointer hover:bg-destructive/90'
+                  : input.trim() || attachments.length > 0
+                    ? 'bg-accent text-accent-foreground cursor-pointer hover:bg-accent/90'
+                    : 'bg-muted text-muted-foreground cursor-not-allowed'
+            }`}
+            title={
+              isQueueFull
+                ? 'Queue is full'
+                : isCancelMode
+                  ? 'Cancel execution'
+                  : isLoading
+                    ? 'Queue message'
+                    : 'Send message'
+            }
+          >
+            {isCancelMode ? (
+              <svg
+                width="13"
+                height="13"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth={2.5}
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              >
+                <rect x="3" y="3" width="18" height="18" rx="2" ry="2" />
+              </svg>
+            ) : (
+              <svg
+                width="13"
+                height="13"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth={2.5}
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              >
+                <line x1="22" y1="2" x2="11" y2="13" />
+                <polygon points="22 2 15 22 11 13 2 9 22 2" />
+              </svg>
+            )}
+          </button>
+        </div>
       </div>
     </div>
   )

@@ -1,5 +1,6 @@
 import { useState, useEffect, useLayoutEffect, useRef, useCallback } from 'react'
 import type { PanelImperativeHandle } from 'react-resizable-panels'
+import type { WorkspaceDockTab } from '../../components/shell/RightWorkspaceDock'
 import {
   clampPanelWidth,
   RIGHT_DOCK_DEFAULT_PX,
@@ -26,6 +27,7 @@ interface UseWorkspaceLayoutInput {
 export function useWorkspaceLayout({ activeProject }: UseWorkspaceLayoutInput) {
   const [showRightDock, setShowRightDock] = useState(false)
   const [embeddedSessionId, setEmbeddedSessionId] = useState<string | null>(null)
+  const [rightDockTab, setRightDockTab] = useState<WorkspaceDockTab>('terminal')
   const [showSelectModal, setShowSelectModal] = useState(false)
   const [activeSessionsForSelect, setActiveSessionsForSelect] = useState<TerminalSessionRow[]>([])
 
@@ -53,6 +55,7 @@ export function useWorkspaceLayout({ activeProject }: UseWorkspaceLayoutInput) {
     }
     setShowRightDock(false)
     setEmbeddedSessionId(null)
+    setRightDockTab('terminal')
   }, [])
 
   const openRightDock = useCallback(() => {
@@ -70,6 +73,7 @@ export function useWorkspaceLayout({ activeProject }: UseWorkspaceLayoutInput) {
     rightDockPanelRef.current?.collapse()
     setShowRightDock(false)
     setEmbeddedSessionId(null)
+    setRightDockTab('terminal')
     lastRightDockWidthRef.current = RIGHT_DOCK_DEFAULT_PX
   }, [activeProject?.id])
 
@@ -78,6 +82,58 @@ export function useWorkspaceLayout({ activeProject }: UseWorkspaceLayoutInput) {
       void openRightDock()
     }
   }, [showRightDock, embeddedSessionId, openRightDock])
+
+  /**
+   * Ensures the right dock is open with an embedded terminal session.
+   * Picks the current session when possible, otherwise the first active session.
+   */
+  const ensureRightDockOpen = useCallback(async (): Promise<boolean> => {
+    if (!activeProject?.id) return false
+
+    if (showRightDock && embeddedSessionId) {
+      return true
+    }
+
+    try {
+      const list = await window.api.terminal.list(activeProject.id)
+      const activeSessions = list.filter((s) => s.status === 'active')
+
+      let sessionId = embeddedSessionId
+      if (!sessionId || !activeSessions.some((session) => session.id === sessionId)) {
+        if (activeSessions.length === 0) {
+          const newSession = await window.api.terminal.spawn({
+            projectId: activeProject.id,
+            cwd: activeProject.path
+          })
+          sessionId = newSession.id
+          const updatedList = await window.api.terminal.list(activeProject.id)
+          setActiveSessionsForSelect(updatedList.filter((s) => s.status === 'active'))
+        } else {
+          sessionId = activeSessions[0].id
+          setActiveSessionsForSelect(activeSessions)
+        }
+      } else {
+        setActiveSessionsForSelect(activeSessions)
+      }
+
+      setEmbeddedSessionId(sessionId)
+      setShowRightDock(true)
+      return true
+    } catch (err) {
+      console.error('Failed to open right workspace dock:', err)
+      return false
+    }
+  }, [activeProject?.id, activeProject?.path, showRightDock, embeddedSessionId])
+
+  const openRightDockToTab = useCallback(
+    async (tab: WorkspaceDockTab) => {
+      const opened = await ensureRightDockOpen()
+      if (opened) {
+        setRightDockTab(tab)
+      }
+    },
+    [ensureRightDockOpen]
+  )
 
   const toggleRightDock = useCallback(async () => {
     if (showRightDock) {
@@ -99,10 +155,12 @@ export function useWorkspaceLayout({ activeProject }: UseWorkspaceLayoutInput) {
         setEmbeddedSessionId(newSession.id)
         const updatedList = await window.api.terminal.list(activeProject.id)
         setActiveSessionsForSelect(updatedList.filter((s) => s.status === 'active'))
+        setRightDockTab('terminal')
         setShowRightDock(true)
       } else if (activeSessions.length === 1) {
         setEmbeddedSessionId(activeSessions[0].id)
         setActiveSessionsForSelect(activeSessions)
+        setRightDockTab('terminal')
         setShowRightDock(true)
       } else {
         setActiveSessionsForSelect(activeSessions)
@@ -127,6 +185,7 @@ export function useWorkspaceLayout({ activeProject }: UseWorkspaceLayoutInput) {
 
   const selectSession = useCallback((sessionId: string) => {
     setEmbeddedSessionId(sessionId)
+    setRightDockTab('terminal')
     setShowRightDock(true)
     setShowSelectModal(false)
   }, [])
@@ -226,11 +285,14 @@ export function useWorkspaceLayout({ activeProject }: UseWorkspaceLayoutInput) {
   return {
     showRightDock,
     embeddedSessionId,
+    rightDockTab,
+    setRightDockTab,
     showSelectModal,
     setShowSelectModal,
     activeSessionsForSelect,
     rightDockPanelRef,
     toggleRightDock,
+    openRightDockToTab,
     openSessionPicker,
     selectSession,
     selectTerminalSession,

@@ -31,6 +31,7 @@ interface Props {
   onExpandSidebar: () => void
   showRightDock: boolean
   onToggleRightDock: () => void
+  onOpenChangesPanel: () => void
 }
 
 export default function ChatPanel({
@@ -39,7 +40,8 @@ export default function ChatPanel({
   isSidebarCollapsed,
   onExpandSidebar,
   showRightDock,
-  onToggleRightDock
+  onToggleRightDock,
+  onOpenChangesPanel
 }: Props): React.JSX.Element {
   const [isScrolled, setIsScrolled] = useState(false)
   const isNearBottomRef = React.useRef(true)
@@ -451,6 +453,7 @@ export default function ChatPanel({
                 onAddFiles={addFiles}
                 attachmentError={attachmentError}
                 projectPath={activeProject?.path}
+                onOpenChangesPanel={onOpenChangesPanel}
               />
             </div>
           </div>
