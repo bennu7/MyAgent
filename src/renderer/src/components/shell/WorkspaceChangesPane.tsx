@@ -5,13 +5,7 @@ import { renderFileIcon } from '@renderer/lib/file-icons'
 import { truncatePathMiddle } from '@renderer/lib/truncate-path'
 
 type GitChangeKind =
-  | 'modified'
-  | 'added'
-  | 'deleted'
-  | 'renamed'
-  | 'untracked'
-  | 'conflict'
-  | 'other'
+  'modified' | 'added' | 'deleted' | 'renamed' | 'untracked' | 'conflict' | 'other'
 
 interface GitChangeEntry {
   path: string
@@ -52,16 +46,20 @@ const KIND_META: Record<GitChangeKind, { label: string; className: string }> = {
   other: { label: '·', className: 'text-muted-foreground' }
 }
 
-function splitFilePath(path: string): { name: string; parent: string | null } {
-  const normalized = path.replace(/\\/g, '/')
-  const slashIndex = normalized.lastIndexOf('/')
-  if (slashIndex === -1) {
-    return { name: path, parent: null }
-  }
-  return {
-    name: normalized.slice(slashIndex + 1),
-    parent: normalized.slice(0, slashIndex)
-  }
+/**
+ * Renders the relative path as one truncating line so the leading segment is never clipped.
+ */
+function ChangeFileLabel({ path }: { path: string }): React.JSX.Element {
+  const displayPath = truncatePathMiddle(path, 56)
+
+  return (
+    <span
+      className="relative z-10 flex-1 min-w-0 truncate font-mono text-[11px] font-medium text-foreground/90 pl-0.5"
+      title={path}
+    >
+      {displayPath}
+    </span>
+  )
 }
 
 function DiffPreview({ content }: { content: string }): React.JSX.Element {
@@ -164,7 +162,8 @@ export default function WorkspaceChangesPane({
         const result = await window.api.git.fileDiff({
           projectPath,
           path: change.path,
-          kind: change.kind
+          kind: change.kind,
+          staged: change.staged
         })
         diffCacheRef.current[change.path] = result
         setDiffByPath((prev) => ({ ...prev, [change.path]: result }))
@@ -260,7 +259,6 @@ export default function WorkspaceChangesPane({
           <ul className="py-1">
             {snapshot?.changes.map((change) => {
               const meta = KIND_META[change.kind]
-              const { name, parent } = splitFilePath(change.path)
               const isExpanded = expandedPath === change.path
               const diffState = diffByPath[change.path]
               const isDiffLoading = loadingDiffPath === change.path
@@ -273,7 +271,7 @@ export default function WorkspaceChangesPane({
                   <button
                     type="button"
                     onClick={() => toggleExpand(change)}
-                    className="w-full flex items-center gap-2 px-3 py-1.5 text-[11px] hover:bg-muted/40 transition-colors cursor-pointer text-left"
+                    className="w-full flex items-center gap-1.5 px-3 py-1.5 text-[11px] hover:bg-muted/40 transition-colors cursor-pointer text-left min-w-0"
                     aria-expanded={isExpanded}
                   >
                     <ChevronRight
@@ -290,30 +288,25 @@ export default function WorkspaceChangesPane({
                     >
                       {meta.label}
                     </span>
-                    <span className="shrink-0 flex items-center opacity-90">
+                    <span className="relative z-0 flex size-4 shrink-0 items-center justify-center overflow-hidden opacity-90">
                       {renderFileIcon({
                         path: change.path,
                         isFolder: false,
-                        className: 'w-3.5 h-3.5'
+                        className: 'size-3.5'
                       })}
                     </span>
-                    <span className="flex-1 min-w-0 flex items-baseline gap-1.5 overflow-hidden">
-                      <span className="truncate font-mono font-medium text-foreground/90">
-                        {name}
-                      </span>
-                      {parent && (
-                        <span
-                          className="truncate text-[10px] text-muted-foreground"
-                          title={change.path}
-                        >
-                          {truncatePathMiddle(parent, 28)}
-                        </span>
-                      )}
-                    </span>
-                    <LineCountBadge insertions={change.insertions} deletions={change.deletions} />
-                    {change.staged && (
-                      <span className="shrink-0 text-[9px] uppercase tracking-wide text-muted-foreground border border-border/60 rounded px-1 py-0.5">
-                        staged
+                    <ChangeFileLabel path={change.path} />
+                    {(change.insertions > 0 || change.deletions > 0 || change.staged) && (
+                      <span className="shrink-0 flex items-center gap-1.5">
+                        <LineCountBadge
+                          insertions={change.insertions}
+                          deletions={change.deletions}
+                        />
+                        {change.staged && (
+                          <span className="text-[9px] uppercase tracking-wide text-muted-foreground border border-border/60 rounded px-1 py-0.5">
+                            staged
+                          </span>
+                        )}
                       </span>
                     )}
                   </button>
@@ -327,7 +320,7 @@ export default function WorkspaceChangesPane({
                         </div>
                       ) : diffState?.error ? (
                         <p className="py-2 text-[10px] text-destructive">{diffState.error}</p>
-                      ) : diffState?.diff ? (
+                      ) : diffState?.diff && diffState.diff !== 'No diff available' ? (
                         <DiffPreview content={diffState.diff} />
                       ) : (
                         <p className="py-2 text-[10px] text-muted-foreground">No diff available</p>

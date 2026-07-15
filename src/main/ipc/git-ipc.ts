@@ -1,6 +1,7 @@
 import { execFile } from 'child_process'
 import { promisify } from 'util'
 import { ipcMain } from 'electron'
+import { parsePorcelainLine, type GitChangeKind } from './git-porcelain'
 
 const execFileAsync = promisify(execFile)
 
@@ -8,14 +9,7 @@ const GIT_STATUS_BUFFER_BYTES = 1024 * 1024
 const GIT_DIFF_BUFFER_BYTES = 5 * 1024 * 1024
 const GIT_DIFF_TRUNCATE_BYTES = 50_000
 
-export type GitChangeKind =
-  | 'modified'
-  | 'added'
-  | 'deleted'
-  | 'renamed'
-  | 'untracked'
-  | 'conflict'
-  | 'other'
+export type { GitChangeKind }
 
 export interface GitChangeEntry {
   path: string
@@ -44,43 +38,6 @@ export interface GitFileDiffResult {
 interface LineStats {
   insertions: number
   deletions: number
-}
-
-function classifyPorcelainCodes(indexStatus: string, workTreeStatus: string): GitChangeKind {
-  const combined = `${indexStatus}${workTreeStatus}`
-  if (combined.includes('?')) return 'untracked'
-  if (combined.includes('U') || combined === 'AA' || combined === 'DD') return 'conflict'
-  if (indexStatus === 'A' || workTreeStatus === 'A') return 'added'
-  if (indexStatus === 'D' || workTreeStatus === 'D') return 'deleted'
-  if (indexStatus === 'R' || workTreeStatus === 'R' || combined.includes('R')) return 'renamed'
-  if (indexStatus === 'M' || workTreeStatus === 'M') return 'modified'
-  return 'other'
-}
-
-function parsePorcelainLine(line: string): GitChangeEntry | null {
-  if (line.length < 4) return null
-
-  const indexStatus = line[0] ?? ' '
-  const workTreeStatus = line[1] ?? ' '
-  let path = line.slice(3).trim()
-
-  if (path.includes(' -> ')) {
-    path = path.split(' -> ').pop()?.trim() ?? path
-  }
-
-  if (!path) return null
-
-  const staged = indexStatus !== ' ' && indexStatus !== '?'
-  const kind = classifyPorcelainCodes(indexStatus, workTreeStatus)
-
-  return {
-    path,
-    kind,
-    staged,
-    codes: `${indexStatus}${workTreeStatus}`.trim() || '??',
-    insertions: 0,
-    deletions: 0
-  }
 }
 
 /**
@@ -253,27 +210,55 @@ function truncateDiffOutput(output: string): { diff: string; truncated?: boolean
   }
 }
 
+function buildFileDiffArgSets({
+  path,
+  kind,
+  staged = false
+}: {
+  path: string
+  kind: GitChangeKind
+  staged?: boolean
+}): string[][] {
+  if (kind === 'untracked') {
+    return [['diff', '--no-index', '--no-color', '--', '/dev/null', path]]
+  }
+
+  const forceText = /\.lockb?$/i.test(path) ? ['--text'] : []
+  const noColor = ['--no-color']
+  const headScope = ['diff', 'HEAD', ...noColor, ...forceText, '--', path]
+  const stagedScope = ['diff', '--cached', ...noColor, ...forceText, '--', path]
+  const unstagedScope = ['diff', ...noColor, ...forceText, '--', path]
+
+  return staged ? [stagedScope, headScope, unstagedScope] : [headScope, unstagedScope, stagedScope]
+}
+
 /**
  * Loads a per-file patch lazily when the user expands a row in the Changes panel.
- * Uses HEAD scope so staged and unstaged edits appear in one view.
+ * Tries HEAD, staged, and unstaged scopes so lockfiles and staged-only edits still render.
  */
 export async function queryGitFileDiff({
   projectPath,
   path,
-  kind
+  kind,
+  staged = false
 }: {
   projectPath: string
   path: string
   kind: GitChangeKind
+  staged?: boolean
 }): Promise<GitFileDiffResult> {
   try {
-    const stdout =
-      kind === 'untracked'
-        ? await runGitDiff(['diff', '--no-index', '--', '/dev/null', path], projectPath)
-        : await runGitDiff(['diff', 'HEAD', '--', path], projectPath)
+    const argSets = buildFileDiffArgSets({ path, kind, staged })
 
-    const { diff, truncated } = truncateDiffOutput(stdout)
-    return { diff, truncated }
+    for (const args of argSets) {
+      const stdout = await runGitDiff(args, projectPath)
+      if (stdout.trim()) {
+        const { diff, truncated } = truncateDiffOutput(stdout)
+        return { diff, truncated }
+      }
+    }
+
+    return { diff: 'No diff available' }
   } catch {
     return { diff: '', error: 'Failed to load file diff' }
   }
@@ -309,7 +294,15 @@ export async function queryGitChanges(projectPath: string): Promise<GitChangesSn
       .trim()
       .split('\n')
       .filter(Boolean)
-      .map(parsePorcelainLine)
+      .map((line) => {
+        const parsed = parsePorcelainLine(line)
+        if (!parsed) return null
+        return {
+          ...parsed,
+          insertions: 0,
+          deletions: 0
+        } satisfies GitChangeEntry
+      })
       .filter((entry): entry is GitChangeEntry => entry !== null)
 
     const changes = mergeChangeEntries(porcelainChanges, untrackedFiles)
@@ -360,13 +353,18 @@ export function registerGitIpcHandlers(): void {
     'git:file-diff',
     async (
       _,
-      { projectPath, path, kind }: { projectPath: string; path: string; kind: GitChangeKind }
+      {
+        projectPath,
+        path,
+        kind,
+        staged
+      }: { projectPath: string; path: string; kind: GitChangeKind; staged?: boolean }
     ) => {
       if (!projectPath || !path) {
         return { diff: '', error: 'Project path and file path are required' }
       }
 
-      return queryGitFileDiff({ projectPath, path, kind })
+      return queryGitFileDiff({ projectPath, path, kind, staged })
     }
   )
 }

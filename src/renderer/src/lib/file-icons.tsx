@@ -213,15 +213,15 @@ export function renderFileIcon({
   if (deviconClass) {
     return (
       <i
-        className={`${deviconClass} colored shrink-0 flex items-center justify-center`}
+        className={`${deviconClass} colored shrink-0 inline-flex items-center justify-center overflow-hidden ${className}`}
         style={{
-          width: '14px',
-          height: '14px',
-          fontSize: '14px',
+          width: '0.875rem',
+          height: '0.875rem',
+          fontSize: '0.875rem',
           lineHeight: '1',
-          display: 'inline-flex',
           verticalAlign: 'middle'
         }}
+        aria-hidden="true"
       />
     )
   }
