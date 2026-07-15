@@ -12,36 +12,69 @@ function isMacGlassShell(): boolean {
   )
 }
 
+function isLightTheme(): boolean {
+  return document.documentElement.dataset.theme === 'light'
+}
+
 function getThemeColors(): Record<string, string> {
   const style = getComputedStyle(document.documentElement)
-  const opaqueBg = style.getPropertyValue('--terminal-background').trim() || 'hsl(240 10% 4%)'
+  const light = isLightTheme()
+  const opaqueBg =
+    style.getPropertyValue('--terminal-background').trim() ||
+    (light ? 'hsl(37 18% 94%)' : 'hsl(240 10% 4%)')
   const bg = isMacGlassShell() ? 'transparent' : opaqueBg
-  const fg = style.getPropertyValue('--terminal-foreground').trim() || 'hsl(0 0% 90%)'
+  const fg =
+    style.getPropertyValue('--terminal-foreground').trim() ||
+    (light ? 'hsl(30 15% 12%)' : 'hsl(0 0% 90%)')
   const cursor = style.getPropertyValue('--accent').trim() || 'hsl(160 84% 39%)'
 
-  return {
-    background: bg,
-    foreground: fg,
-    cursor: cursor,
-    cursorAccent: isMacGlassShell() ? opaqueBg : bg,
-    selectionBackground: 'rgba(255, 255, 255, 0.15)',
-    black: '#000000',
-    red: '#ef4444',
-    green: '#10b981',
-    yellow: '#f59e0b',
-    blue: '#3b82f6',
-    magenta: '#ec4899',
-    cyan: '#06b6d4',
-    white: '#ffffff',
-    brightBlack: '#6b7280',
-    brightRed: '#f87171',
-    brightGreen: '#34d399',
-    brightYellow: '#fbbf24',
-    brightBlue: '#60a5fa',
-    brightMagenta: '#f472b6',
-    brightCyan: '#22d3ee',
-    brightWhite: '#ffffff'
-  }
+  return light
+    ? {
+        background: bg,
+        foreground: fg,
+        cursor,
+        cursorAccent: isMacGlassShell() ? opaqueBg : bg,
+        selectionBackground: 'rgba(0, 0, 0, 0.12)',
+        black: '#1f2937',
+        red: '#dc2626',
+        green: '#059669',
+        yellow: '#d97706',
+        blue: '#2563eb',
+        magenta: '#db2777',
+        cyan: '#0891b2',
+        white: '#374151',
+        brightBlack: '#6b7280',
+        brightRed: '#ef4444',
+        brightGreen: '#10b981',
+        brightYellow: '#f59e0b',
+        brightBlue: '#3b82f6',
+        brightMagenta: '#ec4899',
+        brightCyan: '#06b6d4',
+        brightWhite: '#111827'
+      }
+    : {
+        background: bg,
+        foreground: fg,
+        cursor,
+        cursorAccent: isMacGlassShell() ? opaqueBg : bg,
+        selectionBackground: 'rgba(255, 255, 255, 0.15)',
+        black: '#000000',
+        red: '#ef4444',
+        green: '#10b981',
+        yellow: '#f59e0b',
+        blue: '#3b82f6',
+        magenta: '#ec4899',
+        cyan: '#06b6d4',
+        white: '#e5e7eb',
+        brightBlack: '#6b7280',
+        brightRed: '#f87171',
+        brightGreen: '#34d399',
+        brightYellow: '#fbbf24',
+        brightBlue: '#60a5fa',
+        brightMagenta: '#f472b6',
+        brightCyan: '#22d3ee',
+        brightWhite: '#f9fafb'
+      }
 }
 
 interface UseXtermResult {

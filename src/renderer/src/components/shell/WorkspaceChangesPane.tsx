@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   RefreshCw,
   GitBranch,
@@ -12,6 +12,11 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@renderer/components/ui
 import { renderFileIcon } from '@renderer/lib/file-icons'
 import { truncatePathMiddle } from '@renderer/lib/truncate-path'
 import { mapWithConcurrency } from '@renderer/lib/map-with-concurrency'
+import {
+  formatChangedLineSummary,
+  parseUnifiedDiff,
+  type ParsedDiffLine
+} from '@renderer/lib/parse-unified-diff'
 import { useGitChangesStore } from '@renderer/stores/git-changes-store'
 import type { FileDiffState, GitChangeEntry, GitChangeKind } from '@renderer/types/git-changes'
 
@@ -46,26 +51,85 @@ function ChangeFileLabel({ path }: { path: string }): React.JSX.Element {
   )
 }
 
-function DiffPreview({ content }: { content: string }): React.JSX.Element {
-  const lines = content.split('\n')
+function DiffGutterCell({
+  value,
+  tone = 'muted'
+}: {
+  value: number | null
+  tone?: 'muted' | 'add' | 'delete'
+}): React.JSX.Element {
+  return (
+    <span
+      className={cn(
+        'w-9 shrink-0 pr-1.5 text-right tabular-nums select-none border-r border-border/40',
+        tone === 'add' && 'text-green-600/75',
+        tone === 'delete' && 'text-red-600/75',
+        tone === 'muted' && 'text-muted-foreground/55'
+      )}
+    >
+      {value ?? ''}
+    </span>
+  )
+}
+
+function DiffLineRow({ line }: { line: ParsedDiffLine }): React.JSX.Element {
+  if (line.kind === 'meta') {
+    return (
+      <div className="px-2 py-px whitespace-pre text-muted-foreground min-w-0">{line.content}</div>
+    )
+  }
+
+  if (line.kind === 'hunk') {
+    return (
+      <div className="flex min-w-0 bg-blue-500/6 text-blue-600">
+        <DiffGutterCell value={null} />
+        <DiffGutterCell value={null} />
+        <span className="flex-1 pl-2 py-px whitespace-pre min-w-0">{line.content}</span>
+      </div>
+    )
+  }
 
   return (
-    <pre className="text-[10px] leading-relaxed font-mono overflow-x-auto p-2.5 bg-code/40 rounded-md border border-code-border max-h-64 overflow-y-auto">
-      {lines.map((line, index) => (
-        <div
-          key={`${index}-${line.slice(0, 8)}`}
-          className={cn(
-            'whitespace-pre',
-            line.startsWith('+') && !line.startsWith('+++') && 'text-green-500 bg-green-500/5',
-            line.startsWith('-') && !line.startsWith('---') && 'text-red-500 bg-red-500/5',
-            line.startsWith('@@') && 'text-blue-400',
-            (line.startsWith('diff ') || line.startsWith('index ')) && 'text-muted-foreground'
-          )}
-        >
-          {line || ' '}
-        </div>
+    <div
+      className={cn(
+        'flex min-w-0',
+        line.kind === 'add' && 'bg-green-500/8',
+        line.kind === 'delete' && 'bg-red-500/8'
+      )}
+    >
+      <DiffGutterCell
+        value={line.oldLineNumber}
+        tone={line.kind === 'delete' ? 'delete' : 'muted'}
+      />
+      <DiffGutterCell value={line.newLineNumber} tone={line.kind === 'add' ? 'add' : 'muted'} />
+      <span
+        className={cn(
+          'flex-1 pl-2 py-px whitespace-pre min-w-0',
+          line.kind === 'add' && 'text-green-600',
+          line.kind === 'delete' && 'text-red-600',
+          line.kind === 'context' && 'text-foreground/85'
+        )}
+      >
+        {line.content || ' '}
+      </span>
+    </div>
+  )
+}
+
+function DiffPreview({ content }: { content: string }): React.JSX.Element {
+  const parsedLines = useMemo(() => parseUnifiedDiff(content), [content])
+
+  return (
+    <div className="text-[10px] leading-relaxed font-mono overflow-x-auto rounded-md border border-border/70 bg-muted/30 text-foreground/85 max-h-64 overflow-y-auto">
+      <div className="sticky top-0 z-10 flex border-b border-border/60 bg-muted/55 backdrop-blur-sm text-[9px] uppercase tracking-wide text-muted-foreground">
+        <span className="w-9 shrink-0 pr-1.5 text-right border-r border-border/40">Old</span>
+        <span className="w-9 shrink-0 pr-1.5 text-right border-r border-border/40">New</span>
+        <span className="flex-1 pl-2 py-1">Line</span>
+      </div>
+      {parsedLines.map((line, index) => (
+        <DiffLineRow key={`${index}-${line.kind}-${line.content.slice(0, 12)}`} line={line} />
       ))}
-    </pre>
+    </div>
   )
 }
 
@@ -346,6 +410,10 @@ export default function WorkspaceChangesPane({
               const isExpanded = expandedPaths.has(change.path)
               const diffState = diffByPath[change.path]
               const isDiffLoading = loadingDiffPaths.has(change.path)
+              const changedLineSummary =
+                diffState?.diff && diffState.diff !== 'No diff available'
+                  ? formatChangedLineSummary(parseUnifiedDiff(diffState.diff))
+                  : null
 
               return (
                 <li
@@ -380,8 +448,19 @@ export default function WorkspaceChangesPane({
                       })}
                     </span>
                     <ChangeFileLabel path={change.path} />
-                    {(change.insertions > 0 || change.deletions > 0 || change.staged) && (
+                    {(change.insertions > 0 ||
+                      change.deletions > 0 ||
+                      change.staged ||
+                      changedLineSummary) && (
                       <span className="shrink-0 flex items-center gap-1.5">
+                        {changedLineSummary && (
+                          <span
+                            className="font-mono text-[9px] tabular-nums text-blue-600/90"
+                            title={`Changed lines: ${changedLineSummary}`}
+                          >
+                            {changedLineSummary}
+                          </span>
+                        )}
                         <LineCountBadge
                           insertions={change.insertions}
                           deletions={change.deletions}

@@ -49,8 +49,8 @@
   --code-foreground: hsl(0 0% 95%);
   --code-border: hsl(240 4% 16%);
 
-  --terminal-background: hsl(240 10% 4%);
-  --terminal-foreground: hsl(0 0% 90%);
+  --terminal-background: hsl(37 18% 94%);
+  --terminal-foreground: hsl(30 15% 12%);
 
   --artifact-background: hsl(37 18% 94%);
   --artifact-foreground: hsl(30 15% 12%);
@@ -71,7 +71,7 @@
   --shell-glass: hsl(37 20% 93% / 0.38);
   --shell-chrome-glass: hsl(37 20% 93% / 0.2);
   --dock-glass: hsl(37 18% 94% / 0.3);
-  --terminal-glass: hsl(240 10% 4% / 0.1);
+  --terminal-glass: hsl(37 18% 94% / 0.55);
 
   --radius: 0.75rem;
   --radius-xl: 1rem;
