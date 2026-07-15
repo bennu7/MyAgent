@@ -58,7 +58,7 @@ export default function AppShell({ onOpenSettings, isSettingsOpen }: Props): Rea
     handleRightDockResize
   } = useWorkspaceLayout({ activeProject })
 
-  useGitChangesSync({ projectPath: activeProject?.path })
+  useGitChangesSync({ projectPath: activeProject?.path, isDockOpen: showRightDock })
   useChatPanelIpc({ handleToggleTerminal: toggleRightDock })
 
   const getSidebarOpenWidthPx = useCallback(() => {

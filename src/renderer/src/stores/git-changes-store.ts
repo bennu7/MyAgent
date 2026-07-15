@@ -1,5 +1,11 @@
 import { create } from 'zustand'
-import type { GitChangesBadgeSummary, GitChangesSnapshot } from '@renderer/types/git-changes'
+import { getDiffCacheKey, pruneDiffCacheMap } from '@renderer/lib/git-diff-cache'
+import type {
+  FileDiffState,
+  GitChangeEntry,
+  GitChangesBadgeSummary,
+  GitChangesSnapshot
+} from '@renderer/types/git-changes'
 
 interface RefreshGitChangesInput {
   projectPath: string
@@ -9,11 +15,19 @@ interface GitChangesState {
   projectPath: string | null
   snapshot: GitChangesSnapshot | null
   badgeSummary: GitChangesBadgeSummary | null
+  diffCacheByProject: Record<string, Record<string, FileDiffState>>
   /** True only while loading the first snapshot for the active project */
   isLoading: boolean
   /** True during background refresh while a cached snapshot stays visible */
   isRefreshing: boolean
   refresh: (input: RefreshGitChangesInput) => Promise<GitChangesSnapshot | null>
+  getCachedFileDiff: (projectPath: string, change: GitChangeEntry) => FileDiffState | undefined
+  setCachedFileDiff: (input: {
+    projectPath: string
+    change: GitChangeEntry
+    diff: FileDiffState
+  }) => void
+  clearFileDiffCache: (projectPath: string) => void
   setProjectPath: (projectPath: string | null) => void
   clear: () => void
 }
@@ -45,8 +59,37 @@ export const useGitChangesStore = create<GitChangesState>((set, get) => ({
   projectPath: null,
   snapshot: null,
   badgeSummary: null,
+  diffCacheByProject: {},
   isLoading: false,
   isRefreshing: false,
+
+  getCachedFileDiff: (projectPath, change) => {
+    const cache = get().diffCacheByProject[projectPath]
+    if (!cache) return undefined
+    return cache[getDiffCacheKey(change)]
+  },
+
+  setCachedFileDiff: ({ projectPath, change, diff }) => {
+    const key = getDiffCacheKey(change)
+    set((state) => ({
+      diffCacheByProject: {
+        ...state.diffCacheByProject,
+        [projectPath]: {
+          ...state.diffCacheByProject[projectPath],
+          [key]: diff
+        }
+      }
+    }))
+  },
+
+  clearFileDiffCache: (projectPath) => {
+    set((state) => {
+      if (!state.diffCacheByProject[projectPath]) return state
+      const next = { ...state.diffCacheByProject }
+      delete next[projectPath]
+      return { diffCacheByProject: next }
+    })
+  },
 
   setProjectPath: (projectPath) => {
     if (get().projectPath === projectPath) return
@@ -65,6 +108,7 @@ export const useGitChangesStore = create<GitChangesState>((set, get) => ({
       projectPath: null,
       snapshot: null,
       badgeSummary: null,
+      diffCacheByProject: {},
       isLoading: false,
       isRefreshing: false
     })
@@ -94,9 +138,18 @@ export const useGitChangesStore = create<GitChangesState>((set, get) => ({
       try {
         const result = await window.api.git.changes({ projectPath })
         if (get().projectPath === projectPath) {
+          const prunedDiffCache = pruneDiffCacheMap(
+            get().diffCacheByProject[projectPath] ?? {},
+            result.changes
+          )
+
           set({
             snapshot: result,
             badgeSummary: deriveBadgeSummary(projectPath, result),
+            diffCacheByProject: {
+              ...get().diffCacheByProject,
+              [projectPath]: prunedDiffCache
+            },
             isLoading: false,
             isRefreshing: false
           })

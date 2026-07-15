@@ -3,12 +3,26 @@ import {
   RefreshCw,
   GitBranch,
   ChevronRight,
+  ChevronDown,
   Loader2,
   UnfoldVertical,
   FoldVertical
 } from 'lucide-react'
 import { cn } from '@renderer/lib/utils'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@renderer/components/ui/tooltip'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger
+} from '@renderer/components/ui/dropdown-menu'
+import {
+  readStoredChangesEditorId,
+  resolveChangesEditorId,
+  writeStoredChangesEditorId,
+  type ChangesExternalEditorOption
+} from '@renderer/lib/changes-external-editor'
+import { renderExternalEditorIcon } from '@renderer/lib/external-editor-icons'
 import { renderFileIcon } from '@renderer/lib/file-icons'
 import { truncatePathMiddle } from '@renderer/lib/truncate-path'
 import { mapWithConcurrency } from '@renderer/lib/map-with-concurrency'
@@ -18,6 +32,63 @@ import type { FileDiffState, GitChangeEntry, GitChangeKind } from '@renderer/typ
 
 const DIFF_LOAD_CONCURRENCY = 3
 const BULK_LOAD_MIN_VISIBLE_MS = 450
+
+function ChangesEditorPicker({
+  editors,
+  selectedEditorId,
+  onSelectEditor
+}: {
+  editors: ChangesExternalEditorOption[]
+  selectedEditorId: string | null
+  onSelectEditor: (editorId: string) => void
+}): React.JSX.Element | null {
+  if (editors.length === 0) return null
+
+  const selectedEditor = editors.find((editor) => editor.id === selectedEditorId) ?? editors[0]
+
+  if (editors.length === 1) {
+    return (
+      <span
+        className="flex max-w-[8.5rem] items-center gap-1 truncate px-1.5 text-[10px] text-muted-foreground"
+        title={selectedEditor.label}
+      >
+        {renderExternalEditorIcon({ editorId: selectedEditor.id })}
+        <span className="truncate">{selectedEditor.label}</span>
+      </span>
+    )
+  }
+
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <button
+          type="button"
+          className="flex max-w-[8.5rem] items-center gap-1 rounded-md border border-border/60 px-1.5 py-1 text-[10px] text-muted-foreground transition-colors hover:bg-muted/80 hover:text-foreground cursor-pointer"
+          aria-label="Select external editor"
+        >
+          {renderExternalEditorIcon({ editorId: selectedEditor.id })}
+          <span className="truncate">{selectedEditor.label}</span>
+          <ChevronDown className="size-3 shrink-0 opacity-70" />
+        </button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="min-w-[10rem]">
+        {editors.map((editor) => (
+          <DropdownMenuItem
+            key={editor.id}
+            className={cn(
+              'flex items-center gap-2 text-xs cursor-pointer',
+              editor.id === selectedEditor.id && 'bg-accent/10 text-accent-foreground'
+            )}
+            onClick={() => onSelectEditor(editor.id)}
+          >
+            {renderExternalEditorIcon({ editorId: editor.id })}
+            <span className="truncate">{editor.label}</span>
+          </DropdownMenuItem>
+        ))}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  )
+}
 
 interface Props {
   projectPath: string | undefined
@@ -49,26 +120,58 @@ function ChangeFileLabel({ path }: { path: string }): React.JSX.Element {
 
 function DiffGutterCell({
   value,
-  tone = 'muted'
+  tone = 'muted',
+  onOpenLine
 }: {
   value: number | null
   tone?: 'muted' | 'add' | 'delete'
+  onOpenLine?: (lineNumber: number) => void
 }): React.JSX.Element {
+  const isClickable = value !== null && onOpenLine !== undefined
+
+  if (!isClickable) {
+    return (
+      <span
+        className={cn(
+          'w-9 shrink-0 pr-1.5 text-right tabular-nums select-none border-r border-border/40',
+          tone === 'add' && 'text-green-600/75',
+          tone === 'delete' && 'text-red-600/75',
+          tone === 'muted' && 'text-muted-foreground/55'
+        )}
+      >
+        {value ?? ''}
+      </span>
+    )
+  }
+
   return (
-    <span
+    <button
+      type="button"
+      onClick={(event) => {
+        event.stopPropagation()
+        onOpenLine(value)
+      }}
+      title={`Open at line ${value}`}
+      aria-label={`Open file at line ${value}`}
       className={cn(
-        'w-9 shrink-0 pr-1.5 text-right tabular-nums select-none border-r border-border/40',
-        tone === 'add' && 'text-green-600/75',
-        tone === 'delete' && 'text-red-600/75',
-        tone === 'muted' && 'text-muted-foreground/55'
+        'w-9 shrink-0 pr-1.5 text-right tabular-nums select-none border-r border-border/40 cursor-pointer transition-colors hover:underline hover:text-accent focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring/60',
+        tone === 'add' && 'text-green-600/75 hover:text-green-600',
+        tone === 'delete' && 'text-red-600/75 hover:text-red-600',
+        tone === 'muted' && 'text-muted-foreground/55 hover:text-foreground'
       )}
     >
-      {value ?? ''}
-    </span>
+      {value}
+    </button>
   )
 }
 
-function DiffLineRow({ line }: { line: ParsedDiffLine }): React.JSX.Element {
+function DiffLineRow({
+  line,
+  onOpenLine
+}: {
+  line: ParsedDiffLine
+  onOpenLine?: (lineNumber: number) => void
+}): React.JSX.Element {
   if (line.kind === 'meta') {
     return (
       <div className="px-2 py-px whitespace-pre text-muted-foreground min-w-0">{line.content}</div>
@@ -96,8 +199,13 @@ function DiffLineRow({ line }: { line: ParsedDiffLine }): React.JSX.Element {
       <DiffGutterCell
         value={line.oldLineNumber}
         tone={line.kind === 'delete' ? 'delete' : 'muted'}
+        onOpenLine={onOpenLine}
       />
-      <DiffGutterCell value={line.newLineNumber} tone={line.kind === 'add' ? 'add' : 'muted'} />
+      <DiffGutterCell
+        value={line.newLineNumber}
+        tone={line.kind === 'add' ? 'add' : 'muted'}
+        onOpenLine={onOpenLine}
+      />
       <span
         className={cn(
           'flex-1 pl-2 py-px whitespace-pre min-w-0',
@@ -112,7 +220,13 @@ function DiffLineRow({ line }: { line: ParsedDiffLine }): React.JSX.Element {
   )
 }
 
-function DiffPreview({ parsedLines }: { parsedLines: ParsedDiffLine[] }): React.JSX.Element {
+function DiffPreview({
+  parsedLines,
+  onOpenLine
+}: {
+  parsedLines: ParsedDiffLine[]
+  onOpenLine?: (lineNumber: number) => void
+}): React.JSX.Element {
   return (
     <div className="text-[10px] leading-relaxed font-mono overflow-x-auto rounded-md border border-border/70 bg-muted/30 text-foreground/85 max-h-64 overflow-y-auto">
       <div className="sticky top-0 z-10 flex border-b border-border/60 bg-muted/55 backdrop-blur-sm text-[9px] uppercase tracking-wide text-muted-foreground">
@@ -121,7 +235,11 @@ function DiffPreview({ parsedLines }: { parsedLines: ParsedDiffLine[] }): React.
         <span className="flex-1 pl-2 py-1">Line</span>
       </div>
       {parsedLines.map((line, index) => (
-        <DiffLineRow key={`${index}-${line.kind}-${line.content.slice(0, 12)}`} line={line} />
+        <DiffLineRow
+          key={`${index}-${line.kind}-${line.content.slice(0, 12)}`}
+          line={line}
+          onOpenLine={onOpenLine}
+        />
       ))}
     </div>
   )
@@ -154,6 +272,8 @@ export default function WorkspaceChangesPane({
     s.projectPath === projectPath ? s.isRefreshing : false
   )
   const refreshGitChanges = useGitChangesStore((s) => s.refresh)
+  const getCachedFileDiff = useGitChangesStore((s) => s.getCachedFileDiff)
+  const setCachedFileDiff = useGitChangesStore((s) => s.setCachedFileDiff)
 
   const isInitialLoading = isLoading && !snapshot
 
@@ -164,22 +284,82 @@ export default function WorkspaceChangesPane({
     total: number
   } | null>(null)
   const [diffByPath, setDiffByPath] = useState<Record<string, FileDiffState>>({})
-  const diffCacheRef = useRef<Record<string, FileDiffState>>({})
-
-  const resetPanelState = useCallback(() => {
-    setExpandedPaths(new Set())
-    setLoadingDiffPaths(new Set())
-    setDiffLoadProgress(null)
-    diffCacheRef.current = {}
-    setDiffByPath({})
-  }, [])
+  const [detectedEditors, setDetectedEditors] = useState<ChangesExternalEditorOption[]>([])
+  const [selectedEditorId, setSelectedEditorId] = useState<string | null>(null)
 
   const lastReportedCountRef = useRef<number | null>(null)
 
   useEffect(() => {
-    resetPanelState()
+    setExpandedPaths(new Set())
+    setLoadingDiffPaths(new Set())
+    setDiffLoadProgress(null)
+    setDiffByPath({})
     lastReportedCountRef.current = null
-  }, [projectPath, resetPanelState])
+  }, [projectPath])
+
+  useEffect(() => {
+    let cancelled = false
+
+    const loadEditors = async (): Promise<void> => {
+      try {
+        const result = await window.api.workspace.listEditors()
+        if (cancelled || !result.success) return
+
+        const editors = result.editors.map((editor) => ({
+          id: editor.id,
+          label: editor.label
+        }))
+
+        setDetectedEditors(editors)
+        setSelectedEditorId(
+          resolveChangesEditorId({
+            editors,
+            defaultEditorId: result.defaultEditorId,
+            storedEditorId: readStoredChangesEditorId()
+          })
+        )
+      } catch (err) {
+        console.warn('Failed to detect external editors:', err)
+      }
+    }
+
+    void loadEditors()
+
+    return () => {
+      cancelled = true
+    }
+  }, [projectPath])
+
+  useEffect(() => {
+    if (!projectPath || !snapshot?.changes) return
+
+    const changesByPath = new Map(snapshot.changes.map((change) => [change.path, change]))
+
+    setExpandedPaths((current) => {
+      const next = new Set([...current].filter((path) => changesByPath.has(path)))
+      return next.size === current.size ? current : next
+    })
+
+    setDiffByPath((current) => {
+      if (Object.keys(current).length === 0) return current
+
+      const next: Record<string, FileDiffState> = {}
+      for (const [path, _state] of Object.entries(current)) {
+        const change = changesByPath.get(path)
+        if (!change) continue
+
+        const cached = getCachedFileDiff(projectPath, change)
+        if (cached) {
+          next[path] = cached
+        }
+      }
+
+      return Object.keys(next).length === Object.keys(current).length &&
+        Object.entries(next).every(([path, state]) => current[path] === state)
+        ? current
+        : next
+    })
+  }, [snapshot, projectPath, getCachedFileDiff])
 
   useEffect(() => {
     const count = snapshot?.count ?? 0
@@ -190,15 +370,14 @@ export default function WorkspaceChangesPane({
 
   const handleRefresh = useCallback(async () => {
     if (!projectPath) return
-    resetPanelState()
     await refreshGitChanges({ projectPath })
-  }, [projectPath, refreshGitChanges, resetPanelState])
+  }, [projectPath, refreshGitChanges])
 
   const loadFileDiff = useCallback(
     async (change: GitChangeEntry) => {
       if (!projectPath) return
 
-      const cached = diffCacheRef.current[change.path]
+      const cached = getCachedFileDiff(projectPath, change)
       if (cached) {
         setDiffByPath((prev) => ({ ...prev, [change.path]: cached }))
         return
@@ -213,11 +392,11 @@ export default function WorkspaceChangesPane({
           staged: change.staged
         })
         const parsed = buildParsedFileDiff(result)
-        diffCacheRef.current[change.path] = parsed
+        setCachedFileDiff({ projectPath, change, diff: parsed })
         setDiffByPath((prev) => ({ ...prev, [change.path]: parsed }))
       } catch {
         const errorState = buildParsedFileDiff({ diff: '', error: 'Failed to load diff' })
-        diffCacheRef.current[change.path] = errorState
+        setCachedFileDiff({ projectPath, change, diff: errorState })
         setDiffByPath((prev) => ({ ...prev, [change.path]: errorState }))
       } finally {
         setLoadingDiffPaths((prev) => {
@@ -227,7 +406,7 @@ export default function WorkspaceChangesPane({
         })
       }
     },
-    [projectPath]
+    [projectPath, getCachedFileDiff, setCachedFileDiff]
   )
 
   const toggleExpand = useCallback(
@@ -252,7 +431,7 @@ export default function WorkspaceChangesPane({
 
     setExpandedPaths(new Set(changes.map((change) => change.path)))
 
-    const pending = changes.filter((change) => !diffCacheRef.current[change.path])
+    const pending = changes.filter((change) => !getCachedFileDiff(projectPath, change))
     if (pending.length === 0) return
 
     setDiffLoadProgress({ loaded: 0, total: pending.length })
@@ -275,7 +454,7 @@ export default function WorkspaceChangesPane({
     }
 
     setDiffLoadProgress(null)
-  }, [snapshot?.changes, projectPath, loadFileDiff])
+  }, [snapshot?.changes, projectPath, loadFileDiff, getCachedFileDiff])
 
   const collapseAll = useCallback(() => {
     setExpandedPaths(new Set())
@@ -293,6 +472,32 @@ export default function WorkspaceChangesPane({
       void expandAll()
     }
   }, [allExpanded, collapseAll, expandAll])
+
+  const handleSelectEditor = useCallback((editorId: string) => {
+    setSelectedEditorId(editorId)
+    writeStoredChangesEditorId(editorId)
+  }, [])
+
+  const openFileAtLine = useCallback(
+    async (relativePath: string, lineNumber: number) => {
+      if (!projectPath || lineNumber <= 0) return
+
+      try {
+        const result = await window.api.workspace.openFile({
+          projectPath,
+          relativePath,
+          line: lineNumber,
+          editorId: selectedEditorId ?? undefined
+        })
+        if (!result.success) {
+          console.warn('Failed to open file at line:', result.error)
+        }
+      } catch (err) {
+        console.warn('Failed to open file at line:', err)
+      }
+    },
+    [projectPath, selectedEditorId]
+  )
 
   if (!projectPath) {
     return (
@@ -343,6 +548,11 @@ export default function WorkspaceChangesPane({
           )}
         </div>
         <div className="flex items-center gap-1 shrink-0">
+          <ChangesEditorPicker
+            editors={detectedEditors}
+            selectedEditorId={selectedEditorId}
+            onSelectEditor={handleSelectEditor}
+          />
           <Tooltip>
             <TooltipTrigger asChild>
               <button
@@ -481,7 +691,10 @@ export default function WorkspaceChangesPane({
                       ) : diffState?.error ? (
                         <p className="py-2 text-[10px] text-destructive">{diffState.error}</p>
                       ) : diffState?.diff && diffState.diff !== 'No diff available' ? (
-                        <DiffPreview parsedLines={diffState.parsedLines} />
+                        <DiffPreview
+                          parsedLines={diffState.parsedLines}
+                          onOpenLine={(lineNumber) => void openFileAtLine(change.path, lineNumber)}
+                        />
                       ) : (
                         <p className="py-2 text-[10px] text-muted-foreground">No diff available</p>
                       )}
