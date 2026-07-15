@@ -9,7 +9,7 @@ describe('parsePorcelainLine', () => {
       path: 'src/main.tsx',
       kind: 'modified',
       staged: true,
-      codes: 'M'
+      codes: 'M '
     })
   })
 
@@ -20,7 +20,7 @@ describe('parsePorcelainLine', () => {
       path: 'bun.lock',
       kind: 'modified',
       staged: true,
-      codes: 'M'
+      codes: 'M '
     })
   })
 
@@ -31,7 +31,7 @@ describe('parsePorcelainLine', () => {
       path: 'src/main.tsx',
       kind: 'modified',
       staged: false,
-      codes: 'M'
+      codes: ' M'
     })
   })
 

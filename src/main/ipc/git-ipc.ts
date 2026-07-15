@@ -1,6 +1,7 @@
 import { execFile } from 'child_process'
 import { promisify } from 'util'
 import { ipcMain } from 'electron'
+import { buildFileDiffArgs, buildFileDiffFallbackArgs } from './git-file-diff-scope'
 import { parsePorcelainLine, type GitChangeKind } from './git-porcelain'
 
 const execFileAsync = promisify(execFile)
@@ -210,47 +211,31 @@ function truncateDiffOutput(output: string): { diff: string; truncated?: boolean
   }
 }
 
-function buildFileDiffArgSets({
-  path,
-  kind,
-  staged = false
-}: {
-  path: string
-  kind: GitChangeKind
-  staged?: boolean
-}): string[][] {
-  if (kind === 'untracked') {
-    return [['diff', '--no-index', '--no-color', '--', '/dev/null', path]]
-  }
-
-  const forceText = /\.lockb?$/i.test(path) ? ['--text'] : []
-  const noColor = ['--no-color']
-  const headScope = ['diff', 'HEAD', ...noColor, ...forceText, '--', path]
-  const stagedScope = ['diff', '--cached', ...noColor, ...forceText, '--', path]
-  const unstagedScope = ['diff', ...noColor, ...forceText, '--', path]
-
-  return staged ? [stagedScope, headScope, unstagedScope] : [headScope, unstagedScope, stagedScope]
-}
-
 /**
  * Loads a per-file patch lazily when the user expands a row in the Changes panel.
- * Tries HEAD, staged, and unstaged scopes so lockfiles and staged-only edits still render.
+ * Uses porcelain XY codes to pick one git diff scope, with a single HEAD fallback
+ * when the primary scope returns an empty patch.
  */
 export async function queryGitFileDiff({
   projectPath,
   path,
   kind,
+  codes = '',
   staged = false
 }: {
   projectPath: string
   path: string
   kind: GitChangeKind
+  codes?: string
   staged?: boolean
 }): Promise<GitFileDiffResult> {
   try {
-    const argSets = buildFileDiffArgSets({ path, kind, staged })
+    const scopeInput = { path, kind, codes, staged }
+    const attempts = [buildFileDiffArgs(scopeInput), buildFileDiffFallbackArgs(scopeInput)].filter(
+      (args): args is string[] => args !== null
+    )
 
-    for (const args of argSets) {
+    for (const args of attempts) {
       const stdout = await runGitDiff(args, projectPath)
       if (stdout.trim()) {
         const { diff, truncated } = truncateDiffOutput(stdout)
@@ -357,14 +342,21 @@ export function registerGitIpcHandlers(): void {
         projectPath,
         path,
         kind,
+        codes,
         staged
-      }: { projectPath: string; path: string; kind: GitChangeKind; staged?: boolean }
+      }: {
+        projectPath: string
+        path: string
+        kind: GitChangeKind
+        codes?: string
+        staged?: boolean
+      }
     ) => {
       if (!projectPath || !path) {
         return { diff: '', error: 'Project path and file path are required' }
       }
 
-      return queryGitFileDiff({ projectPath, path, kind, staged })
+      return queryGitFileDiff({ projectPath, path, kind, codes, staged })
     }
   )
 }

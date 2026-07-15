@@ -95,14 +95,18 @@ interface Props {
   onCountChange?: (count: number) => void
 }
 
-const KIND_META: Record<GitChangeKind, { label: string; className: string }> = {
-  modified: { label: 'M', className: 'text-amber-500' },
-  added: { label: 'A', className: 'text-green-500' },
-  deleted: { label: 'D', className: 'text-red-500' },
-  renamed: { label: 'R', className: 'text-blue-500' },
-  untracked: { label: '?', className: 'text-muted-foreground' },
-  conflict: { label: '!', className: 'text-destructive' },
-  other: { label: '·', className: 'text-muted-foreground' }
+const KIND_META: Record<GitChangeKind, { label: string; className: string; title: string }> = {
+  modified: { label: 'M', className: 'text-amber-500', title: 'Modified' },
+  added: { label: 'A', className: 'text-green-500', title: 'Added (staged)' },
+  deleted: { label: 'D', className: 'text-red-500', title: 'Deleted' },
+  renamed: { label: 'R', className: 'text-blue-500', title: 'Renamed' },
+  untracked: {
+    label: 'N',
+    className: 'text-green-500',
+    title: 'New file (untracked)'
+  },
+  conflict: { label: '!', className: 'text-destructive', title: 'Merge conflict' },
+  other: { label: '·', className: 'text-muted-foreground', title: 'Changed' }
 }
 
 function ChangeFileLabel({ path }: { path: string }): React.JSX.Element {
@@ -389,6 +393,7 @@ export default function WorkspaceChangesPane({
           projectPath,
           path: change.path,
           kind: change.kind,
+          codes: change.codes,
           staged: change.staged
         })
         const parsed = buildParsedFileDiff(result)
@@ -640,6 +645,7 @@ export default function WorkspaceChangesPane({
                       )}
                     />
                     <span
+                      title={meta.title}
                       className={cn(
                         'w-4 shrink-0 text-center font-mono font-semibold text-[10px]',
                         meta.className
@@ -691,12 +697,27 @@ export default function WorkspaceChangesPane({
                       ) : diffState?.error ? (
                         <p className="py-2 text-[10px] text-destructive">{diffState.error}</p>
                       ) : diffState?.diff && diffState.diff !== 'No diff available' ? (
-                        <DiffPreview
-                          parsedLines={diffState.parsedLines}
-                          onOpenLine={(lineNumber) => void openFileAtLine(change.path, lineNumber)}
-                        />
+                        <>
+                          {change.kind === 'deleted' && (
+                            <p className="mb-1.5 text-[9px] text-muted-foreground">
+                              File deleted — open in editor is unavailable
+                            </p>
+                          )}
+                          <DiffPreview
+                            parsedLines={diffState.parsedLines}
+                            onOpenLine={
+                              change.kind === 'deleted'
+                                ? undefined
+                                : (lineNumber) => void openFileAtLine(change.path, lineNumber)
+                            }
+                          />
+                        </>
                       ) : (
-                        <p className="py-2 text-[10px] text-muted-foreground">No diff available</p>
+                        <p className="py-2 text-[10px] text-muted-foreground">
+                          {change.kind === 'deleted'
+                            ? 'File deleted — no diff content available'
+                            : 'No diff available'}
+                        </p>
                       )}
                       {diffState?.truncated && (
                         <p className="mt-1 text-[9px] text-muted-foreground">

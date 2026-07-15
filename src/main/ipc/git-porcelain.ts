@@ -51,6 +51,7 @@ export function parsePorcelainLine(line: string): ParsedPorcelainEntry | null {
     path,
     kind,
     staged,
-    codes: `${indexStatus}${workTreeStatus}`.trim() || '??'
+    // Keep both XY characters so staged-only (`M `) and unstaged-only (` M`) stay distinct.
+    codes: indexStatus === '?' && workTreeStatus === '?' ? '??' : `${indexStatus}${workTreeStatus}`
   }
 }

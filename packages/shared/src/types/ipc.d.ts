@@ -738,6 +738,7 @@ export interface IpcApi {
       projectPath: string
       path: string
       kind: 'modified' | 'added' | 'deleted' | 'renamed' | 'untracked' | 'conflict' | 'other'
+      codes?: string
       staged?: boolean
     }) => Promise<{
       diff: string

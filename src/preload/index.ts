@@ -331,6 +331,7 @@ const api = {
       projectPath: string
       path: string
       kind: 'modified' | 'added' | 'deleted' | 'renamed' | 'untracked' | 'conflict' | 'other'
+      codes?: string
       staged?: boolean
     }) => ipcRenderer.invoke('git:file-diff', params)
   },
