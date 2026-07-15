@@ -138,3 +138,42 @@ export function formatChangedLineSummary(lines: ParsedDiffLine[]): string | null
 
   return ranges.map((range) => `L${range}`).join(', ')
 }
+
+export interface ParsedFileDiffInput {
+  diff: string
+  truncated?: boolean
+  error?: string
+}
+
+export interface ParsedFileDiffResult {
+  diff: string
+  parsedLines: ParsedDiffLine[]
+  lineSummary: string | null
+  truncated?: boolean
+  error?: string
+}
+
+/**
+ * Parses a raw git patch once and returns render-ready diff metadata.
+ */
+export function buildParsedFileDiff({
+  diff,
+  truncated,
+  error
+}: ParsedFileDiffInput): ParsedFileDiffResult {
+  if (error) {
+    return { diff, error, parsedLines: [], lineSummary: null }
+  }
+
+  if (!diff || diff === 'No diff available') {
+    return { diff, parsedLines: [], lineSummary: null, truncated }
+  }
+
+  const parsedLines = parseUnifiedDiff(diff)
+  return {
+    diff,
+    parsedLines,
+    lineSummary: formatChangedLineSummary(parsedLines),
+    truncated
+  }
+}

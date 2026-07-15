@@ -9,7 +9,10 @@ interface GitChangesState {
   projectPath: string | null
   snapshot: GitChangesSnapshot | null
   badgeSummary: GitChangesBadgeSummary | null
+  /** True only while loading the first snapshot for the active project */
   isLoading: boolean
+  /** True during background refresh while a cached snapshot stays visible */
+  isRefreshing: boolean
   refresh: (input: RefreshGitChangesInput) => Promise<GitChangesSnapshot | null>
   setProjectPath: (projectPath: string | null) => void
   clear: () => void
@@ -43,6 +46,7 @@ export const useGitChangesStore = create<GitChangesState>((set, get) => ({
   snapshot: null,
   badgeSummary: null,
   isLoading: false,
+  isRefreshing: false,
 
   setProjectPath: (projectPath) => {
     if (get().projectPath === projectPath) return
@@ -51,17 +55,24 @@ export const useGitChangesStore = create<GitChangesState>((set, get) => ({
       projectPath,
       snapshot: null,
       badgeSummary: null,
-      isLoading: false
+      isLoading: false,
+      isRefreshing: false
     })
   },
 
   clear: () => {
-    set({ projectPath: null, snapshot: null, badgeSummary: null, isLoading: false })
+    set({
+      projectPath: null,
+      snapshot: null,
+      badgeSummary: null,
+      isLoading: false,
+      isRefreshing: false
+    })
   },
 
   refresh: async ({ projectPath }) => {
     if (!projectPath) {
-      set({ snapshot: null, badgeSummary: null, isLoading: false })
+      set({ snapshot: null, badgeSummary: null, isLoading: false, isRefreshing: false })
       return null
     }
 
@@ -69,7 +80,14 @@ export const useGitChangesStore = create<GitChangesState>((set, get) => ({
       return inflightRefresh
     }
 
-    set({ projectPath, isLoading: true })
+    const hasCachedSnapshot =
+      get().projectPath === projectPath && get().snapshot !== null && !get().snapshot?.error
+
+    set({
+      projectPath,
+      isLoading: hasCachedSnapshot ? false : true,
+      isRefreshing: hasCachedSnapshot
+    })
 
     inflightProjectPath = projectPath
     inflightRefresh = (async () => {
@@ -79,7 +97,8 @@ export const useGitChangesStore = create<GitChangesState>((set, get) => ({
           set({
             snapshot: result,
             badgeSummary: deriveBadgeSummary(projectPath, result),
-            isLoading: false
+            isLoading: false,
+            isRefreshing: false
           })
         }
         return result
@@ -96,7 +115,8 @@ export const useGitChangesStore = create<GitChangesState>((set, get) => ({
           set({
             snapshot: fallback,
             badgeSummary: null,
-            isLoading: false
+            isLoading: false,
+            isRefreshing: false
           })
         }
         return fallback

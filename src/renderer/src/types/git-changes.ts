@@ -1,3 +1,5 @@
+import type { ParsedDiffLine } from '@renderer/lib/parse-unified-diff'
+
 export type GitChangeKind =
   'modified' | 'added' | 'deleted' | 'renamed' | 'untracked' | 'conflict' | 'other'
 
@@ -28,6 +30,8 @@ export interface GitChangesBadgeSummary {
 
 export interface FileDiffState {
   diff: string
+  parsedLines: ParsedDiffLine[]
+  lineSummary: string | null
   truncated?: boolean
   error?: string
 }

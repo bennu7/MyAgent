@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   RefreshCw,
   GitBranch,
@@ -12,11 +12,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@renderer/components/ui
 import { renderFileIcon } from '@renderer/lib/file-icons'
 import { truncatePathMiddle } from '@renderer/lib/truncate-path'
 import { mapWithConcurrency } from '@renderer/lib/map-with-concurrency'
-import {
-  formatChangedLineSummary,
-  parseUnifiedDiff,
-  type ParsedDiffLine
-} from '@renderer/lib/parse-unified-diff'
+import { buildParsedFileDiff, type ParsedDiffLine } from '@renderer/lib/parse-unified-diff'
 import { useGitChangesStore } from '@renderer/stores/git-changes-store'
 import type { FileDiffState, GitChangeEntry, GitChangeKind } from '@renderer/types/git-changes'
 
@@ -116,9 +112,7 @@ function DiffLineRow({ line }: { line: ParsedDiffLine }): React.JSX.Element {
   )
 }
 
-function DiffPreview({ content }: { content: string }): React.JSX.Element {
-  const parsedLines = useMemo(() => parseUnifiedDiff(content), [content])
-
+function DiffPreview({ parsedLines }: { parsedLines: ParsedDiffLine[] }): React.JSX.Element {
   return (
     <div className="text-[10px] leading-relaxed font-mono overflow-x-auto rounded-md border border-border/70 bg-muted/30 text-foreground/85 max-h-64 overflow-y-auto">
       <div className="sticky top-0 z-10 flex border-b border-border/60 bg-muted/55 backdrop-blur-sm text-[9px] uppercase tracking-wide text-muted-foreground">
@@ -156,7 +150,12 @@ export default function WorkspaceChangesPane({
 }: Props): React.JSX.Element {
   const snapshot = useGitChangesStore((s) => (s.projectPath === projectPath ? s.snapshot : null))
   const isLoading = useGitChangesStore((s) => (s.projectPath === projectPath ? s.isLoading : false))
+  const isRefreshing = useGitChangesStore((s) =>
+    s.projectPath === projectPath ? s.isRefreshing : false
+  )
   const refreshGitChanges = useGitChangesStore((s) => s.refresh)
+
+  const isInitialLoading = isLoading && !snapshot
 
   const [expandedPaths, setExpandedPaths] = useState<Set<string>>(() => new Set())
   const [loadingDiffPaths, setLoadingDiffPaths] = useState<Set<string>>(() => new Set())
@@ -213,10 +212,11 @@ export default function WorkspaceChangesPane({
           kind: change.kind,
           staged: change.staged
         })
-        diffCacheRef.current[change.path] = result
-        setDiffByPath((prev) => ({ ...prev, [change.path]: result }))
+        const parsed = buildParsedFileDiff(result)
+        diffCacheRef.current[change.path] = parsed
+        setDiffByPath((prev) => ({ ...prev, [change.path]: parsed }))
       } catch {
-        const errorState: FileDiffState = { diff: '', error: 'Failed to load diff' }
+        const errorState = buildParsedFileDiff({ diff: '', error: 'Failed to load diff' })
         diffCacheRef.current[change.path] = errorState
         setDiffByPath((prev) => ({ ...prev, [change.path]: errorState }))
       } finally {
@@ -348,7 +348,7 @@ export default function WorkspaceChangesPane({
               <button
                 type="button"
                 onClick={toggleExpandAll}
-                disabled={isLoading || changeCount === 0 || isBulkDiffLoading}
+                disabled={isInitialLoading || changeCount === 0 || isBulkDiffLoading}
                 className={cn(
                   'flex items-center justify-center size-6 rounded-md border transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed',
                   isBulkDiffLoading
@@ -383,18 +383,18 @@ export default function WorkspaceChangesPane({
           <button
             type="button"
             onClick={() => void handleRefresh()}
-            disabled={isLoading}
+            disabled={isInitialLoading}
             className="flex items-center gap-1 px-2 py-1 text-[10px] border border-border/60 rounded-md hover:bg-muted/80 text-muted-foreground hover:text-foreground transition-colors cursor-pointer disabled:opacity-50"
             aria-label="Refresh changes"
           >
-            <RefreshCw className={cn('size-3', isLoading && 'animate-spin')} />
+            <RefreshCw className={cn('size-3', isRefreshing && 'animate-spin')} />
             Refresh
           </button>
         </div>
       </div>
 
       <div className="flex-1 overflow-y-auto min-h-0">
-        {isLoading && !snapshot ? (
+        {isInitialLoading ? (
           <div className="flex items-center justify-center py-8 text-xs text-muted-foreground">
             Loading changes…
           </div>
@@ -410,10 +410,7 @@ export default function WorkspaceChangesPane({
               const isExpanded = expandedPaths.has(change.path)
               const diffState = diffByPath[change.path]
               const isDiffLoading = loadingDiffPaths.has(change.path)
-              const changedLineSummary =
-                diffState?.diff && diffState.diff !== 'No diff available'
-                  ? formatChangedLineSummary(parseUnifiedDiff(diffState.diff))
-                  : null
+              const changedLineSummary = diffState?.lineSummary ?? null
 
               return (
                 <li
@@ -484,7 +481,7 @@ export default function WorkspaceChangesPane({
                       ) : diffState?.error ? (
                         <p className="py-2 text-[10px] text-destructive">{diffState.error}</p>
                       ) : diffState?.diff && diffState.diff !== 'No diff available' ? (
-                        <DiffPreview content={diffState.diff} />
+                        <DiffPreview parsedLines={diffState.parsedLines} />
                       ) : (
                         <p className="py-2 text-[10px] text-muted-foreground">No diff available</p>
                       )}

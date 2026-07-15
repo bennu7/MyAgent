@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest'
-import { formatChangedLineSummary, parseUnifiedDiff } from '../parse-unified-diff'
+import {
+  buildParsedFileDiff,
+  formatChangedLineSummary,
+  parseUnifiedDiff
+} from '../parse-unified-diff'
 
 describe('parseUnifiedDiff', () => {
   it('assigns old/new line numbers inside hunks', () => {
@@ -38,6 +42,17 @@ describe('parseUnifiedDiff', () => {
       oldLineNumber: null,
       newLineNumber: 12
     })
+  })
+})
+
+describe('buildParsedFileDiff', () => {
+  it('parses diff once and returns line summary metadata', () => {
+    const result = buildParsedFileDiff({
+      diff: ['@@ -1,2 +1,3 @@', '-a', '+b', '+c'].join('\n')
+    })
+
+    expect(result.parsedLines.some((line) => line.kind === 'add')).toBe(true)
+    expect(result.lineSummary).toBe('L1–2')
   })
 })
 
