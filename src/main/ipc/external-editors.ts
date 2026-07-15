@@ -2,6 +2,7 @@ import { shell } from 'electron'
 import { execFile } from 'child_process'
 import { promisify } from 'util'
 import { realpath } from 'fs/promises'
+import { resolveEffectivePath } from '../env/effective-path'
 
 const execFileAsync = promisify(execFile)
 
@@ -85,16 +86,19 @@ let detectCache: { expiresAt: number; editors: DetectedExternalEditor[] } | null
  */
 async function resolveCliOnPath({
   aliases,
-  validateResolvedPath
+  validateResolvedPath,
+  pathEnv
 }: {
   aliases: string[]
   validateResolvedPath?: (resolvedPath: string) => boolean
+  pathEnv: string
 }): Promise<string | null> {
   const command = process.platform === 'win32' ? 'where' : 'which'
+  const env = { ...process.env, PATH: pathEnv }
 
   for (const alias of aliases) {
     try {
-      const { stdout } = await execFileAsync(command, [alias], { timeout: 3_000 })
+      const { stdout } = await execFileAsync(command, [alias], { timeout: 3_000, env })
       const resolved = stdout.trim().split(/\r?\n/)[0]?.trim()
       if (!resolved) continue
       if (validateResolvedPath && !validateResolvedPath(resolved)) continue
@@ -119,12 +123,14 @@ export async function listDetectedExternalEditors(): Promise<DetectedExternalEdi
     return detectCache.editors
   }
 
+  const pathEnv = await resolveEffectivePath()
   const editors: DetectedExternalEditor[] = []
 
   for (const definition of EXTERNAL_EDITOR_REGISTRY) {
     const cli = await resolveCliOnPath({
       aliases: definition.cliAliases,
-      validateResolvedPath: definition.validateResolvedPath
+      validateResolvedPath: definition.validateResolvedPath,
+      pathEnv
     })
     if (!cli) continue
 
@@ -193,9 +199,14 @@ async function openWithVscodeStyleGoto({
   const lineNumber = typeof line === 'number' && line > 0 ? Math.floor(line) : undefined
   const gotoTarget = lineNumber ? `${absolutePath}:${lineNumber}` : absolutePath
   const safeProjectRoot = await realpath(projectPath)
+  const pathEnv = await resolveEffectivePath()
+  const env = { ...process.env, PATH: pathEnv }
 
   try {
-    await execFileAsync(editor.cli, ['-r', '-g', gotoTarget, safeProjectRoot], { timeout: 8_000 })
+    await execFileAsync(editor.cli, ['-r', '-g', gotoTarget, safeProjectRoot], {
+      timeout: 8_000,
+      env
+    })
     return { success: true, method: editor.cli }
   } catch (err: unknown) {
     return {
@@ -214,6 +225,8 @@ async function openWithZedGoto({
   const lineNumber = typeof line === 'number' && line > 0 ? Math.floor(line) : undefined
   const safeProjectRoot = await realpath(projectPath)
   const fileArg = lineNumber ? `${absolutePath}:${lineNumber}:1` : absolutePath
+  const pathEnv = await resolveEffectivePath()
+  const env = { ...process.env, PATH: pathEnv }
   const attempts: string[][] = [
     ['-e', safeProjectRoot, fileArg],
     ['-n', safeProjectRoot, fileArg],
@@ -222,7 +235,7 @@ async function openWithZedGoto({
 
   for (const args of attempts) {
     try {
-      await execFileAsync(editor.cli, args, { timeout: 8_000 })
+      await execFileAsync(editor.cli, args, { timeout: 8_000, env })
       return { success: true, method: editor.cli }
     } catch {
       // Try the next Zed invocation shape.
@@ -244,6 +257,8 @@ async function openWithJetbrainsGoto({
 }: OpenWithExternalEditorInput): Promise<OpenWithExternalEditorResult> {
   const lineNumber = typeof line === 'number' && line > 0 ? Math.floor(line) : undefined
   const safeProjectRoot = await realpath(projectPath)
+  const pathEnv = await resolveEffectivePath()
+  const env = { ...process.env, PATH: pathEnv }
 
   const attempts: string[][] =
     lineNumber !== undefined
@@ -258,7 +273,7 @@ async function openWithJetbrainsGoto({
 
   for (const args of attempts) {
     try {
-      await execFileAsync(editor.cli, args, { timeout: 8_000 })
+      await execFileAsync(editor.cli, args, { timeout: 8_000, env })
       return { success: true, method: editor.cli }
     } catch {
       // Try the next JetBrains invocation shape.
@@ -296,9 +311,11 @@ async function openWithSublimeGoto({
 }: OpenWithExternalEditorInput): Promise<OpenWithExternalEditorResult> {
   const lineNumber = typeof line === 'number' && line > 0 ? Math.floor(line) : undefined
   const args = lineNumber !== undefined ? [`${absolutePath}:${lineNumber}`] : [absolutePath]
+  const pathEnv = await resolveEffectivePath()
+  const env = { ...process.env, PATH: pathEnv }
 
   try {
-    await execFileAsync(editor.cli, args, { timeout: 8_000 })
+    await execFileAsync(editor.cli, args, { timeout: 8_000, env })
     return { success: true, method: editor.cli }
   } catch (err: unknown) {
     return {
