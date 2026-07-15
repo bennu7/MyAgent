@@ -128,6 +128,12 @@ interface NotificationsSlice {
   setNotificationsEnabled: (enabled: boolean) => Promise<void>
 }
 
+interface TransparentShellSlice {
+  /** macOS vibrancy for sidebar and right workspace dock */
+  transparentShell: boolean
+  setTransparentShell: (enabled: boolean) => Promise<void>
+}
+
 interface QuotaSlice {
   disableQuotaLimits: boolean
   setDisableQuotaLimits: (enabled: boolean) => Promise<void>
@@ -153,6 +159,7 @@ type SettingsState = ThemeSlice &
   GeneralFallbackSlice &
   MultiAgentSlice &
   NotificationsSlice &
+  TransparentShellSlice &
   QuotaSlice &
   SettingsLoadingSlice
 
@@ -326,6 +333,13 @@ export const useSettingsStore = create<SettingsState>()(
         set({ notificationsEnabled: enabled })
       },
 
+      // ── Transparent shell (macOS vibrancy) ────────────────────────────
+      transparentShell: true,
+      setTransparentShell: async (enabled) => {
+        await window.api.settings.setSetting('transparent-shell', String(enabled))
+        set({ transparentShell: enabled })
+      },
+
       // ── Quota Limits ──────────────────────────────────────────────────
       disableQuotaLimits: false,
       setDisableQuotaLimits: async (enabled) => {
@@ -473,6 +487,26 @@ export const useSettingsStore = create<SettingsState>()(
               console.error('Failed to load notifications settings from SQLite:', e)
             }
 
+            // Load transparent shell settings
+            let transparentShell = true
+            try {
+              const dbTransparentShell = await window.api.settings.getSetting('transparent-shell')
+              const dbTransparentSidebar =
+                await window.api.settings.getSetting('transparent-sidebar')
+              const dbTransparentDock = await window.api.settings.getSetting('transparent-dock')
+
+              if (dbTransparentShell !== null) {
+                transparentShell = dbTransparentShell === 'true'
+              } else if (dbTransparentSidebar !== null || dbTransparentDock !== null) {
+                const sidebar =
+                  dbTransparentSidebar === null ? true : dbTransparentSidebar === 'true'
+                const dock = dbTransparentDock === null ? true : dbTransparentDock === 'true'
+                transparentShell = sidebar && dock
+              }
+            } catch (e) {
+              console.error('Failed to load transparent shell settings from SQLite:', e)
+            }
+
             // Load quota limits settings
             let disableQuotaLimits = false
             try {
@@ -517,6 +551,7 @@ export const useSettingsStore = create<SettingsState>()(
               generalFallbackModel,
               multiAgentEnabled,
               notificationsEnabled,
+              transparentShell,
               disableQuotaLimits,
               isLoaded: true
             })
@@ -544,6 +579,7 @@ export const useSettingsStore = create<SettingsState>()(
         congestedModels: state.congestedModels,
         terminalFontFamily: state.terminalFontFamily,
         terminalFontSize: state.terminalFontSize,
+        transparentShell: state.transparentShell,
         disableQuotaLimits: state.disableQuotaLimits
       })
     }

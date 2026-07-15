@@ -9,18 +9,36 @@ import './index.css'
 import React, { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import App from './App'
+import { applyTransparentShell, isMacPlatform } from './lib/shell-transparency'
 
 // Bootstrap theme BEFORE React render to prevent flash
-function bootstrapTheme(): void {
+function bootstrapShellPreferences(): void {
   try {
     const stored = localStorage.getItem('myagent-settings')
     let theme = 'dark'
+    let transparentShell = true
+
     if (stored) {
       const parsed = JSON.parse(stored)
       if (parsed?.state?.theme) {
         theme = parsed.state.theme
       }
+      if (typeof parsed?.state?.transparentShell === 'boolean') {
+        transparentShell = parsed.state.transparentShell
+      } else if (
+        typeof parsed?.state?.transparentSidebar === 'boolean' ||
+        typeof parsed?.state?.transparentDock === 'boolean'
+      ) {
+        const sidebar =
+          typeof parsed?.state?.transparentSidebar === 'boolean'
+            ? parsed.state.transparentSidebar
+            : true
+        const dock =
+          typeof parsed?.state?.transparentDock === 'boolean' ? parsed.state.transparentDock : true
+        transparentShell = sidebar && dock
+      }
     }
+
     const prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches
 
     let resolved: string
@@ -31,12 +49,20 @@ function bootstrapTheme(): void {
     }
 
     document.documentElement.dataset.theme = resolved
+
+    if (isMacPlatform()) {
+      document.documentElement.classList.add('mac-os')
+      document.body.classList.add('mac-os')
+    }
+
+    applyTransparentShell(transparentShell)
   } catch {
     document.documentElement.dataset.theme = 'dark'
+    applyTransparentShell(true)
   }
 }
 
-bootstrapTheme()
+bootstrapShellPreferences()
 
 class ErrorBoundary extends React.Component<
   { children: React.ReactNode },
