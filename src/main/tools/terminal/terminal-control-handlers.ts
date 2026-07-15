@@ -27,8 +27,7 @@ export function handleTerminalListSessions(
 
   try {
     const project = db.prepare('SELECT id FROM projects WHERE path = ?').get(projectRoot) as
-      | { id: string }
-      | undefined
+      { id: string } | undefined
 
     if (!project) return { error: `Project at path ${projectRoot} not found` }
 
@@ -145,8 +144,7 @@ export async function handleTerminalReadSessionHistory(
 
   try {
     const project = db.prepare('SELECT id FROM projects WHERE path = ?').get(projectRoot) as
-      | { id: string }
-      | undefined
+      { id: string } | undefined
 
     if (!project) return { error: `Project at path ${projectRoot} not found` }
 

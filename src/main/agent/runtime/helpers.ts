@@ -96,8 +96,7 @@ export async function triggerCompletionNotification(
     if (sessionId) {
       try {
         const row = db.prepare('SELECT title FROM chat_sessions WHERE id = ?').get(sessionId) as
-          | { title: string }
-          | undefined
+          { title: string } | undefined
         if (row?.title) {
           sessionTitle = row.title
         }

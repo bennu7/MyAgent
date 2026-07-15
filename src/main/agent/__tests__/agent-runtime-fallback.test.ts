@@ -2,7 +2,7 @@ import { vi, describe, expect, it, beforeEach } from 'vitest'
 import { hostHealthTracker } from '../model'
 
 let mockFallbackModel = 'fallback-model-id'
-let mockAgentRow = { system_prompt: 'mock system prompt', tools: '[]' }
+const mockAgentRow = { system_prompt: 'mock system prompt', tools: '[]' }
 
 vi.mock('../../db', () => ({
   default: {

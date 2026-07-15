@@ -37,8 +37,7 @@ class TerminalManager {
 
     // 1. Get project path for security and default cwd
     const project = db.prepare('SELECT path, name FROM projects WHERE id = ?').get(projectId) as
-      | { path: string; name: string }
-      | undefined
+      { path: string; name: string } | undefined
 
     if (!project) {
       throw new Error(`Project dengan ID ${projectId} tidak ditemukan`)
@@ -371,7 +370,7 @@ class TerminalManager {
     for (const session of this.sessions.values()) {
       try {
         session.ptyProcess.kill()
-      } catch (e) {
+      } catch {
         // ignore
       }
     }

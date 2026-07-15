@@ -212,7 +212,7 @@ export default function MCPToolsSettings(): React.JSX.Element {
           onClose={handleCloseModal}
           onSubmit={async (params) => {
             if (modalMode === 'edit' && editingServer) {
-              const { id, ...patch } = params
+              const { id: _serverId, ...patch } = params
               const result = await updateServer(editingServer.id, patch)
               if (result.success) handleCloseModal()
               return result

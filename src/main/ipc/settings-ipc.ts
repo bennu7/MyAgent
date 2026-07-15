@@ -221,8 +221,7 @@ export function registerSettingsIpcHandlers(): void {
         const serverId = key === 'mcp-enabled-context7' ? 'context7' : 'exa'
         try {
           const row = db.prepare('SELECT enabled FROM mcp_servers WHERE id = ?').get(serverId) as
-            | { enabled: number }
-            | undefined
+            { enabled: number } | undefined
           if (row) return row.enabled === 1 ? 'true' : 'false'
         } catch {
           /* fall through to app_settings */
@@ -230,8 +229,7 @@ export function registerSettingsIpcHandlers(): void {
       }
 
       const row = db.prepare('SELECT value FROM app_settings WHERE key = ?').get(key) as
-        | { value: string }
-        | undefined
+        { value: string } | undefined
       return row ? row.value : null
     } catch (error) {
       console.error(`Failed to get setting ${key}:`, error)

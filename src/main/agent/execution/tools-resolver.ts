@@ -33,8 +33,7 @@ function isContext7EnabledFromDb(dbInstance: any): boolean {
 function isExaEnabledFromDb(dbInstance: any): boolean {
   try {
     const row = dbInstance.prepare('SELECT enabled FROM mcp_servers WHERE id = ?').get('exa') as
-      | { enabled: number }
-      | undefined
+      { enabled: number } | undefined
     if (row) return row.enabled === 1
   } catch {
     /* table may not exist in tests */

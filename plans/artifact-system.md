@@ -306,15 +306,7 @@ Input yang terlihat oleh model:
 
 ```ts
 export type ArtifactType =
-  | 'markdown'
-  | 'mermaid'
-  | 'chart'
-  | 'plan'
-  | 'patch'
-  | 'review'
-  | 'code'
-  | 'terminal-log'
-  | 'text'
+  'markdown' | 'mermaid' | 'chart' | 'plan' | 'patch' | 'review' | 'code' | 'terminal-log' | 'text'
 
 export interface CreateArtifactToolInput {
   title: string
@@ -485,15 +477,7 @@ Tambahkan type lintas proses:
 
 ```ts
 export type ArtifactType =
-  | 'markdown'
-  | 'mermaid'
-  | 'chart'
-  | 'plan'
-  | 'patch'
-  | 'review'
-  | 'code'
-  | 'terminal-log'
-  | 'text'
+  'markdown' | 'mermaid' | 'chart' | 'plan' | 'patch' | 'review' | 'code' | 'terminal-log' | 'text'
 
 export type ArtifactStatus = 'active' | 'deleted'
 

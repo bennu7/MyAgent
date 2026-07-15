@@ -101,8 +101,7 @@ export async function handleTerminalExec(
     let finalProjectId = projectId
     if (!finalProjectId) {
       const project = db.prepare('SELECT id FROM projects WHERE path = ?').get(projectRoot) as
-        | { id: string }
-        | undefined
+        { id: string } | undefined
       if (project) {
         finalProjectId = project.id
       }

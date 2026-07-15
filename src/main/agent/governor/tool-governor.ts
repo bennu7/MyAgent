@@ -16,19 +16,10 @@ import { evaluateBoundedFileAnalysisRead } from './bounded-analysis-evaluator'
 import { evaluateMcpStatusPollLimit, isMcpAsyncStatusTool } from './mcp-poll-evaluator'
 
 export type ToolGovernorAction =
-  | 'allow'
-  | 'skip_cached'
-  | 'skip_redundant'
-  | 'defer'
-  | 'replace'
-  | 'force_synthesis'
+  'allow' | 'skip_cached' | 'skip_redundant' | 'defer' | 'replace' | 'force_synthesis'
 
 export type ToolProgressEvent =
-  | 'target_located'
-  | 'new_file_inspected'
-  | 'new_range_read'
-  | 'write_applied'
-  | 'diagnostic_found'
+  'target_located' | 'new_file_inspected' | 'new_range_read' | 'write_applied' | 'diagnostic_found'
 
 export interface ToolGovernorDecision {
   action: ToolGovernorAction

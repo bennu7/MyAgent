@@ -92,11 +92,7 @@ export async function finalizeAgentExecution({
               ? buildBoundedScopeWrapUpMessage({ useEnglish: context.useEnglishPrompt })
               : context.stoppedReason === 'web_limit'
                 ? buildWebLimitWrapUpMessage({ useEnglish: context.useEnglishPrompt })
-                : Boolean(
-                      context.lastToolResultsForFallback.find(
-                        (entry) => entry.name === 'webResearch'
-                      )
-                    )
+                : context.lastToolResultsForFallback.some((entry) => entry.name === 'webResearch')
                   ? buildWebSynthesisWrapUpMessage({ useEnglish: context.useEnglishPrompt })
                   : buildMaxStepsWrapUpMessage({
                       useEnglish: context.useEnglishPrompt,

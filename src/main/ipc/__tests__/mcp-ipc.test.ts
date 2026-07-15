@@ -33,7 +33,9 @@ vi.mock('better-sqlite3', () => ({
     prepare() {
       return { get: mockGet, all: mockAll, run: mockRun }
     }
-    pragma() {}
+    pragma(): void {
+      // mock sqlite pragma
+    }
   }
 }))
 

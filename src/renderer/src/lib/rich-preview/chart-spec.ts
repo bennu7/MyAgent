@@ -1,21 +1,8 @@
 export type SupportedChartType =
-  | 'doughnut'
-  | 'pie'
-  | 'bar'
-  | 'horizontalBar'
-  | 'line'
-  | 'area'
-  | 'polarArea'
-  | 'radar'
+  'doughnut' | 'pie' | 'bar' | 'horizontalBar' | 'line' | 'area' | 'polarArea' | 'radar'
 
 export type ChartSemanticColor =
-  | 'accent'
-  | 'primary'
-  | 'success'
-  | 'warning'
-  | 'destructive'
-  | 'muted'
-  | 'auto'
+  'accent' | 'primary' | 'success' | 'warning' | 'destructive' | 'muted' | 'auto'
 
 export interface ChartDatasetSpec {
   label: string

@@ -6,10 +6,7 @@ export type TargetCoverageKind = 'file' | 'directory'
 export type TargetCoverageObligation = 'required' | 'supporting' | 'optional'
 export type TargetCoveragePriority = 'high' | 'normal' | 'low'
 export type TargetCoverageSource =
-  | 'explicit_prompt'
-  | 'dependency'
-  | 'structural_listing'
-  | 'write_target'
+  'explicit_prompt' | 'dependency' | 'structural_listing' | 'write_target'
 
 export interface TargetCoverageEntry {
   path: string

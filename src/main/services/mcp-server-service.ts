@@ -93,8 +93,7 @@ export class McpServerService {
   isEnabled(serverId: string): boolean {
     try {
       const row = db.prepare('SELECT enabled FROM mcp_servers WHERE id = ?').get(serverId) as
-        | { enabled: number }
-        | undefined
+        { enabled: number } | undefined
       if (!row) return false
       return row.enabled === 1
     } catch {
@@ -341,8 +340,7 @@ export class McpServerService {
 
   private nextSortOrder(): number {
     const row = db.prepare('SELECT MAX(sort_order) as max_sort FROM mcp_servers').get() as
-      | { max_sort: number | null }
-      | undefined
+      { max_sort: number | null } | undefined
     return (row?.max_sort ?? -1) + 1
   }
 }

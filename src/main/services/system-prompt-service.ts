@@ -24,8 +24,7 @@ export function buildSystemPrompt(
   let projectName: string | null = null
   if (projectId) {
     const project = db.prepare('SELECT * FROM projects WHERE id = ?').get(projectId) as
-      | { id: string; name: string; path: string }
-      | undefined
+      { id: string; name: string; path: string } | undefined
     if (project) {
       projectPath = project.path
       projectName = project.name

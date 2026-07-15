@@ -8,10 +8,7 @@ const MermaidPreview = React.lazy(() => import('../rich-preview/MermaidPreview')
 const ChartPreview = React.lazy(() => import('../rich-preview/ChartPreview'))
 
 type VisualRenderState =
-  | 'partial_streaming_visual'
-  | 'recovering_visual'
-  | 'rendered_visual'
-  | 'invalid_visual'
+  'partial_streaming_visual' | 'recovering_visual' | 'rendered_visual' | 'invalid_visual'
 
 interface RichFenceBlockProps {
   fenceId?: string
@@ -171,26 +168,32 @@ export const RichFenceBlock = memo(
       [previewKey]
     )
 
-    if (!isMermaid && !isChart) {
-      return <>{children}</>
-    }
-
+    const isVisualFence = isMermaid || isChart
     const shouldAttemptPreview = isFenceComplete || !isStreaming
     const shouldForcePreviewRender = shouldAttemptPreview && hasStreamedRef.current
-    const effectiveRenderState =
-      renderedPreviewKey === previewKey
+    const effectiveRenderState = isVisualFence
+      ? renderedPreviewKey === previewKey
         ? 'rendered_visual'
         : failedPreviewKey === previewKey
           ? 'invalid_visual'
           : renderState
+      : 'recovering_visual'
     const placeholderState = useMemo<Exclude<VisualRenderState, 'rendered_visual'>>(() => {
+      if (!isVisualFence) {
+        return 'recovering_visual'
+      }
+
       return resolveVisualPlaceholderState({
         renderState: effectiveRenderState,
         isStreaming,
         isFenceComplete,
         visualState
       })
-    }, [effectiveRenderState, isStreaming, isFenceComplete, visualState])
+    }, [isVisualFence, effectiveRenderState, isStreaming, isFenceComplete, visualState])
+
+    if (!isVisualFence) {
+      return <>{children}</>
+    }
 
     return (
       <div className="relative w-full">

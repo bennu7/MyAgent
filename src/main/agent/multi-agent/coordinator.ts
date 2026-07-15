@@ -154,7 +154,7 @@ export function parseSubtasks(text: string): Subtask[] {
           status: 'pending'
         }))
       }
-    } catch (e) {
+    } catch {
       console.warn('[OrchestratorCoordinator] Strict JSON parsing failed, trying Layer 2 regex...')
     }
   }
@@ -220,8 +220,8 @@ export class OrchestratorCoordinator {
           'running'
         )
       }
-    } catch (e) {
-      console.error('Failed to log parent orchestrator run:', e)
+    } catch (error) {
+      console.error('Failed to log parent orchestrator run:', error)
     }
 
     // 1. Decompose Task

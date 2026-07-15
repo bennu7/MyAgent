@@ -38,7 +38,7 @@ export function parseSearchResultsFromYahooHtml(
         if (ruParam) {
           finalUrl = decodeURIComponent(ruParam)
         }
-      } catch (e) {
+      } catch {
         // ignore
       }
     }

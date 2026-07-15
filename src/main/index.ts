@@ -121,8 +121,7 @@ app.whenReady().then(async () => {
   // Set nativeTheme.themeSource based on the saved theme in db
   try {
     const row = db.prepare("SELECT value FROM app_settings WHERE key = 'theme'").get() as
-      | { value: string }
-      | undefined
+      { value: string } | undefined
     if (
       row &&
       (row.value === 'light' ||

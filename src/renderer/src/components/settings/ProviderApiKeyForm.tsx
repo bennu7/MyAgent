@@ -205,7 +205,6 @@ export default function ProviderApiKeyForm({
               onKeyDown={(e) => e.key === 'Enter' && handleSave()}
               placeholder={placeholder || `Enter ${providerName} API key...`}
               className="w-full px-3 py-2 pr-10 rounded-lg bg-background border border-border text-foreground placeholder-muted-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-background focus:border-accent transition-colors text-xs font-mono"
-              // eslint-disable-next-line jsx-a11y/no-autofocus
               autoFocus={editMode}
             />
             <button

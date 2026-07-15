@@ -76,15 +76,12 @@ function preprocessMermaidSource(source: string, maxLength: number = 25): string
   )
 
   // Pattern 3: Simple brackets [text] or (text) or {text}
-  processed = processed.replace(
-    /(\[|\(|\{)([^\]\)\}"'`]+)(\]|\)|\})/g,
-    (match, open, text, close) => {
-      if (text.trim() === '-->' || text.trim() === '---' || text.trim().startsWith('-')) {
-        return match
-      }
-      return `${open}${wrapText(text, maxLength)}${close}`
+  processed = processed.replace(/(\[|\(|\{)([^\])"'`]+)(]|\)|})/g, (match, open, text, close) => {
+    if (text.trim() === '-->' || text.trim() === '---' || text.trim().startsWith('-')) {
+      return match
     }
-  )
+    return `${open}${wrapText(text, maxLength)}${close}`
+  })
 
   // Pattern 4: Sanitize flowchart edge labels wrapped in pipe symbols.
   // Standard Mermaid parser rejects raw double quotes and special characters (like parentheses)

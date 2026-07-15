@@ -78,8 +78,7 @@ export type ReasoningKind = 'provider_summary' | 'provider_reasoning' | 'assista
  * rehydrated into later user turns because provider contracts differ substantially.
  */
 export type ProviderReasoningContinuation =
-  | { type: 'reasoning_content'; content: string }
-  | { type: 'reasoning_details'; details: unknown[] }
+  { type: 'reasoning_content'; content: string } | { type: 'reasoning_details'; details: unknown[] }
 
 export interface ToolDefinition {
   name: string

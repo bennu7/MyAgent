@@ -15,8 +15,7 @@ import { terminalManager } from '../../terminal/terminal-manager'
  */
 export function resolveSession(sessionId: string | undefined, projectRoot: string): string {
   const project = db.prepare('SELECT id, name FROM projects WHERE path = ?').get(projectRoot) as
-    | { id: string; name: string }
-    | undefined
+    { id: string; name: string } | undefined
 
   if (!project) {
     throw new Error(`Project at path ${projectRoot} not found`)

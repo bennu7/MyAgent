@@ -188,7 +188,7 @@ export class StdioTransport implements McpTransport {
       this.rl.close()
       this.rl = null
     }
-    for (const [_, req] of this.pendingRequests.entries()) {
+    for (const req of this.pendingRequests.values()) {
       clearTimeout(req.timer)
       req.reject(err)
     }

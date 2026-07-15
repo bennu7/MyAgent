@@ -373,7 +373,7 @@ export class OpenCodeProvider implements ModelProvider {
                     }
                   })
                 }
-              } catch (e) {
+              } catch {
                 // Ignore incomplete lines
               }
             }
@@ -382,7 +382,7 @@ export class OpenCodeProvider implements ModelProvider {
       }
 
       const toolCalls: ToolCall[] = []
-      for (const [_, tc] of toolCallsMap.entries()) {
+      for (const tc of toolCallsMap.values()) {
         if (tc.name) {
           try {
             toolCalls.push({

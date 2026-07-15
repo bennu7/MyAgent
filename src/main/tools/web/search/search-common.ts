@@ -28,8 +28,7 @@ export const MAX_SEARCH_QUERIES = 2
 export function isExaEnabled(): boolean {
   try {
     const row = db.prepare('SELECT enabled FROM mcp_servers WHERE id = ?').get('exa') as
-      | { enabled: number }
-      | undefined
+      { enabled: number } | undefined
     if (row) return row.enabled === 1
   } catch {
     /* table may not exist yet */

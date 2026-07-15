@@ -138,7 +138,7 @@ export function normalizeChartSpec(spec: ChartSpecV1): NormalizedChartSpec {
     let backgroundColor: string | string[] = translucentColor
     let borderColor: string | string[] = baseColor
     let borderWidth = 2
-    let fill = ds.fill ?? (spec.type === 'area' ? true : false)
+    const fill = ds.fill ?? (spec.type === 'area' ? true : false)
     const tension = ds.tension ?? 0.3
 
     // For line/area charts

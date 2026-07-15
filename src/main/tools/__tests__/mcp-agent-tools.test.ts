@@ -9,8 +9,10 @@ vi.mock('better-sqlite3', () => ({
     prepare() {
       return { get: mockGet, all: mockAll, run: mockRun }
     }
-    pragma() {}
-    transaction(fn: Function) {
+    pragma(): void {
+      // mock sqlite pragma
+    }
+    transaction(fn: (...args: unknown[]) => unknown) {
       return fn
     }
   }

@@ -118,9 +118,7 @@ const DB_COMPRESSIBLE_TOOLS = new Set([
 ])
 
 export type ForcedFinalSynthesisReason =
-  | 'duplicate_loop'
-  | 'total_tool_limit'
-  | 'bounded_scope_complete'
+  'duplicate_loop' | 'total_tool_limit' | 'bounded_scope_complete'
 
 function compressArgsForDB(
   toolName: string,
@@ -909,8 +907,7 @@ export async function dispatchToolCalls(
       try {
         let isEnabled = true
         const row = db.prepare('SELECT enabled FROM mcp_servers WHERE id = ?').get('context7') as
-          | { enabled: number }
-          | undefined
+          { enabled: number } | undefined
         if (row) {
           isEnabled = row.enabled === 1
         } else {
