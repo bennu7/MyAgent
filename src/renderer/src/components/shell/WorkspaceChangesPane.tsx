@@ -110,11 +110,11 @@ const KIND_META: Record<GitChangeKind, { label: string; className: string; title
 }
 
 function ChangeFileLabel({ path }: { path: string }): React.JSX.Element {
-  const displayPath = truncatePathMiddle(path, 56)
+  const displayPath = truncatePathMiddle(path, 48)
 
   return (
     <span
-      className="relative z-10 flex-1 min-w-0 truncate font-mono text-[11px] font-medium text-foreground/90 pl-0.5"
+      className="relative z-10 min-w-0 flex-1 truncate font-mono text-[11px] font-medium text-foreground/90 pl-0.5"
       title={path}
     >
       {displayPath}
@@ -262,6 +262,41 @@ function LineCountBadge({
     <span className="shrink-0 flex items-center gap-1 font-mono text-[10px] tabular-nums">
       {insertions > 0 && <span className="text-green-500">+{insertions}</span>}
       {deletions > 0 && <span className="text-red-500">-{deletions}</span>}
+    </span>
+  )
+}
+
+function ChangeFileRowTrailing({
+  change,
+  changedLineSummary
+}: {
+  change: GitChangeEntry
+  changedLineSummary: string | null
+}): React.JSX.Element | null {
+  const showCounts = change.insertions > 0 || change.deletions > 0
+
+  if (!showCounts && !change.staged && !changedLineSummary) {
+    return null
+  }
+
+  return (
+    <span className="ml-auto flex min-w-0 max-w-[46%] items-center justify-end gap-1.5 overflow-hidden">
+      {changedLineSummary && (
+        <span
+          className="min-w-0 flex-1 truncate text-right font-mono text-[9px] tabular-nums text-blue-600/90"
+          title={`Changed lines: ${changedLineSummary}`}
+        >
+          {changedLineSummary}
+        </span>
+      )}
+      <span className="flex shrink-0 items-center gap-1.5">
+        <LineCountBadge insertions={change.insertions} deletions={change.deletions} />
+        {change.staged && (
+          <span className="text-[9px] uppercase tracking-wide text-muted-foreground border border-border/60 rounded px-1 py-0.5">
+            staged
+          </span>
+        )}
+      </span>
     </span>
   )
 }
@@ -619,7 +654,7 @@ export default function WorkspaceChangesPane({
             <p className="text-[10px] text-muted-foreground mt-1">Working tree is clean</p>
           </div>
         ) : (
-          <ul className="py-1">
+          <ul className="overflow-x-hidden py-1">
             {snapshot?.changes.map((change) => {
               const meta = KIND_META[change.kind]
               const isExpanded = expandedPaths.has(change.path)
@@ -635,7 +670,7 @@ export default function WorkspaceChangesPane({
                   <button
                     type="button"
                     onClick={() => toggleExpand(change)}
-                    className="w-full flex items-center gap-1.5 px-3 py-1.5 text-[11px] hover:bg-muted/40 transition-colors cursor-pointer text-left min-w-0"
+                    className="w-full flex items-center gap-1.5 overflow-hidden px-3 py-1.5 text-[11px] hover:bg-muted/40 transition-colors cursor-pointer text-left min-w-0"
                     aria-expanded={isExpanded}
                   >
                     <ChevronRight
@@ -661,30 +696,10 @@ export default function WorkspaceChangesPane({
                       })}
                     </span>
                     <ChangeFileLabel path={change.path} />
-                    {(change.insertions > 0 ||
-                      change.deletions > 0 ||
-                      change.staged ||
-                      changedLineSummary) && (
-                      <span className="shrink-0 flex items-center gap-1.5">
-                        {changedLineSummary && (
-                          <span
-                            className="font-mono text-[9px] tabular-nums text-blue-600/90"
-                            title={`Changed lines: ${changedLineSummary}`}
-                          >
-                            {changedLineSummary}
-                          </span>
-                        )}
-                        <LineCountBadge
-                          insertions={change.insertions}
-                          deletions={change.deletions}
-                        />
-                        {change.staged && (
-                          <span className="text-[9px] uppercase tracking-wide text-muted-foreground border border-border/60 rounded px-1 py-0.5">
-                            staged
-                          </span>
-                        )}
-                      </span>
-                    )}
+                    <ChangeFileRowTrailing
+                      change={change}
+                      changedLineSummary={changedLineSummary}
+                    />
                   </button>
 
                   {isExpanded && (
