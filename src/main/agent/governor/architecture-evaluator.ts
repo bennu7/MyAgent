@@ -5,6 +5,8 @@ import type { ToolCall } from '../../providers/types'
 import { skipDecision, type ToolGovernorDecision } from './tool-governor'
 
 const ARCHITECTURE_SUPPORTING_READ_LIMIT = 5
+/** Effectively unlimited supporting reads when Disable Quota/Budget Limits is on. */
+const ARCHITECTURE_SUPPORTING_READ_LIMIT_QUOTA_DISABLED = 9999
 const FILE_INSPECTION_TOOLS = new Set(['readFile', 'readFileLines', 'grepFile', 'getFileOutline'])
 
 export function isArchitectureAnalysis(prompt: string): boolean {
@@ -92,9 +94,13 @@ export function evaluateArchitectureSupportingRead({
     return undefined
   }
 
+  const supportingReadLimit = context.disableQuotaLimits
+    ? ARCHITECTURE_SUPPORTING_READ_LIMIT_QUOTA_DISABLED
+    : ARCHITECTURE_SUPPORTING_READ_LIMIT
+
   if (
     !context.toolGovernor.supportingReadPaths.has(path) &&
-    context.toolGovernor.supportingReadPaths.size >= ARCHITECTURE_SUPPORTING_READ_LIMIT
+    context.toolGovernor.supportingReadPaths.size >= supportingReadLimit
   ) {
     return skipDecision({
       reason: 'supporting_context_budget_exhausted',

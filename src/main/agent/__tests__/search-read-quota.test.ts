@@ -54,6 +54,22 @@ describe('classifyTaskIntent', () => {
         'periksa perubahan source code ini dan bandingkan refactor lewat git diff, lalu jelaskan hasilnya'
       )
     ).toBe('codebase_analysis')
+    expect(
+      classifyTaskIntent(
+        'periksa pada folder src apakah ada file gede? jika ada rencana refactor seperti apa sebaiknya?'
+      )
+    ).toBe('large_file_audit')
+    expect(classifyTaskIntent('refactor ipc.ts into multiple domain routers')).toBe(
+      'large_refactor'
+    )
+    expect(
+      classifyTaskIntent(
+        'check the src folder for large files — what refactor plan would you recommend?'
+      )
+    ).toBe('large_file_audit')
+    expect(
+      classifyTaskIntent('inspect src directory and suggest how to refactor large files')
+    ).toBe('large_file_audit')
   })
 
   it('identifies greenfield scaffold tasks before broad analysis fallback', () => {
@@ -148,6 +164,16 @@ describe('resolveSearchReadQuota', () => {
       maxSteps: 100
     })
     expect(res.quota).toBe(100) // explicit_audit is 100, capped by MAX_SEARCH_READ_HARD_CAP
+    expect(res.recommendedTier).toBe('powerful')
+  })
+
+  it('assigns large_file_audit quota and powerful tier', () => {
+    const res = resolveSearchReadQuota({
+      prompt: 'check the src folder for large files and suggest a refactor plan',
+      maxSteps: 100
+    })
+    expect(res.taskType).toBe('large_file_audit')
+    expect(res.quota).toBe(75)
     expect(res.recommendedTier).toBe('powerful')
   })
 

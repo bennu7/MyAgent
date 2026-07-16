@@ -13,7 +13,9 @@ import type { TaskType } from '../runtime/model-routing'
 import { logToolGovernorMetrics } from '../../logger'
 import { evaluateArchitectureSupportingRead } from './architecture-evaluator'
 import { evaluateBoundedFileAnalysisRead } from './bounded-analysis-evaluator'
+import { evaluateLargeFileAuditWorkflow } from './large-file-audit-evaluator'
 import { evaluateMcpStatusPollLimit, isMcpAsyncStatusTool } from './mcp-poll-evaluator'
+import { requiresWorkspaceMutation } from './tool-capability'
 
 export type ToolGovernorAction =
   'allow' | 'skip_cached' | 'skip_redundant' | 'defer' | 'replace' | 'force_synthesis'
@@ -75,6 +77,12 @@ export interface ToolGovernorState {
   skippedSupportingPaths: Set<string>
   /** Poll counts for async MCP status tools keyed by tool+job id. */
   mcpStatusPollCounts: Map<string, number>
+  /** Whether rankFilesBySize has completed for a large_file_audit run. */
+  largeFileAuditRankingComplete: boolean
+  /** Ranked files captured from the latest rankFilesBySize result. */
+  largeFileAuditRankedFiles: Array<{ path: string; lines: number }>
+  /** Paths already outlined during a large_file_audit run. */
+  largeFileAuditOutlinedPaths: Set<string>
 }
 
 const WRITE_TOOL_NAMES = new Set([
@@ -122,7 +130,10 @@ export function createToolGovernorState(
     progressKeys: new Set(),
     supportingReadPaths: new Set(),
     skippedSupportingPaths: new Set(),
-    mcpStatusPollCounts: new Map()
+    mcpStatusPollCounts: new Map(),
+    largeFileAuditRankingComplete: false,
+    largeFileAuditRankedFiles: [],
+    largeFileAuditOutlinedPaths: new Set()
   }
 }
 
@@ -169,22 +180,22 @@ export function evaluateToolCall({
     'grepFile',
     'getFileOutline',
     'getProjectTree',
-    'listFiles'
+    'listFiles',
+    'rankFilesBySize'
   ].includes(toolCall.name)
-  const isActionTask =
-    context.toolGovernor.taskType === 'targeted_edit' ||
-    context.toolGovernor.taskType === 'large_refactor' ||
-    context.toolGovernor.taskType === 'codebase_analysis' ||
-    context.toolGovernor.taskType === 'explicit_audit'
+  const isMutationTask = requiresWorkspaceMutation(context.toolGovernor.taskType)
   const hasAppliedWrite = context.toolGovernor.metrics.progressEvents.write_applied > 0
 
   const boundedDecision = evaluateBoundedFileAnalysisRead({ toolCall, context })
   if (boundedDecision) return boundedDecision
 
+  const largeFileAuditDecision = evaluateLargeFileAuditWorkflow({ toolCall, context })
+  if (largeFileAuditDecision) return largeFileAuditDecision
+
   const supportingDecision = evaluateArchitectureSupportingRead({ toolCall, context })
   if (supportingDecision) return supportingDecision
 
-  if (isReadTool && isActionTask && !hasAppliedWrite) {
+  if (isReadTool && isMutationTask && !hasAppliedWrite && !context.disableQuotaLimits) {
     const requiredTargets = context.targetCoverage.filter(
       (target) => target.obligation === 'required'
     )

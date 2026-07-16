@@ -73,7 +73,7 @@ export async function dispatchToolCalls(
     return totalLimitResult
   }
 
-  const effectiveToolCalls = capToolCallsPerStep(currentToolCalls)
+  const effectiveToolCalls = capToolCallsPerStep(currentToolCalls, context)
 
   const mutableState: ToolDispatchMutableState = {
     forceWebSynthesis: false,

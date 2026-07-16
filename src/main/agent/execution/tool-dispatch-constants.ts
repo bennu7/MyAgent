@@ -41,6 +41,9 @@ export const LOCAL_MUTATION_TOOL_NAMES = new Set([
 /** Maximum tool calls per step (per model response). Prevents runaway tool usage. */
 export const MAX_TOOL_CALLS_PER_STEP = 6
 
+/** Raised per-step cap when Disable Quota/Budget Limits is enabled in settings. */
+export const MAX_TOOL_CALLS_PER_STEP_QUOTA_DISABLED = 12
+
 /** Dedup-exempt tools (polling/idempotent, safe to call repeatedly). */
 export const DEDUP_EXEMPT_TOOLS = new Set([
   'terminal_read_output',
@@ -66,5 +69,6 @@ export const SEARCH_READ_TOOL_NAMES = [
   'grepFile',
   'getFileOutline',
   'getProjectTree',
-  'listFiles'
+  'listFiles',
+  'rankFilesBySize'
 ] as const

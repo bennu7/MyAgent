@@ -24,6 +24,10 @@ import { agentSessionManager } from '../runtime'
 import { normalizeSearchDirectory, normalizeSearchPattern } from '../governor'
 import type { SearchResultIntent, SearchScopeIntent } from '../governor'
 import {
+  recordLargeFileAuditOutline,
+  recordLargeFileAuditRanking
+} from '../governor/large-file-audit-evaluator'
+import {
   evaluateToolCall,
   recordGovernorDecision,
   recordGovernorResult,
@@ -218,7 +222,8 @@ export async function executeSingleToolCall({
       'grepFile',
       'getFileOutline',
       'getProjectTree',
-      'listFiles'
+      'listFiles',
+      'rankFilesBySize'
     ].includes(toolCall.name)
   ) {
     if (preBlocked?.quotaBlocked) {
@@ -228,7 +233,7 @@ export async function executeSingleToolCall({
       isBlockedOrDenied = true
     } else if (!preBlocked) {
       context.searchToolCount++
-      if (context.searchToolCount > context.maxSearchQuota) {
+      if (context.searchToolCount > context.maxSearchQuota && !context.disableQuotaLimits) {
         console.warn(`Search quota exceeded for tool ${toolCall.name}`)
         result = {
           error: `Search/read quota exceeded (maximum ${context.maxSearchQuota} operations allowed per request). Do not call any more search/read tools. Summarize your current findings and answer the user directly.`
@@ -804,6 +809,20 @@ export async function executeSingleToolCall({
         })
         discoverTargets(context.targetCoverage, scopedPaths, context.steps + 1)
       }
+
+      if (toolCall.name === 'rankFilesBySize' && Array.isArray(result.large_files)) {
+        recordLargeFileAuditRanking({
+          context,
+          largeFiles: result.large_files as Array<{ path?: string; lines?: number }>
+        })
+      }
+
+      if (toolCall.name === 'getFileOutline' && result.path) {
+        recordLargeFileAuditOutline({
+          context,
+          path: String(result.path)
+        })
+      }
     }
   }
 
@@ -882,7 +901,8 @@ export async function executeSingleToolCall({
       'grepFile',
       'getFileOutline',
       'getProjectTree',
-      'listFiles'
+      'listFiles',
+      'rankFilesBySize'
     ].includes(toolCall.name)
   ) {
     const remaining = context.maxSearchQuota - context.searchToolCount

@@ -176,8 +176,9 @@ export default function RoutingSettings(): React.JSX.Element {
               Disable Quota/Budget Limits
             </label>
             <p className="text-[10px] text-muted-foreground">
-              Bypasses search/read and total tool call limits. Recommended for power users working
-              on large projects, duplicate loop detection remains active.
+              Bypasses search/read quota, total tool call limits, per-step batch cap (6→12),
+              governor read-reserve for analysis, and architecture supporting-read cap. Max steps
+              and duplicate-loop detection remain active.
             </p>
           </div>
           <button

@@ -14,6 +14,7 @@ import { compressArgsForDB } from './tool-dispatch-persist'
 import {
   DEDUP_EXEMPT_TOOLS,
   MAX_TOOL_CALLS_PER_STEP,
+  MAX_TOOL_CALLS_PER_STEP_QUOTA_DISABLED,
   SEARCH_READ_TOOL_NAMES
 } from './tool-dispatch-constants'
 import type {
@@ -87,18 +88,35 @@ export function checkCumulativeToolLimit({
   }
 }
 
+export interface ResolveMaxToolCallsPerStepInput {
+  disableQuotaLimits?: boolean
+}
+
+/**
+ * Resolves the per-step tool call cap for the active run settings.
+ */
+export function resolveMaxToolCallsPerStep({
+  disableQuotaLimits = false
+}: ResolveMaxToolCallsPerStepInput): number {
+  return disableQuotaLimits ? MAX_TOOL_CALLS_PER_STEP_QUOTA_DISABLED : MAX_TOOL_CALLS_PER_STEP
+}
+
 /**
  * Caps the number of tool calls processed in a single model response step.
  */
-export function capToolCallsPerStep(toolCalls: ToolCall[]): ToolCall[] {
-  if (toolCalls.length <= MAX_TOOL_CALLS_PER_STEP) {
+export function capToolCallsPerStep(
+  toolCalls: ToolCall[],
+  context: ResolveMaxToolCallsPerStepInput
+): ToolCall[] {
+  const maxPerStep = resolveMaxToolCallsPerStep(context)
+  if (toolCalls.length <= maxPerStep) {
     return toolCalls
   }
 
   console.warn(
-    `Tool call limit exceeded: model requested ${toolCalls.length} calls, capping to ${MAX_TOOL_CALLS_PER_STEP}`
+    `Tool call limit exceeded: model requested ${toolCalls.length} calls, capping to ${maxPerStep}`
   )
-  return toolCalls.slice(0, MAX_TOOL_CALLS_PER_STEP)
+  return toolCalls.slice(0, maxPerStep)
 }
 
 export interface PreComputeParallelBlockedStateInput {
@@ -223,16 +241,14 @@ export function appendPerStepDroppedWarnings({
   currentToolCalls,
   mutableState
 }: AppendPerStepDroppedWarningsInput): void {
-  if (currentToolCalls.length <= MAX_TOOL_CALLS_PER_STEP) {
+  const maxPerStep = resolveMaxToolCallsPerStep(context)
+  if (currentToolCalls.length <= maxPerStep) {
     return
   }
 
-  recordGovernorPerStepDropped(
-    context.toolGovernor,
-    currentToolCalls.length - MAX_TOOL_CALLS_PER_STEP
-  )
+  recordGovernorPerStepDropped(context.toolGovernor, currentToolCalls.length - maxPerStep)
 
-  for (let i = MAX_TOOL_CALLS_PER_STEP; i < currentToolCalls.length; i++) {
+  for (let i = maxPerStep; i < currentToolCalls.length; i++) {
     const tc = currentToolCalls[i]
     recordGovernorDecision(context.toolGovernor, {
       action: 'skip_redundant',
@@ -243,7 +259,7 @@ export function appendPerStepDroppedWarnings({
       callId: tc.id,
       name: tc.name,
       result: {
-        warning: `Tool call limit per step reached (${MAX_TOOL_CALLS_PER_STEP}). "${tc.name}" was not executed. Consolidate your remaining work into fewer tool calls — batch related reads together and stop after the edit is done.`,
+        warning: `Tool call limit per step reached (${maxPerStep}). "${tc.name}" was not executed. Consolidate your remaining work into fewer tool calls — batch related reads together and stop after the edit is done.`,
         skipped: true
       }
     })

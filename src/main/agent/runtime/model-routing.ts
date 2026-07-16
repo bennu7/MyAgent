@@ -5,6 +5,7 @@ export type TaskType =
   | 'targeted_edit'
   | 'debugging'
   | 'codebase_analysis'
+  | 'large_file_audit'
   | 'large_refactor'
   | 'explicit_audit'
 
@@ -17,6 +18,7 @@ export const SEARCH_READ_QUOTA_BY_TASK: Record<TaskType, number> = {
   targeted_edit: 35,
   debugging: 50,
   codebase_analysis: 75,
+  large_file_audit: 75,
   large_refactor: 90,
   explicit_audit: 100
 }
@@ -28,6 +30,7 @@ export const MODEL_TIER_BY_TASK: Record<TaskType, ModelTier> = {
   targeted_edit: 'standard',
   debugging: 'standard',
   codebase_analysis: 'powerful',
+  large_file_audit: 'powerful',
   large_refactor: 'powerful',
   explicit_audit: 'powerful'
 }
@@ -41,6 +44,7 @@ export const MAX_TOTAL_TOOL_CALLS_BY_TASK: Record<TaskType, number> = {
   targeted_edit: 45,
   debugging: 60,
   codebase_analysis: 90,
+  large_file_audit: 60,
   large_refactor: 110,
   explicit_audit: 120
 }
@@ -208,6 +212,129 @@ function isReadOnlyGitAnalysisPrompt(prompt: string): boolean {
   return hasGitReviewSignal && hasAnalysisSignal
 }
 
+/**
+ * Detects read-only prompts that mention refactor in a planning or advisory sense
+ * (e.g. "rencana refactor seperti apa") rather than requesting workspace mutation.
+ */
+export function isRefactorPlanningPrompt(prompt: string): boolean {
+  const p = prompt.toLowerCase()
+  const hasRefactorMention =
+    p.includes('refactor') || p.includes('restructure') || p.includes('modularisasi')
+  if (!hasRefactorMention) return false
+
+  const explicitMutationSignals = [
+    /\b(refactor|restructure)\s+(?:file|folder|module|class|component|service|ipc|the|ini)\b/,
+    /\blakukan\s+refactor\b/,
+    /\bimplement\s+refactor\b/,
+    /\bdo\s+(?:the\s+)?refactor\b/,
+    /\bpecah\s+(?:file|folder|module|class)\b/,
+    /\bmodularize\b/,
+    /\bmodularisasi\s+(?:file|folder|module|class)\b/
+  ]
+  if (explicitMutationSignals.some((pattern) => pattern.test(p))) {
+    return false
+  }
+
+  const planningSignals = [
+    // Refactor planning phrases (ID + EN)
+    'rencana refactor',
+    'refactor plan',
+    'plan refactor',
+    'refactoring plan',
+    'saran refactor',
+    'refactor suggestion',
+    'bagaimana refactor',
+    'gimana refactor',
+    'how to refactor',
+    'how should',
+    'what refactor',
+    'refactor seperti apa',
+    'sebaiknya refactor',
+    'cara refactor',
+    // General planning / advisory (ID + EN)
+    'rencana',
+    'planning',
+    'sebaiknya',
+    'should',
+    'saran',
+    'suggestion',
+    'suggest',
+    'advice',
+    'recommend',
+    'bagaimana',
+    'gimana',
+    'how',
+    // Inspection / analysis (ID + EN)
+    'periksa',
+    'cek',
+    'check',
+    'inspect',
+    'examine',
+    'scan',
+    'analisa',
+    'analisis',
+    'analyze',
+    'analysis',
+    'identifikasi',
+    'identify',
+    'review',
+    'apakah ada',
+    'are there',
+    'which files',
+    // Large-file audit context (ID + EN)
+    'file gede',
+    'file besar',
+    'large file',
+    'big file',
+    'largest file'
+  ]
+
+  return planningSignals.some((signal) => p.includes(signal))
+}
+
+/**
+ * Detects prompts that ask to find or rank large files without requesting edits.
+ */
+export function isLargeFileAuditPrompt(prompt: string): boolean {
+  const p = prompt.toLowerCase()
+  const auditSignals = [
+    'file gede',
+    'file besar',
+    'large file',
+    'big file',
+    'file terbesar',
+    'largest file',
+    'ukuran file',
+    'file size',
+    'audit struktur',
+    'structure audit',
+    'line count',
+    'jumlah baris',
+    'berapa baris',
+    'how many lines'
+  ]
+  const hasAuditSignal = auditSignals.some((signal) => p.includes(signal))
+  const hasInspectionSignal =
+    p.includes('periksa') ||
+    p.includes('cek') ||
+    p.includes('check') ||
+    p.includes('inspect') ||
+    p.includes('examine') ||
+    p.includes('scan') ||
+    p.includes('analisa') ||
+    p.includes('analisis') ||
+    p.includes('analyze') ||
+    p.includes('analysis') ||
+    p.includes('identifikasi') ||
+    p.includes('identify') ||
+    p.includes('find') ||
+    p.includes('cari') ||
+    p.includes('list') ||
+    p.includes('rank')
+
+  return hasAuditSignal && (hasInspectionSignal || p.includes('folder') || p.includes('directory'))
+}
+
 export function classifyTaskIntent(prompt: string): TaskType {
   const p = prompt.toLowerCase()
 
@@ -229,6 +356,16 @@ export function classifyTaskIntent(prompt: string): TaskType {
   // This must run before large_refactor because review prompts often mention
   // refactor in the diff being inspected rather than requesting a refactor.
   if (isReadOnlyGitAnalysisPrompt(p)) {
+    return 'codebase_analysis'
+  }
+
+  // 2.5 large-file audit (read-only, dedicated workflow)
+  if (isLargeFileAuditPrompt(p)) {
+    return 'large_file_audit'
+  }
+
+  // 2.6 refactor planning without a file-size audit scope
+  if (isRefactorPlanningPrompt(p)) {
     return 'codebase_analysis'
   }
 
