@@ -2,8 +2,7 @@ import { toolRegistry } from '../../tools/tool-registry'
 import type { ToolCall } from '../../providers/types'
 import type { AgentExecutionContext } from '../runtime'
 
-export type ForcedFinalSynthesisReason =
-  'duplicate_loop' | 'total_tool_limit' | 'bounded_scope_complete'
+export type { ForcedFinalSynthesisReason } from './tool-dispatch-types'
 
 export interface ParseGitCommandInput {
   command: string
