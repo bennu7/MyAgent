@@ -1,26 +1,30 @@
 # MyAgent — Product Requirements Document (Unified PRD)
 
-**Version:** 2.4.0  
+**Version:** 2.5.0  
 **Status:** Active single source of truth  
 **Current Stage:** Phase 1 Complete + Phase 2 Complete (Gemini-first AI Runtime) + Phase 3A Partial (Rich Renderer) + Phase 3B Complete (Terminal MVP) + Phase 3C Complete (Tool Expansion & Safety Approval) + Phase 4 Partial (Provider Gateway & Multi-provider) + Phase 5 Partial (UI Polish)  
-**Next Stage:** Phase 3A — Artifact Persistence, Library, and Side-by-Side Workspace  
-**Last Updated:** 2026-06-08  
+**Next Stage:** Terminal Moat — Session Binding UX, Log Persistence, Interactive Playbooks  
+**Last Updated:** 2026-07-16  
 **Source:** Unified from `PRD.md`, `PRD-v2.md`, current implementation status, and architecture review recommendations
 
 ---
 
 ## 1. Executive Summary
 
-**MyAgent** adalah aplikasi desktop berbasis Electron untuk menjadi **persistent AI engineering workspace**: satu tempat bagi developer untuk menjalankan AI agent, membaca codebase, membuat rencana, mengeksekusi tool, menyimpan conversation history, menghasilkan artifact, dan pada fase berikutnya menjalankan terminal persistent serta plugin MCP.
+**MyAgent** adalah aplikasi desktop berbasis Electron untuk menjadi **persistent AI engineering workspace**: satu tempat bagi developer untuk menjalankan AI agent di atas **terminal interaktif yang sudah mereka siapkan** — bukan menggantikan terminal dengan shell sekali pakai.
+
+**Tagline internal:** _Login once. Agent stays in your shell._
 
 Arah produk bukan sekadar `chat -> response`, tetapi:
 
+- **Terminal-attached first (core moat)**: agent menempel ke sesi PTY yang sama dengan user; login manual sekali, context interaktif (`mysql>`, `psql`, SSH, REPL) tetap hidup tanpa credential masuk ke model.
 - **Workspace-first**: setiap project punya context, memory, conversation, artifacts, dan terminal state.
 - **Artifact-first**: output penting disimpan sebagai file, diagram, plan, patch, atau review result.
-- **Provider-flexible**: mulai dari Gemini, lalu berkembang ke OpenAI, Anthropic, Ollama, dan provider custom melalui gateway yang konsisten.
+- **Provider-flexible**: multi-provider dan custom provider adalah enabler, bukan diferensiator utama.
 - **Multi-agent ready**: Planner, Executor, Reviewer/Monitor bekerja dengan role, tool, model, dan permission berbeda.
-- **Terminal-aware**: agent dapat memakai terminal yang aman, persisten, dan terkontrol approval.
 - **Plugin-ready**: MCP menjadi jalur utama untuk memperluas tool ecosystem.
+
+> Lihat **[§1.1 Product Positioning](#11-product-positioning--terminal-attached-ai)** untuk perbandingan kompetitif dan roadmap moat terminal.
 
 ### Current Product Reality
 
@@ -55,6 +59,134 @@ Fitur yang belum selesai dan menjadi prioritas berikutnya:
 
 ---
 
+## 1.1 Product Positioning — Terminal-Attached AI
+
+### One-liner
+
+**MyAgent = AI yang bekerja di terminal yang sudah kamu login — bukan AI yang spawn shell baru tiap perintah.**
+
+### Masalah yang kita solve (dan kebanyakan agent tidak)
+
+| Skenario | Coding agent umum (OpenCode, Cursor Agent, dll.) | MyAgent |
+| -------- | ------------------------------------------------ | ------- |
+| Sudah login ke MySQL / PostgreSQL / SSH | Agent butuh credential di prompt, atau login ulang via one-shot command | Agent kirim SQL/command ke **prompt aktif** di sesi yang sama |
+| Password / 2FA | Sering masuk history chat atau tool args | **User ketik manual**; agent hanya detect `waitingForManualInput` |
+| Context interaktif (`mysql>`, `=>`, `sqlite>`) | Hilang setelah command selesai | **Tetap stay** di REPL/CLI yang sama |
+| Analisa filesystem | Sering lewat `bash`/`find` (terikat state shell) | `readFile` / `listFiles` / `searchCode` **terpisah** dari state terminal |
+
+### Mental model
+
+```mermaid
+flowchart LR
+    U[User] -->|login manual sekali| T[PTY Terminal Session]
+    T -->|tetap hidup| C[mysql / psql / ssh / shell]
+    A[AI Agent] -->|terminal_exec / terminal_send_input| T
+    A -->|readFile / git / rankFilesBySize| F[Filesystem — independent]
+```
+
+Agent **nempel** ke terminal user. Filesystem tools **tidak** bergantung pada prompt terminal — sehingga agent bisa audit codebase sambil terminal sedang di dalam database CLI.
+
+### Apa yang sudah ada (foundation moat)
+
+| Capability | Status | Implementasi |
+| ---------- | ------ | ------------ |
+| PTY persisten per project | ✅ | `terminal-manager.ts`, right-dock Terminal tab |
+| Agent attach ke sesi aktif | ✅ | `terminal_exec`, `terminal_send_input` |
+| Deteksi prompt interaktif DB/REPL | ✅ | `terminal-output-parser.ts` |
+| Manual input / password firewall | ✅ Partial | `waitingForManualInput`; credential tidak dikirim ke model |
+| Safety approval untuk command berisiko | ✅ | 3-tier approval modal |
+| System prompt: filesystem ≠ terminal | ✅ | `system-prompt-service.ts` |
+
+### Bukan diferensiator (table stakes)
+
+Fitur berikut **berguna** tetapi **bukan alasan** memilih MyAgent vs tool lain:
+
+- Multi-provider / custom provider
+- Tool governor & budget optimization
+- `rankFilesBySize` / Codebase Health panel
+- Rich preview (Mermaid, chart)
+
+Fitur di atas mendukung kualitas agent, tetapi kompetitor mature sudah punya setara. **Moat utama tetap terminal-attached workflow.**
+
+### Perbandingan singkat
+
+| | OpenCode | MyAgent |
+| - | -------- | ------- |
+| **Fokus utama** | AI developer dengan akses project | Workspace di mana AI ngobrol dengan terminal yang sudah disiapkan user |
+| **Shell model** | `bash` tool — command execution | PTY session persisten — interactive attach |
+| **Login sekali, pakai berkali** | Bukan core narrative | **Core value proposition** |
+| **Kematangan produk** | Tinggi (community, LSP, subagents) | Sedang (infra kuat, polish UX masih berjalan) |
+
+**Kesimpulan positioning:** Jangan compete head-to-head dengan OpenCode di "berapa banyak model". Compete di **"agent yang menghormati sesi terminal interaktif kamu"**.
+
+### Roadmap moat — 3 fitur berikutnya (prioritas)
+
+#### M1. Terminal Session Binding UX
+
+**Masalah:** Agent bisa pakai terminal tools, tapi user belum selalu tahu **sesi mana** yang dipakai agent.
+
+**Target:**
+
+- UI eksplisit: "Agent menggunakan **Terminal #2** (`mysql>` prod_db)"
+- Pilih/bind sesi default per chat session
+- Indikator visual saat agent menulis ke PTY vs filesystem tools
+- Mencegah agent salah sesi saat multi-tab terminal aktif
+
+**Files:** `TerminalPane.tsx`, `ChatPanel` / agent context, `terminal-ipc.ts`, settings per project.
+
+**Success:** User selalu tahu agent bekerja di terminal yang sama yang mereka lihat.
+
+---
+
+#### M2. Terminal Log Persistence & Session Restore
+
+**Masalah:** Setelah restart app, sesi PTY hilang — user harus login ulang ke DB/SSH.
+
+**Target:**
+
+- Persist scrollback / command log ke SQLite atau file per `terminal_session`
+- Restore metadata sesi (nama, cwd, last prompt state) setelah restart
+- Optional: reattach ke sesi yang sama jika proses masih hidup (platform-dependent)
+
+**Files:** `terminal-manager.ts`, `db` migrations, `terminal-ipc.ts`.
+
+**Success:** Riwayat terminal survive restart; onboarding ulang ke DB/SSH minimal.
+
+---
+
+#### M3. Interactive Session Playbooks
+
+**Masalah:** User tahu mau pakai workflow "sudah SSH ke staging, tolong audit log" tapi harus menjelaskan panjang ke agent.
+
+**Target:**
+
+- Template playbook per project: `mysql-local`, `psql-staging`, `ssh-deploy`, dll.
+- Playbook = "asumsi prompt sudah di X; agent tidak boleh exit kecuali diminta"
+- Shortcut di chat: pilih playbook → agent inherit terminal binding + system hint
+- Credential **tidak pernah** masuk playbook — hanya state prompt yang diharapkan
+
+**Files:** `.workspace/playbooks/`, playbook picker UI, `preparer.ts` / system prompt injection.
+
+**Success:** User login manual → pilih playbook → agent langsung produktif tanpa improvisasi `find | wc` atau login ulang.
+
+---
+
+### Anti-goals (untuk fokus)
+
+- ❌ Menjadi "OpenCode dengan Electron"
+- ❌ Feature race multi-provider / jumlah model
+- ❌ Memaksa agent tahu username/password database
+- ❌ Spawn shell baru untuk tiap tool call saat sesi interaktif sudah ada
+
+### Kapan MyAgent adalah pilihan tepat
+
+1. Kamu sering kerja di **database CLI, SSH, atau REPL** yang sudah login.
+2. Kamu tidak mau **credential** masuk ke chat history atau tool args.
+3. Kamu mau **satu workspace** (chat + terminal + git changes + audit) untuk satu project.
+4. Kamu OK memilih model **tier powerful** untuk task kompleks — infra governor membantu, tapi model lemah tetap noisy.
+
+---
+
 ## 2. Product Vision
 
 MyAgent bertujuan menjadi **AI engineering orchestrator** yang membantu developer mengerjakan project coding dengan context yang persisten, tool yang aman, dan agent yang bisa dispesialisasi berdasarkan jenis task.
@@ -77,7 +209,7 @@ Visi jangka panjang:
 
 ## 3. Problems & Pain Points
 
-### 3.1 Non-persistent Terminal
+### 3.1 Non-persistent Terminal (Core Problem — Primary Moat)
 
 AI coding tools sering memakai shell baru sehingga state hilang:
 
@@ -85,8 +217,9 @@ AI coding tools sering memakai shell baru sehingga state hilang:
 - Environment variable tidak konsisten.
 - Docker/service context hilang.
 - Interactive process sulit dilanjutkan.
+- Credential database/SSH sering diminta ulang ke model atau dimasukkan ke prompt.
 
-MyAgent harus menyediakan terminal session yang bisa di-attach ke agent dan user, dengan approval gate untuk command berisiko.
+MyAgent menyelesaikan ini dengan **terminal-attached AI**: sesi PTY persisten yang dibuka user, login manual sekali, lalu agent menempel ke prompt aktif (`terminal_exec` / `terminal_send_input`) dengan approval gate untuk command berisiko. Ini adalah **alasan utama** produk ini ada — lihat [§1.1](#11-product-positioning--terminal-attached-ai).
 
 ### 3.2 Disposable AI Context
 
