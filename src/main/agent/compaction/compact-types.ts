@@ -33,6 +33,12 @@ export const READ_FILE_MAX_CONTENT_CHARS = 800
 /** Maximum characters of terminal stdout/stderr included in a compacted summary. */
 export const TERMINAL_MAX_OUTPUT_CHARS = 600
 
+/** Maximum ranked files retained in a compacted rankFilesBySize summary. */
+export const RANK_FILES_MAX_IN_SUMMARY = 10
+
+/** Maximum symbols retained in a compacted getFileOutline summary. */
+export const FILE_OUTLINE_MAX_SYMBOLS_IN_SUMMARY = 15
+
 /**
  * The output of a compaction operation.
  *

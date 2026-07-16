@@ -65,6 +65,7 @@ function isAnalysisTask(taskType: TaskType): boolean {
   return (
     taskType === 'bounded_file_analysis' ||
     taskType === 'codebase_analysis' ||
+    taskType === 'large_file_audit' ||
     taskType === 'explicit_audit'
   )
 }
@@ -365,7 +366,9 @@ export function getUnresolvedTargets(
   taskType: TaskType
 ): TargetCoverageEntry[] {
   const resolvedStatuses =
-    taskType === 'codebase_analysis' || taskType === 'explicit_audit'
+    taskType === 'codebase_analysis' ||
+    taskType === 'large_file_audit' ||
+    taskType === 'explicit_audit'
       ? (['inspected', 'modified', 'verified', 'skipped'] as readonly string[])
       : (['modified', 'verified', 'skipped'] as readonly string[])
   return ledger.filter(

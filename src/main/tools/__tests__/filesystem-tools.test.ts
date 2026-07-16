@@ -730,4 +730,47 @@ describe('Filesystem Tools', () => {
       expect(result.error).toContain('too large')
     })
   })
+
+  describe('rankFilesBySize', () => {
+    beforeEach(() => {
+      const auditDir = join(testRoot, 'audit-src')
+      mkdirSync(auditDir, { recursive: true })
+      writeFileSync(join(auditDir, 'small.ts'), 'export const small = 1\n')
+      writeFileSync(join(auditDir, 'medium.ts'), `${'line\n'.repeat(450)}export const medium = 1\n`)
+      writeFileSync(join(auditDir, 'large.ts'), `${'line\n'.repeat(900)}export const large = 1\n`)
+
+      const testsDir = join(auditDir, '__tests__')
+      mkdirSync(testsDir, { recursive: true })
+      writeFileSync(join(testsDir, 'ignored.test.ts'), `${'t\n'.repeat(500)}`)
+    })
+
+    it('ranks files by line count and excludes test files by default', async () => {
+      const result = await toolRegistry.execute(
+        'rankFilesBySize',
+        { directory: 'audit-src', min_lines: 400, top_n: 5, extensions: ['.ts'] },
+        { projectRoot: testRoot }
+      )
+
+      expect(result).not.toHaveProperty('error')
+      expect(result.large_files).toEqual([
+        { path: 'audit-src/large.ts', lines: 902, bytes: expect.any(Number) },
+        { path: 'audit-src/medium.ts', lines: 452, bytes: expect.any(Number) }
+      ])
+      expect(result.total_large_files).toBe(2)
+      expect(result.scanned_files).toBeGreaterThanOrEqual(3)
+    })
+
+    it('can include test files when exclude_tests is false', async () => {
+      const result = await toolRegistry.execute(
+        'rankFilesBySize',
+        { directory: 'audit-src', min_lines: 400, exclude_tests: false, extensions: ['.ts'] },
+        { projectRoot: testRoot }
+      )
+
+      expect(result).not.toHaveProperty('error')
+      expect((result.large_files as Array<{ path: string }>).map((entry) => entry.path)).toContain(
+        'audit-src/__tests__/ignored.test.ts'
+      )
+    })
+  })
 })

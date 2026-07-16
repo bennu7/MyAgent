@@ -2,7 +2,12 @@ import type { ToolDefinition } from '../providers/types'
 import { toolRegistry } from './tool-registry'
 import { handleReadFile, handleReadFileLines } from './read/file-reader'
 import { handleSearchCode, handleGrepFile } from './read/file-searcher'
-import { handleListFiles, handleGetFileOutline, handleGetProjectTree } from './read/metadata-reader'
+import {
+  handleListFiles,
+  handleGetFileOutline,
+  handleGetProjectTree,
+  handleRankFilesBySize
+} from './read/metadata-reader'
 
 export const FILESYSTEM_READ_TOOLS: ToolDefinition[] = [
   {
@@ -149,6 +154,43 @@ export const FILESYSTEM_READ_EXTRA_TOOLS: ToolDefinition[] = [
       },
       required: []
     }
+  },
+  {
+    name: 'rankFilesBySize',
+    description:
+      'Scan a directory recursively and return the largest source files ranked by line count. Use this first for codebase size audits or refactor planning — one call replaces dozens of getFileOutline calls.',
+    parameters: {
+      type: 'object',
+      properties: {
+        directory: {
+          type: 'string',
+          description: 'Directory to scan. Defaults to project root.'
+        },
+        extensions: {
+          type: 'array',
+          items: { type: 'string' },
+          description:
+            'File extensions to include (e.g. [".ts", ".tsx"]). Defaults to common source extensions.'
+        },
+        min_lines: {
+          type: 'number',
+          description: 'Minimum line count to include in results (default: 400).'
+        },
+        top_n: {
+          type: 'number',
+          description: 'Maximum number of ranked files to return (default: 20, max: 50).'
+        },
+        exclude_tests: {
+          type: 'boolean',
+          description: 'Skip __tests__ folders and *.test.* / *.spec.* files (default: true).'
+        },
+        include_bytes: {
+          type: 'boolean',
+          description: 'Include byte size per file (default: true).'
+        }
+      },
+      required: []
+    }
   }
 ]
 
@@ -176,6 +218,9 @@ export function registerFilesystemReadTools(): void {
         break
       case 'getProjectTree':
         toolRegistry.register(tool, handleGetProjectTree)
+        break
+      case 'rankFilesBySize':
+        toolRegistry.register(tool, handleRankFilesBySize)
         break
     }
   })

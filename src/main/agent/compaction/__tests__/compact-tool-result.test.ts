@@ -4,7 +4,9 @@ import {
   COMPACT_THRESHOLD_CHARS,
   SEARCH_CODE_MAX_FILES_IN_SUMMARY,
   READ_FILE_MAX_CONTENT_CHARS,
-  TERMINAL_MAX_OUTPUT_CHARS
+  TERMINAL_MAX_OUTPUT_CHARS,
+  RANK_FILES_MAX_IN_SUMMARY,
+  FILE_OUTLINE_MAX_SYMBOLS_IN_SUMMARY
 } from '../compact-types'
 
 describe('compactToolResult', () => {
@@ -279,7 +281,58 @@ describe('compactToolResult', () => {
     it('returns false for unregistered tools', () => {
       expect(hasCompactor('gitDiff')).toBe(false)
       expect(hasCompactor('editFile')).toBe(false)
+      expect(hasCompactor('rankFilesBySize')).toBe(true)
+      expect(hasCompactor('getFileOutline')).toBe(true)
       expect(hasCompactor('unknownTool')).toBe(false)
+    })
+  })
+
+  describe('rankFilesBySize', () => {
+    it('compacts large ranking results by keeping only the top entries', () => {
+      const largeFiles = Array.from({ length: 20 }, (_, index) => ({
+        path: `src/main/agent/execution/features/module-${index}/handlers/tool-dispatch-part-${index}.ts`,
+        lines: 900 - index,
+        bytes: 12000
+      }))
+      const result = {
+        directory: 'src',
+        scanned_files: 240,
+        threshold_lines: 400,
+        total_large_files: 20,
+        large_files: largeFiles,
+        guidance: 'Use getFileOutline on top candidates.'
+      }
+
+      const { compact, wasCompacted } = compactToolResult('rankFilesBySize', result)
+      expect(wasCompacted).toBe(true)
+
+      const c = compact as Record<string, unknown>
+      expect(c.compacted).toBe(true)
+      expect((c.large_files as unknown[]).length).toBe(RANK_FILES_MAX_IN_SUMMARY)
+      expect(String(c.note)).toContain('omitted')
+    })
+  })
+
+  describe('getFileOutline', () => {
+    it('compacts outlines with many symbols', () => {
+      const symbols = Array.from({ length: 40 }, (_, index) => ({
+        line: index + 1,
+        kind: 'function',
+        name: `fn${index}`
+      }))
+      const result = {
+        path: 'src/main/agent/execution/tool-dispatch.ts',
+        total_lines: 1552,
+        symbols
+      }
+
+      const { compact, wasCompacted } = compactToolResult('getFileOutline', result)
+      expect(wasCompacted).toBe(true)
+
+      const c = compact as Record<string, unknown>
+      expect(c.compacted).toBe(true)
+      expect((c.symbols as unknown[]).length).toBe(FILE_OUTLINE_MAX_SYMBOLS_IN_SUMMARY)
+      expect(c.symbol_count).toBe(40)
     })
   })
 

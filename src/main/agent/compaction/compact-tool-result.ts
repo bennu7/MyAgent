@@ -19,7 +19,9 @@ import {
   GREP_FILE_MAX_MATCHES_IN_SUMMARY,
   READ_LINES_PASSTHROUGH_LIMIT,
   READ_FILE_MAX_CONTENT_CHARS,
-  TERMINAL_MAX_OUTPUT_CHARS
+  TERMINAL_MAX_OUTPUT_CHARS,
+  RANK_FILES_MAX_IN_SUMMARY,
+  FILE_OUTLINE_MAX_SYMBOLS_IN_SUMMARY
 } from './compact-types'
 import type { CompactResult, ToolCompactor } from './compact-types'
 
@@ -224,6 +226,57 @@ const compactTerminalExec: ToolCompactor = (result) => {
   }
 }
 
+/**
+ * Compacts rankFilesBySize results by keeping the top-ranked entries only.
+ */
+const compactRankFilesBySize: ToolCompactor = (result) => {
+  const largeFiles = Array.isArray(result.large_files) ? result.large_files : []
+  const keptFiles = largeFiles.slice(0, RANK_FILES_MAX_IN_SUMMARY)
+  const omitted = largeFiles.length - keptFiles.length
+
+  const compact: Record<string, unknown> = {
+    directory: result.directory,
+    scanned_files: result.scanned_files,
+    threshold_lines: result.threshold_lines,
+    total_large_files: result.total_large_files,
+    large_files: keptFiles,
+    compacted: true,
+    guidance: result.guidance
+  }
+
+  if (omitted > 0) {
+    compact.note = `${omitted} more ranked files omitted from this summary.`
+  }
+
+  if (result.scan_truncated) {
+    compact.scan_truncated = true
+  }
+
+  return compact
+}
+
+/**
+ * Compacts getFileOutline results by capping symbol lists while keeping totals.
+ */
+const compactGetFileOutline: ToolCompactor = (result) => {
+  const symbols = Array.isArray(result.symbols) ? result.symbols : []
+  if (symbols.length <= FILE_OUTLINE_MAX_SYMBOLS_IN_SUMMARY) {
+    return result
+  }
+
+  const keptSymbols = symbols.slice(0, FILE_OUTLINE_MAX_SYMBOLS_IN_SUMMARY)
+  const omitted = symbols.length - keptSymbols.length
+
+  return {
+    path: result.path,
+    total_lines: result.total_lines,
+    symbols: keptSymbols,
+    symbol_count: symbols.length,
+    compacted: true,
+    note: `${omitted} symbols omitted from this summary. Use readFileLines for specific regions if needed.`
+  }
+}
+
 // ---------------------------------------------------------------------------
 // Registry
 // ---------------------------------------------------------------------------
@@ -233,7 +286,9 @@ const COMPACTORS: Record<string, ToolCompactor> = {
   grepFile: compactGrepFile,
   readFileLines: compactReadFileLines,
   readFile: compactReadFile,
-  terminal_exec: compactTerminalExec
+  terminal_exec: compactTerminalExec,
+  rankFilesBySize: compactRankFilesBySize,
+  getFileOutline: compactGetFileOutline
 }
 
 /**

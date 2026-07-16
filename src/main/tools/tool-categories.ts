@@ -37,6 +37,7 @@ const TOOL_CATEGORY_MAP: Record<string, ToolCategory> = {
   grepFile: 'read',
   getFileOutline: 'read',
   getProjectTree: 'read',
+  rankFilesBySize: 'read',
 
   // Git — read-only
   gitStatus: 'read',

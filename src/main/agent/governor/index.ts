@@ -1,4 +1,5 @@
 export * from './tool-governor'
+export * from './large-file-audit-evaluator'
 export * from './tool-hygiene'
 export * from './tool-capability'
 export * from './target-coverage'

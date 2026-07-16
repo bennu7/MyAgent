@@ -1038,6 +1038,33 @@ describe('Agent Tool Call Hygiene & Redundancy Controls (Phase 3A)', () => {
       expect(mockExecute).not.toHaveBeenCalled()
     })
 
+    it('skips architecture supporting-read cap when disableQuotaLimits is enabled', async () => {
+      context.prompt = 'Analisis arsitektur project dan dokumentasikan hasilnya.'
+      context.focusedRoot = 'scratch/tool-calls-test'
+      context.toolGovernor.taskType = 'codebase_analysis'
+      context.disableQuotaLimits = true
+      for (const path of [
+        'scratch/tool-calls-test/package.json',
+        'scratch/tool-calls-test/tsconfig.json',
+        'scratch/tool-calls-test/src/schema.ts',
+        'scratch/tool-calls-test/src/model.ts',
+        'scratch/tool-calls-test/src/constant.ts'
+      ]) {
+        context.toolGovernor.supportingReadPaths.add(path)
+      }
+
+      const result = await dispatchToolCalls(context, [
+        {
+          id: 'call-support',
+          name: 'readFile',
+          args: { path: 'scratch/tool-calls-test/tsconfig.base.json' }
+        }
+      ])
+
+      expect(result.toolResults[0].result.reason).not.toBe('supporting_context_budget_exhausted')
+      expect(mockExecute).toHaveBeenCalledTimes(1)
+    })
+
     it('allows README even after the supporting budget is full', async () => {
       context.prompt = 'Analisis arsitektur project dan dokumentasikan hasilnya.'
       context.focusedRoot = 'scratch/tool-calls-test'
@@ -1125,6 +1152,67 @@ describe('Agent Tool Call Hygiene & Redundancy Controls (Phase 3A)', () => {
       expect(mockExecute).not.toHaveBeenCalled()
     })
 
+    it('requires rankFilesBySize before other inspection tools in large_file_audit', async () => {
+      context.toolGovernor.taskType = 'large_file_audit'
+
+      const result = await dispatchToolCalls(context, [
+        { id: 'call-1', name: 'getFileOutline', args: { path: 'src/main.ts' } }
+      ])
+
+      expect(result.toolResults[0].result.reason).toBe('large_file_audit_rank_first')
+      expect(mockExecute).not.toHaveBeenCalled()
+    })
+
+    it('blocks readFile on ranked files at or above 600 lines in large_file_audit', async () => {
+      context.toolGovernor.taskType = 'large_file_audit'
+      context.toolGovernor.largeFileAuditRankingComplete = true
+      context.toolGovernor.largeFileAuditRankedFiles = [{ path: 'src/main/ipc.ts', lines: 963 }]
+
+      const result = await dispatchToolCalls(context, [
+        { id: 'call-1', name: 'readFile', args: { path: 'src/main/ipc.ts' } }
+      ])
+
+      expect(result.toolResults[0].result.reason).toBe('large_file_audit_read_blocked')
+      expect(mockExecute).not.toHaveBeenCalled()
+    })
+
+    it('limits getFileOutline to the top ranked files in large_file_audit', async () => {
+      context.toolGovernor.taskType = 'large_file_audit'
+      context.toolGovernor.largeFileAuditRankingComplete = true
+      context.toolGovernor.largeFileAuditRankedFiles = [
+        { path: 'src/a.ts', lines: 900 },
+        { path: 'src/b.ts', lines: 800 },
+        { path: 'src/c.ts', lines: 700 },
+        { path: 'src/d.ts', lines: 600 },
+        { path: 'src/e.ts', lines: 500 },
+        { path: 'src/f.ts', lines: 450 }
+      ]
+
+      const result = await dispatchToolCalls(context, [
+        { id: 'call-1', name: 'getFileOutline', args: { path: 'src/f.ts' } }
+      ])
+
+      expect(result.toolResults[0].result.reason).toBe('large_file_audit_outline_scope')
+      expect(mockExecute).not.toHaveBeenCalled()
+    })
+
+    it('records ranking metadata after rankFilesBySize succeeds', async () => {
+      context.toolGovernor.taskType = 'large_file_audit'
+      mockExecute.mockResolvedValueOnce({
+        directory: 'src',
+        large_files: [{ path: 'src/big.ts', lines: 900 }]
+      })
+
+      await dispatchToolCalls(context, [
+        { id: 'call-1', name: 'rankFilesBySize', args: { directory: 'src' } }
+      ])
+
+      expect(context.toolGovernor.largeFileAuditRankingComplete).toBe(true)
+      expect(context.toolGovernor.largeFileAuditRankedFiles).toEqual([
+        { path: 'src/big.ts', lines: 900 }
+      ])
+    })
+
     it('records per-step dropped calls beyond the batch cap', async () => {
       context.toolGovernor.taskType = 'codebase_analysis'
 
@@ -1141,8 +1229,25 @@ describe('Agent Tool Call Hygiene & Redundancy Controls (Phase 3A)', () => {
       expect(context.toolGovernor.metrics.perStepDroppedCalls).toBe(2)
     })
 
-    it('calculates reflection thresholds from required targets only', async () => {
+    it('raises the per-step cap to 12 when disableQuotaLimits is enabled', async () => {
       context.toolGovernor.taskType = 'codebase_analysis'
+      context.disableQuotaLimits = true
+
+      const overflowCalls: ToolCall[] = Array.from({ length: 8 }, (_, index) => ({
+        id: `call-${index}`,
+        name: 'readFile',
+        args: { path: `scratch/tool-calls-test/src/services/svc-${index}.ts` }
+      }))
+
+      await dispatchToolCalls(context, overflowCalls)
+
+      expect(context.toolGovernor.metrics.requestedCalls).toBe(8)
+      expect(context.toolGovernor.metrics.perStepDroppedCalls).toBe(0)
+      expect(mockExecute).toHaveBeenCalledTimes(8)
+    })
+
+    it('calculates reflection thresholds from required targets only', async () => {
+      context.toolGovernor.taskType = 'large_refactor'
       context.searchToolCount = 6
       discoverTargetEntries(
         context.targetCoverage,

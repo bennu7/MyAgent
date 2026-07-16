@@ -296,6 +296,51 @@ export function buildResolvedToolGuidance({
   const isMutationTask = taskType === 'targeted_edit' || taskType === 'large_refactor'
   const hasContext7 =
     toolNames.includes('context7_resolve_library_id') || toolNames.includes('context7_query_docs')
+  const hasRankFilesBySize = toolNames.includes('rankFilesBySize')
+  const isLargeFileAuditTask = taskType === 'large_file_audit'
+  const isGeneralAnalysisTask = taskType === 'codebase_analysis' || taskType === 'explicit_audit'
+
+  if (hasRankFilesBySize && isLargeFileAuditTask) {
+    if (useEnglish) {
+      sections.push(
+        [
+          'LARGE-FILE AUDIT WORKFLOW (mandatory):',
+          '1) Call rankFilesBySize once for the requested directory.',
+          '2) Call getFileOutline only for the top 5 ranked files — runtime will block other paths.',
+          '3) Do not readFile files at or above ~600 lines; use readFileLines only for a specific region if needed.',
+          '4) Synthesize a ranked table plus refactor recommendations per file from ranking metadata and outlines.'
+        ].join('\n')
+      )
+    } else {
+      sections.push(
+        [
+          'WORKFLOW AUDIT FILE BESAR (wajib):',
+          '1) Panggil rankFilesBySize sekali untuk direktori yang diminta.',
+          '2) Panggil getFileOutline hanya untuk 5 file peringkat teratas — runtime akan memblokir path lain.',
+          '3) Jangan readFile file dengan ~600 baris atau lebih; gunakan readFileLines hanya untuk region spesifik jika perlu.',
+          '4) Susun tabel ranking plus rekomendasi refactor per file dari metadata ranking dan outline.'
+        ].join('\n')
+      )
+    }
+  } else if (hasRankFilesBySize && isGeneralAnalysisTask) {
+    if (useEnglish) {
+      sections.push(
+        [
+          'For large-file or folder structure audits, start with rankFilesBySize to rank candidates by line count in one call.',
+          'Then use getFileOutline only on the top-ranked files. Do not readFile entire files above ~600 lines unless a specific region is required.',
+          'Present results as a ranked table with refactor recommendations per file — not a full file-by-file read marathon.'
+        ].join('\n')
+      )
+    } else {
+      sections.push(
+        [
+          'Untuk audit file besar atau struktur folder, mulai dari rankFilesBySize untuk meranking kandidat berdasarkan jumlah baris dalam satu call.',
+          'Lalu gunakan getFileOutline hanya pada file peringkat teratas. Jangan readFile seluruh file di atas ~600 baris kecuali region spesifik memang dibutuhkan.',
+          'Sajikan hasil sebagai tabel ranking plus rekomendasi refactor per file — bukan membaca file satu per satu tanpa strategi.'
+        ].join('\n')
+      )
+    }
+  }
 
   if (availableGitTools.length > 0) {
     const readOnlyGitTools = availableGitTools.filter(
