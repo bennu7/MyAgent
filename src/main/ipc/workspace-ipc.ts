@@ -1,6 +1,7 @@
 import { ipcMain } from 'electron'
 import { access, realpath, readFile, readdir } from 'fs/promises'
 import { join, resolve, dirname, relative } from 'path'
+import { rankProjectFilesBySize } from '../tools/project-file-ranker'
 import {
   listDetectedExternalEditors,
   openFileWithExternalEditor,
@@ -313,6 +314,29 @@ export function registerWorkspaceIpcHandlers(): void {
       return { success: true, items }
     } catch (err: unknown) {
       console.error('Error in workspace:list-files IPC:', err)
+      return { success: false, error: err instanceof Error ? err.message : String(err) }
+    }
+  })
+
+  ipcMain.handle('workspace:rank-files', async (_, params) => {
+    try {
+      if (!params?.projectPath) {
+        throw new Error('projectPath is required')
+      }
+
+      const result = rankProjectFilesBySize({
+        projectRoot: params.projectPath,
+        directory: params.directory,
+        minLines: params.minLines,
+        topN: params.topN,
+        excludeTests: params.excludeTests,
+        includeBytes: params.includeBytes,
+        extensions: params.extensions
+      })
+
+      return { success: true, ...result }
+    } catch (err: unknown) {
+      console.error('Error in workspace:rank-files IPC:', err)
       return { success: false, error: err instanceof Error ? err.message : String(err) }
     }
   })

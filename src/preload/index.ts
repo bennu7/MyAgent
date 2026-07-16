@@ -315,6 +315,15 @@ const api = {
     list: () => ipcRenderer.invoke('custom-provider:list')
   },
   workspace: {
+    rankFiles: (params: {
+      projectPath: string
+      directory?: string
+      minLines?: number
+      topN?: number
+      excludeTests?: boolean
+      includeBytes?: boolean
+      extensions?: string[]
+    }) => ipcRenderer.invoke('workspace:rank-files', params),
     listFiles: (params: { projectPath: string; maxDepth?: number; limit?: number }) =>
       ipcRenderer.invoke('workspace:list-files', params),
     listEditors: () => ipcRenderer.invoke('workspace:list-editors'),

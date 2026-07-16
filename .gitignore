@@ -56,3 +56,4 @@ scratch/*
 .commandcode/taste/
 coverage/*
 .agents/skills/redesign-existing-projects/SKILL.md
+.audit/size_report.txt

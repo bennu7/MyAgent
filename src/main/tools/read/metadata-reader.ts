@@ -1,26 +1,7 @@
 import { readFileSync, readdirSync, statSync, existsSync } from 'fs'
 import { join } from 'path'
 import { resolveSafePath } from '../filesystem-helper'
-
-export const TREE_IGNORE = new Set([
-  'node_modules',
-  'node_modules.bun',
-  '.git',
-  'dist',
-  'out',
-  'build',
-  '.next',
-  '.nuxt',
-  'coverage',
-  '__pycache__',
-  '.venv',
-  'venv',
-  '.idea',
-  '.vscode',
-  'target',
-  'scratch',
-  '.workspace'
-])
+import { rankProjectFilesBySize, TREE_IGNORE } from '../project-file-ranker'
 
 /**
  * Handles listing one level of a directory.
@@ -189,62 +170,6 @@ export function handleGetProjectTree(
   }
 }
 
-const DEFAULT_RANK_EXTENSIONS = [
-  '.ts',
-  '.tsx',
-  '.js',
-  '.jsx',
-  '.mjs',
-  '.cjs',
-  '.py',
-  '.go',
-  '.rs',
-  '.java',
-  '.kt',
-  '.swift',
-  '.vue',
-  '.svelte',
-  '.css',
-  '.scss',
-  '.html',
-  '.md'
-]
-
-const TEST_FILE_PATTERN = /\.(test|spec)\.(ts|tsx|js|jsx|mjs|cjs)$/
-const TEST_DIR_SEGMENTS = ['__tests__', '__test__']
-
-const MAX_RANK_SCAN_FILES = 3000
-
-function normalizeRankExtensions(extensions: unknown): string[] {
-  if (!Array.isArray(extensions) || extensions.length === 0) {
-    return DEFAULT_RANK_EXTENSIONS
-  }
-  return extensions
-    .map((ext) => String(ext).trim().toLowerCase())
-    .filter(Boolean)
-    .map((ext) => (ext.startsWith('.') ? ext : `.${ext}`))
-}
-
-function shouldSkipRankedFile({
-  relativePath,
-  excludeTests
-}: {
-  relativePath: string
-  excludeTests: boolean
-}): boolean {
-  if (!excludeTests) return false
-  const normalized = relativePath.replace(/\\/g, '/')
-  if (TEST_FILE_PATTERN.test(normalized)) return true
-  return TEST_DIR_SEGMENTS.some(
-    (segment) => normalized.includes(`/${segment}/`) || normalized.startsWith(`${segment}/`)
-  )
-}
-
-function countTextFileLines(filePath: string): number {
-  const content = readFileSync(filePath, 'utf-8')
-  return content.split('\n').length
-}
-
 /**
  * Recursively scans a directory and returns the largest source files ranked by line count.
  * Designed for codebase structure audits without one getFileOutline call per file.
@@ -256,92 +181,16 @@ export function handleRankFilesBySize(
   const projectRoot = String(context.projectRoot ?? '')
   if (!projectRoot) return { error: 'Project root is not available' }
 
-  const directory = String(args.directory ?? projectRoot)
-  const minLines = Math.max(1, Number(args.min_lines ?? 400))
-  const topN = Math.min(50, Math.max(1, Number(args.top_n ?? 20)))
-  const excludeTests = args.exclude_tests !== false
-  const includeBytes = args.include_bytes !== false
-  const extensions = normalizeRankExtensions(args.extensions)
-
   try {
-    const safePath = resolveSafePath(directory, projectRoot)
-    if (!existsSync(safePath)) return { error: `Directory not found: ${directory}` }
-    if (!statSync(safePath).isDirectory()) {
-      return { error: `'${directory}' is not a directory` }
-    }
-
-    const candidates: Array<{ path: string; lines: number; bytes?: number }> = []
-    let scannedFiles = 0
-    let scanTruncated = false
-
-    function walk(current: string): void {
-      if (scanTruncated) return
-      const entries = readdirSync(current, { withFileTypes: true })
-        .filter((entry) => !TREE_IGNORE.has(entry.name) && !entry.name.startsWith('.'))
-        .sort((a, b) => a.name.localeCompare(b.name))
-
-      for (const entry of entries) {
-        if (scanTruncated) break
-        const fullPath = join(current, entry.name)
-        if (entry.isDirectory()) {
-          walk(fullPath)
-          continue
-        }
-
-        scannedFiles++
-        if (scannedFiles > MAX_RANK_SCAN_FILES) {
-          scanTruncated = true
-          break
-        }
-
-        const dotIdx = entry.name.lastIndexOf('.')
-        const ext = dotIdx !== -1 ? entry.name.substring(dotIdx).toLowerCase() : ''
-        if (!extensions.includes(ext)) continue
-        if (ext === '.map' || ext === '.tsbuildinfo') continue
-
-        const relativePath = fullPath
-          .replace(projectRoot, '')
-          .replace(/^[/\\]+/, '')
-          .replace(/\\/g, '/')
-        if (shouldSkipRankedFile({ relativePath, excludeTests })) continue
-
-        const fileStat = statSync(fullPath)
-        if (!fileStat.isFile()) continue
-
-        const lines = countTextFileLines(fullPath)
-        if (lines < minLines) continue
-
-        const record: { path: string; lines: number; bytes?: number } = {
-          path: relativePath,
-          lines
-        }
-        if (includeBytes) {
-          record.bytes = fileStat.size
-        }
-        candidates.push(record)
-      }
-    }
-
-    walk(safePath)
-
-    candidates.sort((a, b) => b.lines - a.lines || a.path.localeCompare(b.path))
-    const largeFiles = candidates.slice(0, topN)
-    const relativeDirectory =
-      safePath
-        .replace(projectRoot, '')
-        .replace(/^[/\\]+/, '')
-        .replace(/\\/g, '/') || '.'
-
-    return {
-      directory: relativeDirectory,
-      scanned_files: scannedFiles,
-      threshold_lines: minLines,
-      large_files: largeFiles,
-      total_large_files: candidates.length,
-      scan_truncated: scanTruncated,
-      guidance:
-        'Use getFileOutline on the top candidates for structure detail. Avoid readFile on files above ~600 lines unless a specific region is required.'
-    }
+    return rankProjectFilesBySize({
+      projectRoot,
+      directory: String(args.directory ?? ''),
+      minLines: Number(args.min_lines ?? 400),
+      topN: Number(args.top_n ?? 20),
+      excludeTests: args.exclude_tests !== false,
+      includeBytes: args.include_bytes !== false,
+      extensions: args.extensions as string[] | undefined
+    }) as unknown as Record<string, unknown>
   } catch (err) {
     return { error: err instanceof Error ? err.message : String(err) }
   }

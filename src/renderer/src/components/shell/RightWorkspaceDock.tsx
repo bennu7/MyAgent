@@ -1,15 +1,17 @@
 import { useState, useCallback } from 'react'
 import TerminalPane from '../terminal/TerminalPane'
 import WorkspaceChangesPane from './WorkspaceChangesPane'
+import CodebaseHealthPane from './CodebaseHealthPane'
 import TerminalDockSessionTabs from './TerminalDockSessionTabs'
 import { cn } from '@renderer/lib/utils'
 import { useProjectStore } from '@renderer/stores/project-store'
 
-export type WorkspaceDockTab = 'changes' | 'terminal'
+export type WorkspaceDockTab = 'changes' | 'terminal' | 'health'
 
 const DOCK_TABS: { id: WorkspaceDockTab; label: string }[] = [
   { id: 'changes', label: 'Changes' },
-  { id: 'terminal', label: 'Terminal' }
+  { id: 'terminal', label: 'Terminal' },
+  { id: 'health', label: 'Health' }
 ]
 
 interface TerminalSessionRow {
@@ -120,6 +122,8 @@ export default function RightWorkspaceDock({
           projectPath={activeProject?.path}
           onCountChange={handleChangesCount}
         />
+      ) : activeTab === 'health' ? (
+        <CodebaseHealthPane projectPath={activeProject?.path} />
       ) : (
         <TerminalPane sessionId={sessionId} />
       )}

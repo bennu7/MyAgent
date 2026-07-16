@@ -145,7 +145,7 @@ export function useWorkspaceLayout({ activeProject }: UseWorkspaceLayoutInput) {
 
     if (!activeProject?.id) return
 
-    if (rightDockTab === 'changes') {
+    if (rightDockTab === 'changes' || rightDockTab === 'health') {
       setShowRightDock(true)
       return
     }
