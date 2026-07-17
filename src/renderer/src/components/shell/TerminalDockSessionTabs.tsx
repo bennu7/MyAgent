@@ -5,6 +5,7 @@ import { cn } from '@renderer/lib/utils'
 interface TerminalSessionRow {
   id: string
   title?: string
+  status?: 'active' | 'detached' | 'ended'
 }
 
 interface Props {
@@ -20,7 +21,9 @@ interface Props {
 }
 
 function sessionLabel(session: TerminalSessionRow, index: number): string {
-  return session.title?.trim() || `Terminal ${index + 1}`
+  const base = session.title?.trim() || `Terminal ${index + 1}`
+  if (session.status === 'detached') return `${base} (restored)`
+  return base
 }
 
 /**

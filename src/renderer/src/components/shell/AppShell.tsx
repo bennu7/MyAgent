@@ -50,6 +50,7 @@ export default function AppShell({ onOpenSettings, isSettingsOpen }: Props): Rea
     openSessionPicker,
     selectSession,
     selectTerminalSession,
+    handleTerminalRespawned,
     createSessionFromModal,
     addTerminalSession,
     killTerminalSession,
@@ -220,6 +221,7 @@ export default function AppShell({ onOpenSettings, isSettingsOpen }: Props): Rea
               onKillTerminal={(id) => void killTerminalSession(id)}
               onOpenSessionPicker={() => void openSessionPicker()}
               onClose={closeRightDock}
+              onTerminalRespawned={handleTerminalRespawned}
             />
           </ResizablePanel>
         </ResizablePanelGroup>

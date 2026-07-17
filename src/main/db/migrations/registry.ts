@@ -37,6 +37,7 @@ import sql35 from './sql/037_create_mcp_servers_table.sql?raw'
 import sql36 from './sql/038_create_mcp_tools_cache.sql?raw'
 import sql37 from './sql/039_seed_exa_mcp_and_logs.sql?raw'
 import sql38 from './sql/040_add_bound_terminal_to_chat_sessions.sql?raw'
+import sql39 from './sql/041_terminal_session_scrollback.sql?raw'
 
 export interface SqlMigration {
   name: string
@@ -82,5 +83,6 @@ export const SQL_MIGRATIONS: SqlMigration[] = [
   { name: '037_create_mcp_servers_table', sql: sql35 },
   { name: '038_create_mcp_tools_cache', sql: sql36 },
   { name: '039_seed_exa_mcp_and_logs', sql: sql37 },
-  { name: '040_add_bound_terminal_to_chat_sessions', sql: sql38 }
+  { name: '040_add_bound_terminal_to_chat_sessions', sql: sql38 },
+  { name: '041_terminal_session_scrollback', sql: sql39 }
 ]

@@ -16,6 +16,15 @@ interface WorkspaceProject {
 
 type TerminalSessionRow = Awaited<ReturnType<typeof window.api.terminal.list>>[number]
 
+/** Live + restorable sessions for the right dock (Phase 13 M2). */
+function dockSessions(list: TerminalSessionRow[]): TerminalSessionRow[] {
+  return list.filter((s) => s.status === 'active' || s.status === 'detached')
+}
+
+function liveSessions(list: TerminalSessionRow[]): TerminalSessionRow[] {
+  return list.filter((s) => s.status === 'active')
+}
+
 interface UseWorkspaceLayoutInput {
   activeProject: WorkspaceProject | null
 }
@@ -99,14 +108,16 @@ export function useWorkspaceLayout({ activeProject }: UseWorkspaceLayoutInput) {
     void (async () => {
       try {
         const list = await window.api.terminal.list(projectId)
-        const activeSessions = list.filter((s) => s.status === 'active')
-        setActiveSessionsForSelect(activeSessions)
+        const sessions = dockSessions(list)
+        setActiveSessionsForSelect(sessions)
 
-        if (remembered && activeSessions.some((s) => s.id === remembered)) {
+        if (remembered && sessions.some((s) => s.id === remembered)) {
           return
         }
-        // Remembered session gone — clear; do not auto-pick another project's leftover.
-        setEmbeddedForProject(projectId, activeSessions.length === 1 ? activeSessions[0].id : null)
+        // Prefer a single live session; otherwise a single detached restore row.
+        const live = liveSessions(list)
+        const pick = live.length === 1 ? live[0].id : sessions.length === 1 ? sessions[0].id : null
+        setEmbeddedForProject(projectId, pick)
       } catch (err) {
         console.error('Failed to restore terminal binding for project:', err)
         setEmbeddedForProject(projectId, null)
@@ -129,24 +140,26 @@ export function useWorkspaceLayout({ activeProject }: UseWorkspaceLayoutInput) {
 
     try {
       const list = await window.api.terminal.list(activeProject.id)
-      const activeSessions = list.filter((s) => s.status === 'active')
+      const sessions = dockSessions(list)
+      const live = liveSessions(list)
 
       let sessionId = embeddedSessionId
-      if (!sessionId || !activeSessions.some((session) => session.id === sessionId)) {
-        if (activeSessions.length === 0) {
+      if (!sessionId || !sessions.some((session) => session.id === sessionId)) {
+        if (live.length === 0 && sessions.length === 0) {
           const newSession = await window.api.terminal.spawn({
             projectId: activeProject.id,
             cwd: activeProject.path
           })
           sessionId = newSession.id
           const updatedList = await window.api.terminal.list(activeProject.id)
-          setActiveSessionsForSelect(updatedList.filter((s) => s.status === 'active'))
+          setActiveSessionsForSelect(dockSessions(updatedList))
         } else {
-          sessionId = activeSessions[0].id
-          setActiveSessionsForSelect(activeSessions)
+          // Prefer live PTY; fall back to first restorable detached session
+          sessionId = (live[0] ?? sessions[0]).id
+          setActiveSessionsForSelect(sessions)
         }
       } else {
-        setActiveSessionsForSelect(activeSessions)
+        setActiveSessionsForSelect(sessions)
       }
 
       setEmbeddedForProject(activeProject.id, sessionId)
@@ -190,30 +203,34 @@ export function useWorkspaceLayout({ activeProject }: UseWorkspaceLayoutInput) {
 
     try {
       const list = await window.api.terminal.list(activeProject.id)
-      const activeSessions = list.filter((s) => s.status === 'active')
+      const sessions = dockSessions(list)
+      const live = liveSessions(list)
 
-      if (activeSessions.length === 0) {
+      if (sessions.length === 0) {
         const newSession = await window.api.terminal.spawn({
           projectId: activeProject.id,
           cwd: activeProject.path
         })
         setEmbeddedForProject(activeProject.id, newSession.id)
         const updatedList = await window.api.terminal.list(activeProject.id)
-        setActiveSessionsForSelect(updatedList.filter((s) => s.status === 'active'))
+        setActiveSessionsForSelect(dockSessions(updatedList))
         setShowRightDock(true)
-      } else if (activeSessions.length === 1) {
-        setEmbeddedForProject(activeProject.id, activeSessions[0].id)
-        setActiveSessionsForSelect(activeSessions)
+      } else if (sessions.length === 1) {
+        setEmbeddedForProject(activeProject.id, sessions[0].id)
+        setActiveSessionsForSelect(sessions)
         setShowRightDock(true)
       } else {
-        // Prefer remembered session for this project when multiple PTYs exist.
         const remembered = embeddedSessionByProjectRef.current[activeProject.id]
-        if (remembered && activeSessions.some((s) => s.id === remembered)) {
+        if (remembered && sessions.some((s) => s.id === remembered)) {
           setEmbeddedForProject(activeProject.id, remembered)
-          setActiveSessionsForSelect(activeSessions)
+          setActiveSessionsForSelect(sessions)
+          setShowRightDock(true)
+        } else if (live.length === 1) {
+          setEmbeddedForProject(activeProject.id, live[0].id)
+          setActiveSessionsForSelect(sessions)
           setShowRightDock(true)
         } else {
-          setActiveSessionsForSelect(activeSessions)
+          setActiveSessionsForSelect(sessions)
           setShowSelectModal(true)
         }
       }
@@ -233,8 +250,7 @@ export function useWorkspaceLayout({ activeProject }: UseWorkspaceLayoutInput) {
     if (!activeProject?.id) return
     try {
       const list = await window.api.terminal.list(activeProject.id)
-      const activeSessions = list.filter((s) => s.status === 'active')
-      setActiveSessionsForSelect(activeSessions)
+      setActiveSessionsForSelect(dockSessions(list))
       setShowSelectModal(true)
     } catch (err) {
       console.error('Failed to open terminal session picker:', err)
@@ -262,10 +278,23 @@ export function useWorkspaceLayout({ activeProject }: UseWorkspaceLayoutInput) {
   const refreshActiveSessions = useCallback(async () => {
     if (!activeProject?.id) return []
     const list = await window.api.terminal.list(activeProject.id)
-    const activeSessions = list.filter((s) => s.status === 'active')
-    setActiveSessionsForSelect(activeSessions)
-    return activeSessions
+    const sessions = dockSessions(list)
+    setActiveSessionsForSelect(sessions)
+    return sessions
   }, [activeProject?.id])
+
+  /**
+   * After respawning a detached session: switch dock to the new live PTY and refresh tabs.
+   */
+  const handleTerminalRespawned = useCallback(
+    (newSessionId: string, _previousSessionId: string) => {
+      setEmbeddedForProject(activeProject?.id, newSessionId)
+      setRightDockTab('terminal')
+      setShowRightDock(true)
+      void refreshActiveSessions()
+    },
+    [activeProject?.id, setEmbeddedForProject, refreshActiveSessions]
+  )
 
   useEffect(() => {
     if (showRightDock && activeProject?.id) {
@@ -359,6 +388,7 @@ export function useWorkspaceLayout({ activeProject }: UseWorkspaceLayoutInput) {
     openSessionPicker,
     selectSession,
     selectTerminalSession,
+    handleTerminalRespawned,
     createSessionFromModal,
     addTerminalSession,
     killTerminalSession,

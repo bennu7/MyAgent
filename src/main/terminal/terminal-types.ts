@@ -23,6 +23,10 @@ export interface TerminalSessionInfo {
   endedAt?: string | null
   exitCode?: number | null
   signal?: number | string | null
+  /** Last detected shell/CLI prompt (Phase 13 M2). */
+  lastPrompt?: string | null
+  /** File path for persisted scrollback (Phase 13 M2). */
+  scrollbackPath?: string | null
 }
 
 export interface TerminalRuntimeSession {

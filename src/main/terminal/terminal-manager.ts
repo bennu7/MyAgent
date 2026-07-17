@@ -10,23 +10,45 @@ import type {
   TerminalSessionInfo,
   TerminalRuntimeSession
 } from './terminal-types'
+import { maskSecrets } from './terminal-secrets'
+import { RESPAWN_PREVIEW_BYTES, terminalLogPersister } from './terminal-log-persister'
+import { getPromptInfo } from '../tools/terminal/terminal-output-parser'
+
+export { maskSecrets } from './terminal-secrets'
 
 const MAX_BUFFER_CHUNKS = 1000
 
-export function maskSecrets(data: string): string {
-  let masked = data
-  // Mask Gemini keys (starts with AIzaSy)
-  masked = masked.replace(/AIzaSy[A-Za-z0-9_-]{35}/g, '[GEMINI_API_KEY_MASKED]')
-  // Mask OpenAI / OpenRouter keys (starts with sk-)
-  masked = masked.replace(/sk-[A-Za-z0-9_-]{30,}/g, '[API_KEY_MASKED]')
-  return masked
-}
-
 class TerminalManager {
   private sessions: Map<string, TerminalRuntimeSession> = new Map()
+  private orphanRecoveryDone = false
+  /** Sessions closed via detachSession — onExit must not mark them "ended". */
+  private intentionalDetachIds = new Set<string>()
 
   getSession(sessionId: string): TerminalRuntimeSession | undefined {
     return this.sessions.get(sessionId)
+  }
+
+  /**
+   * Marks DB rows still "active" without a live PTY as detached (app restart).
+   * Idempotent per process lifetime.
+   */
+  recoverOrphanedSessions(): void {
+    if (this.orphanRecoveryDone) return
+    this.orphanRecoveryDone = true
+    try {
+      const rows = db
+        .prepare("SELECT id FROM terminal_sessions WHERE status = 'active'")
+        .all() as Array<{ id: string }>
+      for (const row of rows) {
+        if (!this.sessions.has(row.id)) {
+          db.prepare(
+            "UPDATE terminal_sessions SET status = 'detached' WHERE id = ? AND status = 'active'"
+          ).run(row.id)
+        }
+      }
+    } catch (err) {
+      console.error('[terminal] Failed orphan recovery:', err)
+    }
   }
 
   /**
@@ -35,7 +57,6 @@ class TerminalManager {
   spawn(request: TerminalSpawnRequest, webContents?: WebContents): TerminalSessionInfo {
     const { projectId, cwd, shell, cols = 80, rows = 24, title } = request
 
-    // 1. Get project path for security and default cwd
     const project = db.prepare('SELECT path, name FROM projects WHERE id = ?').get(projectId) as
       { path: string; name: string } | undefined
 
@@ -43,7 +64,6 @@ class TerminalManager {
       throw new Error(`Project dengan ID ${projectId} tidak ditemukan`)
     }
 
-    // 2. Validate cwd or default it to project path
     let safeCwd = project.path
     if (cwd) {
       const resolvedCwd = resolve(cwd)
@@ -55,7 +75,6 @@ class TerminalManager {
       }
     }
 
-    // 3. Determine shell executable
     let shellPath = shell
     if (!shellPath) {
       if (process.platform === 'win32') {
@@ -65,10 +84,6 @@ class TerminalManager {
       }
     }
 
-    // 4. Set environment
-    // Production Electron app tidak mewarisi PATH dari user login shell.
-    // Tambahkan path Homebrew agar tools seperti brew, zoxide, dll ditemukan
-    // saat .zshrc di-source oleh PTY shell.
     const defaultPath =
       process.platform === 'darwin'
         ? `/opt/homebrew/bin:/usr/local/bin:${process.env.PATH || '/usr/bin:/bin:/usr/sbin:/sbin'}`
@@ -88,7 +103,6 @@ class TerminalManager {
     const sessionId = randomUUID()
     const sessionTitle = title || `Terminal (${project.name})`
 
-    // 5. Spawn PTY process
     const ptyProcess = pty.spawn(shellPath, [], {
       name: 'xterm-256color',
       cols,
@@ -99,12 +113,10 @@ class TerminalManager {
 
     const startedAt = new Date().toISOString()
 
-    // 6. Record in SQLite db
     db.prepare(
       'INSERT INTO terminal_sessions (id, project_id, shell, cwd, status, title, started_at) VALUES (?, ?, ?, ?, ?, ?, ?)'
     ).run(sessionId, projectId, shellPath, safeCwd, 'active', sessionTitle, startedAt)
 
-    // 7. Create runtime session object
     const runtimeSession: TerminalRuntimeSession = {
       id: sessionId,
       ptyProcess,
@@ -123,19 +135,19 @@ class TerminalManager {
     }
 
     this.sessions.set(sessionId, runtimeSession)
+    terminalLogPersister.track(sessionId)
 
-    // 8. Bind data callback
     ptyProcess.onData((data) => {
       const cleanData = maskSecrets(data)
 
-      // Add to ring buffer
       runtimeSession.buffer.push(cleanData)
       if (runtimeSession.buffer.length > MAX_BUFFER_CHUNKS) {
         runtimeSession.buffer.shift()
       }
       runtimeSession.totalChunksPushed = (runtimeSession.totalChunksPushed || 0) + 1
 
-      // Broadcast to all attached webcontents
+      terminalLogPersister.append(sessionId, cleanData)
+
       for (const listener of runtimeSession.listeners) {
         if (!listener.isDestroyed()) {
           listener.send('terminal:data', { sessionId, data: cleanData })
@@ -145,19 +157,36 @@ class TerminalManager {
       }
     })
 
-    // 9. Bind exit callback
     ptyProcess.onExit(({ exitCode, signal }) => {
       console.log(`PTY Session ${sessionId} exited with code ${exitCode}, signal ${signal}`)
+
+      // App-quit detach already flushed + marked detached — skip "ended"
+      if (this.intentionalDetachIds.has(sessionId)) {
+        this.intentionalDetachIds.delete(sessionId)
+        this.sessions.delete(sessionId)
+        return
+      }
+
       runtimeSession.status = 'ended'
 
+      const scrollbackPath = terminalLogPersister.finalize(sessionId, runtimeSession.buffer)
+      const promptInfo = getPromptInfo(runtimeSession.buffer)
       const endedAt = new Date().toISOString()
-      db.prepare('UPDATE terminal_sessions SET status = ?, ended_at = ? WHERE id = ?').run(
+
+      db.prepare(
+        `UPDATE terminal_sessions
+         SET status = ?, ended_at = ?, scrollback_path = COALESCE(?, scrollback_path),
+             last_prompt = ?, last_prompt_at = ?
+         WHERE id = ?`
+      ).run(
         'ended',
         endedAt,
+        scrollbackPath,
+        promptInfo.currentPrompt || null,
+        promptInfo.currentPrompt ? endedAt : null,
         sessionId
       )
 
-      // Broadcast exit event
       for (const listener of runtimeSession.listeners) {
         if (!listener.isDestroyed()) {
           listener.send('terminal:exit', { sessionId, exitCode, signal })
@@ -180,66 +209,114 @@ class TerminalManager {
   }
 
   /**
-   * Attaches a web contents listener to a running session, sending it the replay buffer.
+   * Detaches a live session: flush scrollback, mark DB detached, kill PTY without "ended".
+   * Used on app quit so sessions can be restored after restart.
+   */
+  detachSession(sessionId: string): void {
+    const session = this.sessions.get(sessionId)
+    if (!session) return
+
+    const scrollbackPath = terminalLogPersister.finalize(sessionId, session.buffer)
+    const promptInfo = getPromptInfo(session.buffer)
+    const now = new Date().toISOString()
+
+    this.intentionalDetachIds.add(sessionId)
+
+    db.prepare(
+      `UPDATE terminal_sessions
+       SET status = 'detached', scrollback_path = COALESCE(?, scrollback_path),
+           last_prompt = ?, last_prompt_at = ?, cwd = ?
+       WHERE id = ?`
+    ).run(scrollbackPath, promptInfo.currentPrompt || null, now, session.cwd, sessionId)
+
+    try {
+      session.listeners.clear()
+      session.ptyProcess.kill()
+    } catch {
+      this.intentionalDetachIds.delete(sessionId)
+    }
+
+    this.sessions.delete(sessionId)
+  }
+
+  /**
+   * Attaches a web contents listener to a running or detached session.
+   * Detached sessions return file-backed scrollback (read-only).
    */
   attach(
     sessionId: string,
     webContents: WebContents
   ): { session: TerminalSessionInfo; buffer: string[] } {
+    this.recoverOrphanedSessions()
+
     const session = this.sessions.get(sessionId)
-    if (!session) {
-      // Return historical session from DB if ended
-      const dbSession = db
-        .prepare('SELECT * FROM terminal_sessions WHERE id = ?')
-        .get(sessionId) as
-        | {
-            id: string
-            project_id: string
-            shell: string
-            cwd: string
-            status: string
-            started_at: string
-          }
-        | undefined
-
-      if (!dbSession) {
-        throw new Error(`Sesi terminal ${sessionId} tidak ditemukan`)
-      }
-
+    if (session) {
+      session.listeners.add(webContents)
       return {
         session: {
-          id: dbSession.id,
-          projectId: dbSession.project_id,
-          shell: dbSession.shell,
-          cwd: dbSession.cwd,
-          status: 'ended',
-          startedAt: dbSession.started_at
+          id: session.id,
+          projectId: session.projectId,
+          shell: session.shell,
+          cwd: session.cwd,
+          status: session.status,
+          pid: session.ptyProcess.pid,
+          title: session.title,
+          startedAt: session.startedAt,
+          scrollbackPath: undefined,
+          lastPrompt: undefined
         },
-        buffer: []
+        buffer: session.buffer
       }
     }
 
-    // Add renderer listener
-    session.listeners.add(webContents)
+    const dbSession = db.prepare('SELECT * FROM terminal_sessions WHERE id = ?').get(sessionId) as
+      | {
+          id: string
+          project_id: string
+          shell: string
+          cwd: string
+          status: string
+          title?: string
+          started_at: string
+          ended_at?: string | null
+          scrollback_path?: string | null
+          last_prompt?: string | null
+        }
+      | undefined
+
+    if (!dbSession) {
+      throw new Error(`Sesi terminal ${sessionId} tidak ditemukan`)
+    }
+
+    // Orphan active row → treat as detached
+    let status = dbSession.status as TerminalSessionInfo['status']
+    if (status === 'active') {
+      db.prepare("UPDATE terminal_sessions SET status = 'detached' WHERE id = ?").run(sessionId)
+      status = 'detached'
+    }
+
+    const buffer =
+      status === 'detached' || status === 'ended'
+        ? terminalLogPersister.readAsChunks(sessionId)
+        : []
 
     return {
       session: {
-        id: session.id,
-        projectId: session.projectId,
-        shell: session.shell,
-        cwd: session.cwd,
-        status: session.status,
-        pid: session.ptyProcess.pid,
-        title: session.title,
-        startedAt: session.startedAt
+        id: dbSession.id,
+        projectId: dbSession.project_id,
+        shell: dbSession.shell,
+        cwd: dbSession.cwd,
+        status,
+        title: dbSession.title,
+        startedAt: dbSession.started_at,
+        endedAt: dbSession.ended_at,
+        scrollbackPath: dbSession.scrollback_path ?? undefined,
+        lastPrompt: dbSession.last_prompt ?? undefined
       },
-      buffer: session.buffer
+      buffer
     }
   }
 
-  /**
-   * Unattaches a web contents listener from a running session.
-   */
   detach(sessionId: string, webContents: WebContents): void {
     const session = this.sessions.get(sessionId)
     if (session) {
@@ -247,20 +324,16 @@ class TerminalManager {
     }
   }
 
-  /**
-   * Writes data to the PTY process.
-   */
   write(sessionId: string, data: string): void {
     const session = this.sessions.get(sessionId)
     if (!session) {
-      throw new Error(`Sesi aktif ${sessionId} tidak ditemukan untuk menulis data`)
+      throw new Error(
+        `Sesi aktif ${sessionId} tidak ditemukan untuk menulis data. Respawn the restored terminal first.`
+      )
     }
     session.ptyProcess.write(data)
   }
 
-  /**
-   * Resizes the PTY process.
-   */
   resize(sessionId: string, cols: number, rows: number): void {
     const session = this.sessions.get(sessionId)
     if (session) {
@@ -274,9 +347,6 @@ class TerminalManager {
     }
   }
 
-  /**
-   * Renames the terminal session title.
-   */
   rename(sessionId: string, title: string): void {
     const session = this.sessions.get(sessionId)
     if (session) {
@@ -285,9 +355,6 @@ class TerminalManager {
     db.prepare('UPDATE terminal_sessions SET title = ? WHERE id = ?').run(title, sessionId)
   }
 
-  /**
-   * Kills/terminates the PTY process.
-   */
   kill(sessionId: string): { success: boolean } {
     const session = this.sessions.get(sessionId)
     if (session) {
@@ -300,21 +367,25 @@ class TerminalManager {
       }
     }
 
-    // Fallback: update DB status to ended if it's orphaned
+    // Detached / ended: mark ended and clear binding usefulness
     db.prepare('UPDATE terminal_sessions SET status = ?, ended_at = ? WHERE id = ?').run(
       'ended',
       new Date().toISOString(),
       sessionId
     )
+    terminalLogPersister.untrack(sessionId)
     return { success: true }
   }
 
   /**
-   * Lists all sessions, optionally filtered by projectId.
+   * Lists sessions for a project. Includes live active and detached (restorable) rows.
+   * Agent tools that need a live PTY should filter status === 'active' with pid.
    */
   list(projectId?: string): TerminalSessionInfo[] {
-    let query = "SELECT * FROM terminal_sessions WHERE status = 'active'"
-    const params: any[] = []
+    this.recoverOrphanedSessions()
+
+    let query = "SELECT * FROM terminal_sessions WHERE status IN ('active', 'detached')"
+    const params: unknown[] = []
 
     if (projectId) {
       query += ' AND project_id = ?'
@@ -331,47 +402,153 @@ class TerminalManager {
       title?: string
       started_at: string
       ended_at: string | null
+      scrollback_path?: string | null
+      last_prompt?: string | null
     }>
 
     return rows.map((r) => {
-      const activeSession = this.sessions.get(r.id)
+      const live = this.sessions.get(r.id)
+      if (live) {
+        return {
+          id: r.id,
+          projectId: r.project_id,
+          shell: r.shell,
+          cwd: live.cwd,
+          status: 'active' as const,
+          pid: live.ptyProcess.pid,
+          title: live.title || r.title,
+          startedAt: r.started_at,
+          endedAt: r.ended_at,
+          lastPrompt: r.last_prompt ?? undefined,
+          scrollbackPath: r.scrollback_path ?? undefined
+        }
+      }
+
+      // DB says active but no PTY → detached
+      if (r.status === 'active') {
+        db.prepare("UPDATE terminal_sessions SET status = 'detached' WHERE id = ?").run(r.id)
+      }
+
       return {
         id: r.id,
         projectId: r.project_id,
         shell: r.shell,
         cwd: r.cwd,
-        status: activeSession ? 'active' : 'ended', // force sync status
-        pid: activeSession?.ptyProcess.pid,
-        title: activeSession?.title || r.title || `Terminal Sesi (${r.shell.split('/').pop()})`,
+        status: 'detached' as const,
+        title: r.title || `Terminal (${r.shell.split('/').pop()})`,
         startedAt: r.started_at,
-        endedAt: r.ended_at
+        endedAt: r.ended_at,
+        lastPrompt: r.last_prompt ?? undefined,
+        scrollbackPath: r.scrollback_path ?? undefined
       }
     })
   }
 
-  /**
-   * Reads output buffer for agent tool review.
-   */
   readOutput(sessionId: string, lines?: number): string[] {
     const session = this.sessions.get(sessionId)
-    if (!session) return []
-
-    if (lines && lines > 0) {
-      return session.buffer.slice(-lines)
+    if (session) {
+      if (lines && lines > 0) {
+        return session.buffer.slice(-lines)
+      }
+      return session.buffer
     }
-    return session.buffer
+    // Detached: serve file scrollback
+    const chunks = terminalLogPersister.readAsChunks(sessionId)
+    if (lines && lines > 0 && chunks.length > 0) {
+      const text = chunks.join('')
+      const lineArr = text.split('\n')
+      return [lineArr.slice(-lines).join('\n')]
+    }
+    return chunks
+  }
+
+  getScrollback(sessionId: string): { sessionId: string; text: string; path: string | null } {
+    const text = terminalLogPersister.read(sessionId)
+    const path = existsSync(terminalLogPersister.getLogPath(sessionId))
+      ? terminalLogPersister.getLogPath(sessionId)
+      : null
+    return { sessionId, text, path }
   }
 
   /**
-   * Cleans up all active sessions on app exit.
+   * Spawns a new live PTY from a detached session's metadata and injects
+   * a short scrollback preview for visual continuity. Rebinds chat sessions
+   * that pointed at the old id.
+   */
+  respawn(
+    sessionId: string,
+    webContents?: WebContents
+  ): { session: TerminalSessionInfo; previousSessionId: string } {
+    this.recoverOrphanedSessions()
+
+    if (this.sessions.has(sessionId)) {
+      throw new Error('Session is already live; no need to respawn')
+    }
+
+    const dbSession = db.prepare('SELECT * FROM terminal_sessions WHERE id = ?').get(sessionId) as
+      | {
+          id: string
+          project_id: string
+          shell: string
+          cwd: string
+          status: string
+          title?: string
+        }
+      | undefined
+
+    if (!dbSession) {
+      throw new Error(`Session ${sessionId} not found`)
+    }
+
+    const preview = terminalLogPersister.read(sessionId, RESPAWN_PREVIEW_BYTES)
+    const newSession = this.spawn(
+      {
+        projectId: dbSession.project_id,
+        cwd: dbSession.cwd,
+        shell: dbSession.shell,
+        title: dbSession.title
+      },
+      webContents
+    )
+
+    // Inject preview into live buffer so attach/xterm can show history
+    const live = this.sessions.get(newSession.id)
+    if (live && preview) {
+      const banner =
+        '\r\n\x1b[90m── Restored scrollback (read-only history; shell is new) ──\x1b[0m\r\n'
+      const footer = '\r\n\x1b[90m── New shell session ──\x1b[0m\r\n'
+      live.buffer.push(banner, preview, footer)
+    }
+
+    // Close old detached row
+    db.prepare("UPDATE terminal_sessions SET status = 'ended', ended_at = ? WHERE id = ?").run(
+      new Date().toISOString(),
+      sessionId
+    )
+
+    // Rebind chat sessions that pointed at the detached terminal
+    try {
+      db.prepare(
+        'UPDATE chat_sessions SET bound_terminal_session_id = ? WHERE bound_terminal_session_id = ?'
+      ).run(newSession.id, sessionId)
+    } catch (err) {
+      console.warn('[terminal] Failed to rebind chat sessions after respawn:', err)
+    }
+
+    return { session: newSession, previousSessionId: sessionId }
+  }
+
+  /**
+   * Flushes all live sessions to disk as detached, then kills PTYs (app quit).
    */
   destroyAll(): void {
-    console.log('Cleaning up all active PTY sessions...')
-    for (const session of this.sessions.values()) {
+    console.log('Detaching all active PTY sessions for restore...')
+    const ids = [...this.sessions.keys()]
+    for (const id of ids) {
       try {
-        session.ptyProcess.kill()
-      } catch {
-        // ignore
+        this.detachSession(id)
+      } catch (err) {
+        console.error(`Failed to detach session ${id}:`, err)
       }
     }
     this.sessions.clear()

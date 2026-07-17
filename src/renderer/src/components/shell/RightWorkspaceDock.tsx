@@ -18,6 +18,7 @@ const DOCK_TABS: { id: WorkspaceDockTab; label: string }[] = [
 interface TerminalSessionRow {
   id: string
   title?: string
+  status?: 'active' | 'detached' | 'ended'
 }
 
 interface Props {
@@ -32,6 +33,8 @@ interface Props {
   onKillTerminal: (id: string) => void
   onOpenSessionPicker: () => void
   onClose: () => void
+  /** After respawn, parent switches embedded session to the new live PTY. */
+  onTerminalRespawned?: (newSessionId: string, previousSessionId: string) => void
 }
 
 export default function RightWorkspaceDock({
@@ -45,7 +48,8 @@ export default function RightWorkspaceDock({
   onRenameTerminal,
   onKillTerminal,
   onOpenSessionPicker,
-  onClose
+  onClose,
+  onTerminalRespawned
 }: Props): React.JSX.Element | null {
   const [changesCount, setChangesCount] = useState(0)
   const activeProject = useProjectStore((s) => s.activeProject)
@@ -131,7 +135,7 @@ export default function RightWorkspaceDock({
       ) : activeTab === 'health' ? (
         <CodebaseHealthPane projectPath={activeProject?.path} />
       ) : (
-        <TerminalPane sessionId={sessionId} />
+        <TerminalPane sessionId={sessionId} onRespawned={onTerminalRespawned} />
       )}
     </div>
   )

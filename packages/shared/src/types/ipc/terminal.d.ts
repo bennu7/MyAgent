@@ -55,9 +55,34 @@ export interface TerminalIpc {
         endedAt?: string | null
         exitCode?: number | null
         signal?: number | string | null
+        lastPrompt?: string | null
+        scrollbackPath?: string | null
       }>
     >
     kill: (sessionId: string) => Promise<{ success: boolean }>
     rename: (sessionId: string, title: string) => Promise<{ success: boolean }>
+    /** Phase 13 M2: read file-backed scrollback for a session. */
+    getScrollback: (sessionId: string) => Promise<{
+      sessionId: string
+      text: string
+      path: string | null
+    }>
+    /**
+     * Phase 13 M2: spawn a new live PTY from a detached session's metadata,
+     * inject scrollback preview, and rebind chat sessions.
+     */
+    respawn: (sessionId: string) => Promise<{
+      session: {
+        id: string
+        projectId: string
+        shell: string
+        cwd: string
+        status: 'active' | 'detached' | 'ended'
+        pid?: number
+        title?: string
+        startedAt: string
+      }
+      previousSessionId: string
+    }>
   }
 }

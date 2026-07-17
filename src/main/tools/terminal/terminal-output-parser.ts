@@ -1,4 +1,4 @@
-import { maskSecrets } from '../../terminal/terminal-manager'
+import { maskSecrets } from '../../terminal/terminal-secrets'
 
 export const ANSI_ESCAPE_PATTERN =
   /[\u001b\u009b](?:\[[0-9;?]*[ -/]*[@-~]|\([A-Za-z0-9]|\)[A-Za-z0-9])/g

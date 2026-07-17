@@ -118,6 +118,14 @@ app.whenReady().then(async () => {
 
   initDb()
 
+  // Phase 13 M2: mark leftover "active" rows without a live PTY as detached
+  try {
+    const { terminalManager } = await import('./terminal/terminal-manager')
+    terminalManager.recoverOrphanedSessions()
+  } catch (err) {
+    console.error('Failed terminal orphan recovery on startup:', err)
+  }
+
   // Set nativeTheme.themeSource based on the saved theme in db
   try {
     const row = db.prepare("SELECT value FROM app_settings WHERE key = 'theme'").get() as

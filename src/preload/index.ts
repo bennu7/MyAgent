@@ -35,7 +35,10 @@ const api = {
       ipcRenderer.send('terminal:resize', { sessionId, cols, rows }),
     list: (projectId) => ipcRenderer.invoke('terminal:list', { projectId }),
     kill: (sessionId) => ipcRenderer.invoke('terminal:kill', { sessionId }),
-    rename: (sessionId, title) => ipcRenderer.invoke('terminal:rename', { sessionId, title })
+    rename: (sessionId, title) => ipcRenderer.invoke('terminal:rename', { sessionId, title }),
+    getScrollback: (sessionId: string) =>
+      ipcRenderer.invoke('terminal:get-scrollback', { sessionId }),
+    respawn: (sessionId: string) => ipcRenderer.invoke('terminal:respawn', { sessionId })
   },
   agent: {
     execute: (
