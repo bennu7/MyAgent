@@ -18,6 +18,11 @@ export const BUILTIN_PLAYBOOKS: BuiltinTemplate[] = [
       'Send SQL statements and CLI meta-commands directly via terminal_exec.',
       'Do NOT run mysql -u, mysql -p, or OS shell commands until the prompt returns to a system shell ($ or %).',
       'Do NOT ask the user for database passwords. Do NOT exit the CLI unless the user explicitly asks.',
+      'Schema audit strategy (critical — avoid truncation loops):',
+      '1) Prefer SHOW TABLES first, then DESCRIBE one table at a time (or information_schema with LIMIT/WHERE).',
+      '2) Never SELECT * from large tables or dump all columns of every table in one query.',
+      '3) If a tool result note says output was truncated, do NOT re-run the same wide dump or loop per-table reconstructs.',
+      '4) Synthesize from the evidence already returned; only one narrower follow-up query if essential.',
       'For file/code analysis use readFile/listFiles/searchCode — they are independent of the terminal state.'
     ].join('\n'),
     agent_guidance_id: [
@@ -26,6 +31,11 @@ export const BUILTIN_PLAYBOOKS: BuiltinTemplate[] = [
       'Kirim statement SQL dan meta-command CLI langsung via terminal_exec.',
       'JANGAN jalankan mysql -u, mysql -p, atau perintah shell OS sampai prompt kembali ke shell sistem ($ atau %).',
       'JANGAN minta password database ke user. JANGAN exit CLI kecuali user meminta secara eksplisit.',
+      'Strategi audit schema (penting — hindari loop truncate):',
+      '1) Utamakan SHOW TABLES dulu, lalu DESCRIBE satu tabel (atau information_schema dengan LIMIT/WHERE).',
+      '2) Jangan SELECT * tabel besar atau dump semua kolom semua tabel dalam satu query.',
+      '3) Jika note tool bilang output ter-truncate, JANGAN ulangi dump lebar yang sama atau loop per-tabel.',
+      '4) Susun jawaban dari evidence yang sudah ada; maksimal satu query lanjutan yang lebih sempit.',
       'Untuk analisa file/kode gunakan readFile/listFiles/searchCode — independen dari state terminal.'
     ].join('\n'),
     credential_fields: []
@@ -42,6 +52,8 @@ export const BUILTIN_PLAYBOOKS: BuiltinTemplate[] = [
       'Send SQL and psql backslash commands (e.g. \\dt, \\d) directly via terminal_exec.',
       'Do NOT wrap queries in psql -c, pipes, or shell helpers. Do NOT ask for passwords.',
       'Do NOT exit with \\q unless the user explicitly asks.',
+      'Schema audit strategy: prefer \\dt then \\d one_table; use LIMIT/WHERE on catalog queries.',
+      'If a tool result was truncated, do NOT loop table-by-table dumps — synthesize from existing evidence.',
       'For file/code analysis use filesystem tools, not the terminal.'
     ].join('\n'),
     agent_guidance_id: [
@@ -50,6 +62,8 @@ export const BUILTIN_PLAYBOOKS: BuiltinTemplate[] = [
       'Kirim SQL dan perintah backslash psql (mis. \\dt, \\d) langsung via terminal_exec.',
       'JANGAN bungkus query dengan psql -c, pipe, atau helper shell. JANGAN minta password.',
       'JANGAN exit dengan \\q kecuali user meminta secara eksplisit.',
+      'Strategi audit schema: utamakan \\dt lalu \\d satu_tabel; pakai LIMIT/WHERE pada query katalog.',
+      'Jika hasil tool ter-truncate, JANGAN loop dump per-tabel — susun dari evidence yang ada.',
       'Untuk analisa file/kode gunakan tool filesystem, bukan terminal.'
     ].join('\n'),
     credential_fields: []
@@ -66,6 +80,7 @@ export const BUILTIN_PLAYBOOKS: BuiltinTemplate[] = [
       'Send SQL and sqlite meta-commands (e.g. .tables, .schema) via terminal_exec.',
       'Do NOT re-open the database with a new sqlite3 process unless asked.',
       'Do NOT exit with .quit unless the user explicitly asks.',
+      'Prefer .tables then .schema one_table; avoid dumping every table after truncation notes.',
       'Never request credentials.'
     ].join('\n'),
     agent_guidance_id: [
@@ -74,6 +89,7 @@ export const BUILTIN_PLAYBOOKS: BuiltinTemplate[] = [
       'Kirim SQL dan meta-command sqlite (mis. .tables, .schema) via terminal_exec.',
       'JANGAN buka ulang database dengan proses sqlite3 baru kecuali diminta.',
       'JANGAN exit dengan .quit kecuali user meminta secara eksplisit.',
+      'Utamakan .tables lalu .schema satu_tabel; jangan dump semua tabel setelah note truncate.',
       'Jangan pernah minta credential.'
     ].join('\n'),
     credential_fields: []

@@ -229,31 +229,64 @@ describe('compactToolResult', () => {
       expect(wasCompacted).toBe(false)
     })
 
-    it('compacts large terminal output', () => {
+    it('compacts large noisy terminal output with head+tail', () => {
       const result = {
         success: true,
-        output: 'x'.repeat(TERMINAL_MAX_OUTPUT_CHARS + 1000),
-        exitCode: 0,
+        // Must exceed COMPACT_THRESHOLD_CHARS (~1500) to enter the compactor
+        output: 'START\n' + 'x'.repeat(5000) + '\nEND_ERROR_LINE',
+        exitCode: 1,
         sessionId: 's1',
         commandId: 'c1',
-        command: 'npm install',
+        command: 'npm test',
         timedOut: false,
         outputTruncated: false,
         startedAt: new Date().toISOString(),
         endedAt: new Date().toISOString()
       }
 
-      const { compact, wasCompacted } = compactToolResult('terminal_exec', result)
+      const { compact, wasCompacted } = compactToolResult('terminal_exec', result, {
+        command: 'npm test'
+      })
       expect(wasCompacted).toBe(true)
 
       const c = compact as any
       expect(c.compacted).toBe(true)
       expect(c.output.length).toBeLessThan(result.output.length)
       expect(c.output).toContain('truncated')
+      expect(c.output).toContain('START')
+      expect(c.output).toContain('END_ERROR_LINE')
+      expect(c.truncationFamily).toBe('noisy')
       // Metadata preserved
-      expect(c.exitCode).toBe(0)
+      expect(c.exitCode).toBe(1)
       expect(c.sessionId).toBe('s1')
-      expect(c.command).toBe('npm install')
+      expect(c.command).toBe('npm test')
+    })
+
+    it('allows larger interactive SQL dumps before truncating', () => {
+      const mid = 'row\n'.repeat(400) // well over old 600-char cap
+      const result = {
+        success: true,
+        output: 'TABLE\tCOLS\n' + mid + 'mysql>',
+        exitCode: 0,
+        sessionId: 's1',
+        command: 'SHOW TABLES;',
+        currentPrompt: 'mysql>',
+        isInteractivePrompt: true
+      }
+
+      const { compact, wasCompacted } = compactToolResult('terminal_exec', result, {
+        command: 'SHOW TABLES;'
+      })
+
+      // Either passes through (under interactive budget) or keeps a large head+tail
+      if (wasCompacted) {
+        const c = compact as any
+        expect(c.truncationFamily).toBe('interactive')
+        expect(c.output.length).toBeGreaterThan(TERMINAL_MAX_OUTPUT_CHARS)
+        expect(c.output).toContain('mysql>')
+      } else {
+        expect(String((compact as any).output ?? result.output).length).toBeGreaterThan(600)
+      }
     })
   })
 

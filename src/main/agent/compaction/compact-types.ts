@@ -30,8 +30,24 @@ export const READ_LINES_PASSTHROUGH_LIMIT = 60
 /** Maximum characters of readFile content included in a compacted summary. */
 export const READ_FILE_MAX_CONTENT_CHARS = 800
 
-/** Maximum characters of terminal stdout/stderr included in a compacted summary. */
-export const TERMINAL_MAX_OUTPUT_CHARS = 600
+/**
+ * Default max characters of terminal stdout kept for the model (Phase 13 + 3C-A).
+ * Adaptive budgets override this via resolveTerminalOutputBudget().
+ *
+ * Historical value was 600 (head-only), which forced SQL/schema audit loops.
+ */
+export const TERMINAL_MAX_OUTPUT_CHARS = 2500
+
+/** Budget for interactive DB/CLI / schema queries (mysql, psql, SHOW, DESCRIBE, …). */
+export const TERMINAL_OUTPUT_BUDGET_INTERACTIVE = 8000
+
+/** Budget for noisy families (tests, builds, installs) with head+tail truncation. */
+export const TERMINAL_OUTPUT_BUDGET_NOISY = 1500
+
+/** Alias of default budget for callers that want an explicit name. */
+export const TERMINAL_OUTPUT_BUDGET_DEFAULT = TERMINAL_MAX_OUTPUT_CHARS
+
+export type TerminalOutputFamily = 'interactive' | 'noisy' | 'default'
 
 /** Maximum ranked files retained in a compacted rankFilesBySize summary. */
 export const RANK_FILES_MAX_IN_SUMMARY = 10

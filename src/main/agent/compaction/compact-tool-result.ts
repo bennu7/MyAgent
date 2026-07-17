@@ -19,23 +19,15 @@ import {
   GREP_FILE_MAX_MATCHES_IN_SUMMARY,
   READ_LINES_PASSTHROUGH_LIMIT,
   READ_FILE_MAX_CONTENT_CHARS,
-  TERMINAL_MAX_OUTPUT_CHARS,
   RANK_FILES_MAX_IN_SUMMARY,
   FILE_OUTLINE_MAX_SYMBOLS_IN_SUMMARY
 } from './compact-types'
 import type { CompactResult, ToolCompactor } from './compact-types'
+import { resolveTerminalOutputBudget, truncateHeadTail } from './terminal-output-budget'
 
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
-
-/**
- * Truncates a string to the given character limit, appending a summary line.
- */
-function truncateString(value: string, maxChars: number): string {
-  if (value.length <= maxChars) return value
-  return value.slice(0, maxChars) + `\n...[truncated: ${value.length - maxChars} more chars]`
-}
 
 /**
  * Returns the serialized size of a result in characters.
@@ -201,28 +193,40 @@ const compactReadFile: ToolCompactor = (result) => {
 }
 
 /**
- * Compacts terminalExec results.
+ * Compacts terminal_exec results with adaptive budgets (Phase 13 opt-1).
  *
- * Truncates the output field while preserving command, exitCode, sessionId.
+ * - interactive/SQL: larger cap so schema audits do not loop
+ * - noisy (test/build): smaller cap
+ * - always head+tail so footers (errors, mysql>, last rows) survive
  *
- * Typical savings: 80-95% for verbose command output.
+ * Preserves command, exitCode, sessionId, and prompt metadata.
  */
-const compactTerminalExec: ToolCompactor = (result) => {
+const compactTerminalExec: ToolCompactor = (result, args) => {
   const output = String(result.output ?? '')
+  const command = String(args.command ?? result.command ?? '')
+  const budget = resolveTerminalOutputBudget({
+    command,
+    currentPrompt: String(result.currentPrompt ?? ''),
+    isInteractivePrompt: result.isInteractivePrompt === true
+  })
 
-  if (output.length <= TERMINAL_MAX_OUTPUT_CHARS) {
+  if (output.length <= budget.maxChars) {
     return result
   }
 
-  const truncatedOutput = truncateString(output, TERMINAL_MAX_OUTPUT_CHARS)
+  const truncatedOutput = truncateHeadTail(output, budget.maxChars)
   const totalLines = output.split('\n').length
 
-  // Preserve all metadata fields, only truncate the output
   return {
     ...result,
     output: truncatedOutput,
     compacted: true,
-    note: `Terminal output had ${totalLines} lines. Output truncated to ${TERMINAL_MAX_OUTPUT_CHARS} chars.`
+    outputTruncated: true,
+    truncationFamily: budget.family,
+    note:
+      `Terminal output had ${totalLines} lines (~${output.length} chars). ` +
+      `Kept head+tail within ${budget.maxChars} chars (${budget.family}/${budget.reason}). ` +
+      `Full output remains in the PTY UI. Prefer LIMIT/WHERE or a narrower query instead of re-running the same dump.`
   }
 }
 

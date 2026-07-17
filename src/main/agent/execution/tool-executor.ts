@@ -51,6 +51,7 @@ import {
   inferGitToolFromCommand,
   getAvailableToolNames
 } from './terminal-command-translator'
+import { evaluateTerminalTruncationLoop } from './terminal-truncation-guard'
 import { recordMcpStatusPoll } from '../governor/mcp-poll-evaluator'
 import { compressArgsForDB } from './tool-dispatch-persist'
 import {
@@ -350,6 +351,25 @@ export async function executeSingleToolCall({
       isBlockedOrDenied = true
       mutableState.forceFinalSynthesis = true
       mutableState.forcedFinalSynthesisReason = 'duplicate_loop'
+    }
+    // Phase 13 opt-2: stop wide SQL/schema dump loops after repeated truncations
+    if (!isBlockedOrDenied && !context.disableQuotaLimits) {
+      const truncationLoop = evaluateTerminalTruncationLoop({
+        context,
+        command,
+        useEnglish: context.useEnglishPrompt
+      })
+      if (truncationLoop.shouldBlock) {
+        result = {
+          error: truncationLoop.message,
+          skipped: true,
+          reason: truncationLoop.reason,
+          truncatedCount: truncationLoop.truncatedCount
+        }
+        isBlockedOrDenied = true
+        mutableState.forceFinalSynthesis = true
+        mutableState.forcedFinalSynthesisReason = 'duplicate_loop'
+      }
     }
     const blockedFileCommand = getBlockedFileAnalysisShellCommand(command)
     if (!isBlockedOrDenied && blockedFileCommand && availableToolNames.has('readFile')) {
