@@ -137,17 +137,22 @@ export default function TerminalDockSessionTabs({
               title={isBound ? `${label} · bound to active chat` : label}
               className={cn(
                 'group flex shrink-0 items-center gap-1 rounded-full border px-2 py-1 text-[11px] font-medium transition-colors cursor-pointer select-none',
-                isActive
-                  ? 'border-border/80 bg-muted/60 text-foreground shadow-sm'
-                  : 'border-transparent text-muted-foreground hover:border-border/50 hover:bg-muted/30 hover:text-foreground',
-                // Bound + currently focused tab: blue border + blue tint bg
+                // Viewing (active), not bound: strong light border + fill
+                !isBound &&
+                  isActive &&
+                  'border-foreground/80 bg-muted/60 text-foreground shadow-sm',
+                // Not viewing, not bound: bright gray border (easier scan, softer than active)
+                !isBound &&
+                  !isActive &&
+                  'border-border bg-transparent text-muted-foreground hover:border-muted-foreground/50 hover:bg-muted/30 hover:text-foreground',
+                // Bound + viewing: brighter sky blue + tint
                 isBound &&
                   isActive &&
-                  'ring-1 ring-sky-500/50 border-sky-500/50 bg-sky-500/15 text-foreground shadow-sm',
-                // Bound but another tab is focused: no blue bg — only a subtle border hint
+                  'ring-1 ring-sky-400/60 border-sky-400/70 bg-sky-500/15 text-foreground shadow-sm',
+                // Bound + not viewing: brighter blue border only (no blue fill)
                 isBound &&
                   !isActive &&
-                  'ring-0 border-border/60 bg-transparent text-muted-foreground'
+                  'ring-0 border-sky-400/55 bg-transparent text-muted-foreground hover:border-sky-400/70 hover:bg-sky-500/5'
               )}
             >
               {isRenaming ? (
@@ -181,8 +186,8 @@ export default function TerminalDockSessionTabs({
                 className={cn(
                   'flex size-4 shrink-0 items-center justify-center rounded-sm text-muted-foreground/60 transition-colors cursor-pointer',
                   'hover:bg-destructive/10 hover:text-destructive',
-                  isActive ? 'opacity-80' : 'opacity-0 group-hover:opacity-100',
-                  isRenaming && 'opacity-80'
+                  isActive ? 'opacity-90' : 'opacity-0 group-hover:opacity-100',
+                  isRenaming && 'opacity-90'
                 )}
                 aria-label={`Close ${label}`}
               >
