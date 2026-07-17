@@ -1,5 +1,6 @@
 import db from '../../db'
 import { conversationService } from '../../services/conversation-service'
+import { chatSessionService } from '../../services/chat-session-service'
 import { buildResolvedToolGuidance, buildSystemPrompt } from '../../services/system-prompt-service'
 import { extractExplicitFileMentions, resolveSearchReadQuota } from './model-routing'
 import { resolveMaxAgentSteps } from './helpers'
@@ -22,6 +23,12 @@ export interface PrepareExecutionContextInput {
   projectId?: string
   messageId: string
   sessionId?: string
+  /**
+   * Optional terminal binding from the renderer. When set, overrides the
+   * stored chat_sessions.bound_terminal_session_id for this run and persists
+   * the binding when a chat sessionId is present.
+   */
+  terminalSessionId?: string
   maxStepsInput?: number
   parentRunId?: string
   agentTier?: string
@@ -51,6 +58,7 @@ export async function prepareAgentExecutionContext({
   projectId,
   messageId,
   sessionId,
+  terminalSessionId,
   maxStepsInput,
   parentRunId,
   agentTier,
@@ -216,6 +224,27 @@ export async function prepareAgentExecutionContext({
     })
   }
 
+  // Phase 13: resolve terminal binding for this chat (renderer override → DB).
+  let boundTerminalSessionId: string | undefined
+  if (terminalSessionId) {
+    boundTerminalSessionId = terminalSessionId
+    if (sessionId) {
+      try {
+        chatSessionService.updateBoundTerminal(sessionId, terminalSessionId)
+      } catch (e) {
+        console.warn('[AgentPreparer] Failed to persist terminal binding:', e)
+      }
+    }
+  } else if (sessionId) {
+    try {
+      const chatSession = chatSessionService.getSession(sessionId)
+      const stored = chatSession?.bound_terminal_session_id
+      if (stored) boundTerminalSessionId = stored
+    } catch (e) {
+      console.warn('[AgentPreparer] Failed to load terminal binding:', e)
+    }
+  }
+
   const context: AgentExecutionContext = {
     event: eventEmitter,
     agentId,
@@ -224,6 +253,7 @@ export async function prepareAgentExecutionContext({
     projectId,
     messageId,
     sessionId,
+    boundTerminalSessionId,
     maxSteps,
     systemPrompt,
     projectPath: projectPath || '',

@@ -7,7 +7,17 @@ export function registerAgentIpcHandlers(): void {
     'agent:execute',
     async (
       event,
-      { agentId, prompt, model, projectId, messageId, sessionId, maxSteps, images }
+      {
+        agentId,
+        prompt,
+        model,
+        projectId,
+        messageId,
+        sessionId,
+        terminalSessionId,
+        maxSteps,
+        images
+      }
     ) => {
       try {
         if (images && images.length > 0) {
@@ -27,6 +37,7 @@ export function registerAgentIpcHandlers(): void {
           projectId,
           messageId,
           sessionId,
+          terminalSessionId,
           maxSteps,
           images
         })

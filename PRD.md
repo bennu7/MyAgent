@@ -67,12 +67,12 @@ Fitur yang belum selesai dan menjadi prioritas berikutnya:
 
 ### Masalah yang kita solve (dan kebanyakan agent tidak)
 
-| Skenario | Coding agent umum (OpenCode, Cursor Agent, dll.) | MyAgent |
-| -------- | ------------------------------------------------ | ------- |
-| Sudah login ke MySQL / PostgreSQL / SSH | Agent butuh credential di prompt, atau login ulang via one-shot command | Agent kirim SQL/command ke **prompt aktif** di sesi yang sama |
-| Password / 2FA | Sering masuk history chat atau tool args | **User ketik manual**; agent hanya detect `waitingForManualInput` |
-| Context interaktif (`mysql>`, `=>`, `sqlite>`) | Hilang setelah command selesai | **Tetap stay** di REPL/CLI yang sama |
-| Analisa filesystem | Sering lewat `bash`/`find` (terikat state shell) | `readFile` / `listFiles` / `searchCode` **terpisah** dari state terminal |
+| Skenario                                       | Coding agent umum (OpenCode, Cursor Agent, dll.)                        | MyAgent                                                                  |
+| ---------------------------------------------- | ----------------------------------------------------------------------- | ------------------------------------------------------------------------ |
+| Sudah login ke MySQL / PostgreSQL / SSH        | Agent butuh credential di prompt, atau login ulang via one-shot command | Agent kirim SQL/command ke **prompt aktif** di sesi yang sama            |
+| Password / 2FA                                 | Sering masuk history chat atau tool args                                | **User ketik manual**; agent hanya detect `waitingForManualInput`        |
+| Context interaktif (`mysql>`, `=>`, `sqlite>`) | Hilang setelah command selesai                                          | **Tetap stay** di REPL/CLI yang sama                                     |
+| Analisa filesystem                             | Sering lewat `bash`/`find` (terikat state shell)                        | `readFile` / `listFiles` / `searchCode` **terpisah** dari state terminal |
 
 ### Mental model
 
@@ -88,14 +88,14 @@ Agent **nempel** ke terminal user. Filesystem tools **tidak** bergantung pada pr
 
 ### Apa yang sudah ada (foundation moat)
 
-| Capability | Status | Implementasi |
-| ---------- | ------ | ------------ |
-| PTY persisten per project | ✅ | `terminal-manager.ts`, right-dock Terminal tab |
-| Agent attach ke sesi aktif | ✅ | `terminal_exec`, `terminal_send_input` |
-| Deteksi prompt interaktif DB/REPL | ✅ | `terminal-output-parser.ts` |
-| Manual input / password firewall | ✅ Partial | `waitingForManualInput`; credential tidak dikirim ke model |
-| Safety approval untuk command berisiko | ✅ | 3-tier approval modal |
-| System prompt: filesystem ≠ terminal | ✅ | `system-prompt-service.ts` |
+| Capability                             | Status     | Implementasi                                               |
+| -------------------------------------- | ---------- | ---------------------------------------------------------- |
+| PTY persisten per project              | ✅         | `terminal-manager.ts`, right-dock Terminal tab             |
+| Agent attach ke sesi aktif             | ✅         | `terminal_exec`, `terminal_send_input`                     |
+| Deteksi prompt interaktif DB/REPL      | ✅         | `terminal-output-parser.ts`                                |
+| Manual input / password firewall       | ✅ Partial | `waitingForManualInput`; credential tidak dikirim ke model |
+| Safety approval untuk command berisiko | ✅         | 3-tier approval modal                                      |
+| System prompt: filesystem ≠ terminal   | ✅         | `system-prompt-service.ts`                                 |
 
 ### Bukan diferensiator (table stakes)
 
@@ -110,12 +110,12 @@ Fitur di atas mendukung kualitas agent, tetapi kompetitor mature sudah punya set
 
 ### Perbandingan singkat
 
-| | OpenCode | MyAgent |
-| - | -------- | ------- |
-| **Fokus utama** | AI developer dengan akses project | Workspace di mana AI ngobrol dengan terminal yang sudah disiapkan user |
-| **Shell model** | `bash` tool — command execution | PTY session persisten — interactive attach |
-| **Login sekali, pakai berkali** | Bukan core narrative | **Core value proposition** |
-| **Kematangan produk** | Tinggi (community, LSP, subagents) | Sedang (infra kuat, polish UX masih berjalan) |
+|                                 | OpenCode                           | MyAgent                                                                |
+| ------------------------------- | ---------------------------------- | ---------------------------------------------------------------------- |
+| **Fokus utama**                 | AI developer dengan akses project  | Workspace di mana AI ngobrol dengan terminal yang sudah disiapkan user |
+| **Shell model**                 | `bash` tool — command execution    | PTY session persisten — interactive attach                             |
+| **Login sekali, pakai berkali** | Bukan core narrative               | **Core value proposition**                                             |
+| **Kematangan produk**           | Tinggi (community, LSP, subagents) | Sedang (infra kuat, polish UX masih berjalan)                          |
 
 **Kesimpulan positioning:** Jangan compete head-to-head dengan OpenCode di "berapa banyak model". Compete di **"agent yang menghormati sesi terminal interaktif kamu"**.
 

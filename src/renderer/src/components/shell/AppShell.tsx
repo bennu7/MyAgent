@@ -170,6 +170,7 @@ export default function AppShell({ onOpenSettings, isSettingsOpen }: Props): Rea
                   showRightDock={showRightDock}
                   onToggleRightDock={toggleRightDock}
                   onOpenChangesPanel={() => void openRightDockToTab('changes')}
+                  embeddedTerminalSessionId={embeddedSessionId}
                 />
               </div>
 

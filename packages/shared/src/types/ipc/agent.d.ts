@@ -10,6 +10,8 @@ export interface AgentIpc {
         projectId?: string
         messageId?: string
         sessionId?: string
+        /** Bound terminal PTY for this run (Phase 13 session binding). */
+        terminalSessionId?: string
         maxSteps?: number
         images?: Array<{ mimeType: string; data: string; fileName?: string }>
       }

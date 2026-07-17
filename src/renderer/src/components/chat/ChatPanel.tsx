@@ -32,6 +32,8 @@ interface Props {
   showRightDock: boolean
   onToggleRightDock: () => void
   onOpenChangesPanel: () => void
+  /** Active right-dock PTY for the current project (Phase 13 session binding). */
+  embeddedTerminalSessionId?: string | null
 }
 
 export default function ChatPanel({
@@ -41,7 +43,8 @@ export default function ChatPanel({
   onExpandSidebar,
   showRightDock,
   onToggleRightDock,
-  onOpenChangesPanel
+  onOpenChangesPanel,
+  embeddedTerminalSessionId = null
 }: Props): React.JSX.Element {
   const [isScrolled, setIsScrolled] = useState(false)
   const isNearBottomRef = React.useRef(true)
@@ -134,7 +137,8 @@ export default function ChatPanel({
     setLiveToolCalls,
     replacePersistedToolCalls,
     onOpenSettings,
-    refreshTokenBase
+    refreshTokenBase,
+    embeddedTerminalSessionId
   })
 
   // 4. Actions Hook

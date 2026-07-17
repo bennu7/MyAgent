@@ -29,4 +29,13 @@ export function registerChatSessionIpcHandlers(): void {
     chatSessionService.updateSessionModel(id, model)
     return { success: true }
   })
+
+  ipcMain.handle(
+    'chat-session:update-bound-terminal',
+    async (_, { id, terminalSessionId }: { id: string; terminalSessionId: string | null }) => {
+      if (!id) throw new Error('sessionId is required')
+      chatSessionService.updateBoundTerminal(id, terminalSessionId ?? null)
+      return { success: true }
+    }
+  )
 }

@@ -27,12 +27,24 @@ interface UseWorkspaceLayoutInput {
 export function useWorkspaceLayout({ activeProject }: UseWorkspaceLayoutInput) {
   const [showRightDock, setShowRightDock] = useState(false)
   const [embeddedSessionId, setEmbeddedSessionId] = useState<string | null>(null)
+  /** Remember last dock terminal per project so A↔B switch does not reuse the wrong PTY. */
+  const embeddedSessionByProjectRef = useRef<Record<string, string | null>>({})
   const [rightDockTab, setRightDockTab] = useState<WorkspaceDockTab>('terminal')
   const [showSelectModal, setShowSelectModal] = useState(false)
   const [activeSessionsForSelect, setActiveSessionsForSelect] = useState<TerminalSessionRow[]>([])
 
   const rightDockPanelRef = useRef<PanelImperativeHandle>(null)
   const lastRightDockWidthRef = useRef(RIGHT_DOCK_DEFAULT_PX)
+
+  const setEmbeddedForProject = useCallback(
+    (projectId: string | undefined, sessionId: string | null) => {
+      setEmbeddedSessionId(sessionId)
+      if (projectId) {
+        embeddedSessionByProjectRef.current[projectId] = sessionId
+      }
+    },
+    []
+  )
 
   const getRightDockOpenWidthPx = useCallback(() => {
     const width =
@@ -71,10 +83,36 @@ export function useWorkspaceLayout({ activeProject }: UseWorkspaceLayoutInput) {
   useEffect(() => {
     rightDockPanelRef.current?.collapse()
     setShowRightDock(false)
-    setEmbeddedSessionId(null)
     setRightDockTab('terminal')
     lastRightDockWidthRef.current = RIGHT_DOCK_DEFAULT_PX
-  }, [activeProject?.id])
+
+    const projectId = activeProject?.id
+    if (!projectId) {
+      setEmbeddedSessionId(null)
+      return
+    }
+
+    // Restore this project's dock terminal (do not leak another project's session id).
+    const remembered = embeddedSessionByProjectRef.current[projectId] ?? null
+    setEmbeddedSessionId(remembered)
+
+    void (async () => {
+      try {
+        const list = await window.api.terminal.list(projectId)
+        const activeSessions = list.filter((s) => s.status === 'active')
+        setActiveSessionsForSelect(activeSessions)
+
+        if (remembered && activeSessions.some((s) => s.id === remembered)) {
+          return
+        }
+        // Remembered session gone — clear; do not auto-pick another project's leftover.
+        setEmbeddedForProject(projectId, activeSessions.length === 1 ? activeSessions[0].id : null)
+      } catch (err) {
+        console.error('Failed to restore terminal binding for project:', err)
+        setEmbeddedForProject(projectId, null)
+      }
+    })()
+  }, [activeProject?.id, setEmbeddedForProject])
 
   useLayoutEffect(() => {
     if (showRightDock) {
@@ -111,13 +149,13 @@ export function useWorkspaceLayout({ activeProject }: UseWorkspaceLayoutInput) {
         setActiveSessionsForSelect(activeSessions)
       }
 
-      setEmbeddedSessionId(sessionId)
+      setEmbeddedForProject(activeProject.id, sessionId)
       return sessionId
     } catch (err) {
       console.error('Failed to ensure terminal session:', err)
       return null
     }
-  }, [activeProject?.id, activeProject?.path, embeddedSessionId])
+  }, [activeProject?.id, activeProject?.path, embeddedSessionId, setEmbeddedForProject])
 
   const openRightDockToTab = useCallback(
     async (tab: WorkspaceDockTab) => {
@@ -159,22 +197,37 @@ export function useWorkspaceLayout({ activeProject }: UseWorkspaceLayoutInput) {
           projectId: activeProject.id,
           cwd: activeProject.path
         })
-        setEmbeddedSessionId(newSession.id)
+        setEmbeddedForProject(activeProject.id, newSession.id)
         const updatedList = await window.api.terminal.list(activeProject.id)
         setActiveSessionsForSelect(updatedList.filter((s) => s.status === 'active'))
         setShowRightDock(true)
       } else if (activeSessions.length === 1) {
-        setEmbeddedSessionId(activeSessions[0].id)
+        setEmbeddedForProject(activeProject.id, activeSessions[0].id)
         setActiveSessionsForSelect(activeSessions)
         setShowRightDock(true)
       } else {
-        setActiveSessionsForSelect(activeSessions)
-        setShowSelectModal(true)
+        // Prefer remembered session for this project when multiple PTYs exist.
+        const remembered = embeddedSessionByProjectRef.current[activeProject.id]
+        if (remembered && activeSessions.some((s) => s.id === remembered)) {
+          setEmbeddedForProject(activeProject.id, remembered)
+          setActiveSessionsForSelect(activeSessions)
+          setShowRightDock(true)
+        } else {
+          setActiveSessionsForSelect(activeSessions)
+          setShowSelectModal(true)
+        }
       }
     } catch (err) {
       console.error('Failed to toggle right workspace dock:', err)
     }
-  }, [showRightDock, rightDockTab, activeProject?.id, activeProject?.path, closeRightDock])
+  }, [
+    showRightDock,
+    rightDockTab,
+    activeProject?.id,
+    activeProject?.path,
+    closeRightDock,
+    setEmbeddedForProject
+  ])
 
   const openSessionPicker = useCallback(async () => {
     if (!activeProject?.id) return
@@ -188,17 +241,23 @@ export function useWorkspaceLayout({ activeProject }: UseWorkspaceLayoutInput) {
     }
   }, [activeProject?.id])
 
-  const selectSession = useCallback((sessionId: string) => {
-    setEmbeddedSessionId(sessionId)
-    setRightDockTab('terminal')
-    setShowRightDock(true)
-    setShowSelectModal(false)
-  }, [])
+  const selectSession = useCallback(
+    (sessionId: string) => {
+      setEmbeddedForProject(activeProject?.id, sessionId)
+      setRightDockTab('terminal')
+      setShowRightDock(true)
+      setShowSelectModal(false)
+    },
+    [activeProject?.id, setEmbeddedForProject]
+  )
 
-  const selectTerminalSession = useCallback((sessionId: string) => {
-    setEmbeddedSessionId(sessionId)
-    setShowRightDock(true)
-  }, [])
+  const selectTerminalSession = useCallback(
+    (sessionId: string) => {
+      setEmbeddedForProject(activeProject?.id, sessionId)
+      setShowRightDock(true)
+    },
+    [activeProject?.id, setEmbeddedForProject]
+  )
 
   const refreshActiveSessions = useCallback(async () => {
     if (!activeProject?.id) return []
@@ -221,14 +280,14 @@ export function useWorkspaceLayout({ activeProject }: UseWorkspaceLayoutInput) {
         projectId: activeProject.id,
         cwd: activeProject.path
       })
-      setEmbeddedSessionId(newSession.id)
+      setEmbeddedForProject(activeProject.id, newSession.id)
       await refreshActiveSessions()
       setShowRightDock(true)
       setShowSelectModal(false)
     } catch (err) {
       console.error('Failed to spawn new session from modal:', err)
     }
-  }, [activeProject?.id, activeProject?.path, refreshActiveSessions])
+  }, [activeProject?.id, activeProject?.path, refreshActiveSessions, setEmbeddedForProject])
 
   const addTerminalSession = useCallback(async () => {
     if (!activeProject?.id) return
@@ -237,13 +296,13 @@ export function useWorkspaceLayout({ activeProject }: UseWorkspaceLayoutInput) {
         projectId: activeProject.id,
         cwd: activeProject.path
       })
-      setEmbeddedSessionId(newSession.id)
+      setEmbeddedForProject(activeProject.id, newSession.id)
       await refreshActiveSessions()
       setShowRightDock(true)
     } catch (err) {
       console.error('Failed to add terminal session:', err)
     }
-  }, [activeProject?.id, activeProject?.path, refreshActiveSessions])
+  }, [activeProject?.id, activeProject?.path, refreshActiveSessions, setEmbeddedForProject])
 
   const killTerminalSession = useCallback(
     async (targetSessionId?: string) => {
@@ -253,17 +312,17 @@ export function useWorkspaceLayout({ activeProject }: UseWorkspaceLayoutInput) {
         await window.api.terminal.kill(sessionToKill)
         const activeSessions = await refreshActiveSessions()
         if (activeSessions.length === 0) {
-          setEmbeddedSessionId(null)
+          setEmbeddedForProject(activeProject.id, null)
           return
         }
         if (embeddedSessionId === sessionToKill) {
-          setEmbeddedSessionId(activeSessions[0].id)
+          setEmbeddedForProject(activeProject.id, activeSessions[0].id)
         }
       } catch (err) {
         console.error('Failed to kill terminal session:', err)
       }
     },
-    [embeddedSessionId, activeProject?.id, refreshActiveSessions]
+    [embeddedSessionId, activeProject?.id, refreshActiveSessions, setEmbeddedForProject]
   )
 
   const renameTerminalSession = useCallback(

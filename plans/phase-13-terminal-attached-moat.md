@@ -18,11 +18,11 @@ MyAgent sudah punya fondasi terminal-attached AI: PTY persisten (`node-pty`), `t
 
 Phase 13 menguatkan **tiga pilar** yang membedakan MyAgent dari OpenCode dan coding agent umum:
 
-| Pilar | Masalah hari ini | Outcome |
-| ----- | ---------------- | ------- |
-| **M1 — Session Binding UX** | Agent pakai "terminal pertama aktif" tanpa transparansi | User selalu tahu agent nempel ke terminal yang mereka lihat |
-| **M2 — Log Persistence & Restore** | Restart app = login ulang ke DB/SSH | Scrollback & metadata sesi survive restart |
-| **M3 — Interactive Playbooks** | User harus menjelaskan "saya sudah di mysql>" tiap sesi | Playbook = asumsi prompt + hint agent, tanpa credential |
+| Pilar                              | Masalah hari ini                                        | Outcome                                                     |
+| ---------------------------------- | ------------------------------------------------------- | ----------------------------------------------------------- |
+| **M1 — Session Binding UX**        | Agent pakai "terminal pertama aktif" tanpa transparansi | User selalu tahu agent nempel ke terminal yang mereka lihat |
+| **M2 — Log Persistence & Restore** | Restart app = login ulang ke DB/SSH                     | Scrollback & metadata sesi survive restart                  |
+| **M3 — Interactive Playbooks**     | User harus menjelaskan "saya sudah di mysql>" tiap sesi | Playbook = asumsi prompt + hint agent, tanpa credential     |
 
 **Core philosophy:**
 
@@ -34,27 +34,27 @@ Phase 13 menguatkan **tiga pilar** yang membedakan MyAgent dari OpenCode dan cod
 
 ### 2.1 Masalah yang kita solve (bukan kompetitor)
 
-| Skenario | Coding agent umum | MyAgent (target Phase 13) |
-| -------- | ----------------- | ------------------------- |
-| Sudah login MySQL / PostgreSQL / SSH | Credential di prompt atau login ulang | Agent kirim ke **prompt aktif** |
-| Password / 2FA | Sering masuk history | User ketik manual; agent hanya detect wait state |
-| Context `mysql>`, `=>`, `sqlite>` | Hilang tiap command | **Tetap stay** di REPL yang sama |
-| Multi-tab terminal | Agent bisa salah sesi | Binding eksplisit per chat session |
-| Restart aplikasi | Context hilang total | Log + metadata restore |
+| Skenario                             | Coding agent umum                     | MyAgent (target Phase 13)                        |
+| ------------------------------------ | ------------------------------------- | ------------------------------------------------ |
+| Sudah login MySQL / PostgreSQL / SSH | Credential di prompt atau login ulang | Agent kirim ke **prompt aktif**                  |
+| Password / 2FA                       | Sering masuk history                  | User ketik manual; agent hanya detect wait state |
+| Context `mysql>`, `=>`, `sqlite>`    | Hilang tiap command                   | **Tetap stay** di REPL yang sama                 |
+| Multi-tab terminal                   | Agent bisa salah sesi                 | Binding eksplisit per chat session               |
+| Restart aplikasi                     | Context hilang total                  | Log + metadata restore                           |
 
 ### 2.2 Foundation yang sudah ada
 
-| Capability | Status | File |
-| ---------- | ------ | ---- |
-| PTY persisten per project | ✅ | `src/main/terminal/terminal-manager.ts` |
-| Resolve session (first active / spawn baru) | ✅ Partial | `src/main/tools/terminal/terminal-session-resolver.ts` |
-| Interactive prompt detection | ✅ | `src/main/tools/terminal/terminal-output-parser.ts` |
-| Manual input firewall | ✅ Partial | `terminal-exec-handler.ts` → `waitingForManualInput` |
-| DB `terminal_sessions` + `terminal_commands` | ✅ | `001_initial_schema.sql`, `010_create_terminal_commands_table.sql` |
-| System prompt: filesystem ≠ terminal | ✅ | `src/main/services/system-prompt-service.ts` |
-| Explicit session bind per chat | ❌ | — |
-| Scrollback persist across restart | ❌ | — |
-| Playbook templates | ❌ | — |
+| Capability                                   | Status     | File                                                               |
+| -------------------------------------------- | ---------- | ------------------------------------------------------------------ |
+| PTY persisten per project                    | ✅         | `src/main/terminal/terminal-manager.ts`                            |
+| Resolve session (first active / spawn baru)  | ✅ Partial | `src/main/tools/terminal/terminal-session-resolver.ts`             |
+| Interactive prompt detection                 | ✅         | `src/main/tools/terminal/terminal-output-parser.ts`                |
+| Manual input firewall                        | ✅ Partial | `terminal-exec-handler.ts` → `waitingForManualInput`               |
+| DB `terminal_sessions` + `terminal_commands` | ✅         | `001_initial_schema.sql`, `010_create_terminal_commands_table.sql` |
+| System prompt: filesystem ≠ terminal         | ✅         | `src/main/services/system-prompt-service.ts`                       |
+| Explicit session bind per chat               | ❌         | —                                                                  |
+| Scrollback persist across restart            | ❌         | —                                                                  |
+| Playbook templates                           | ❌         | —                                                                  |
 
 ### 2.3 Anti-goals
 
@@ -130,12 +130,12 @@ interface ChatSessionTerminalBinding {
 
 #### UI
 
-| Surface | Perubahan |
-| ------- | --------- |
-| **Chat input bar** | Dropdown "Terminal: #1 dev shell ▾" — sync dengan right-dock tab |
-| **Chat header / status** | Saat agent run: pill `Agent → Terminal #2 (mysql>)` |
-| **Tool call accordion** | Badge `PTY` vs `FS` pada tiap tool (terminal_* vs readFile/git) |
-| **Right dock** | Highlight border pada tab terminal yang ter-bind |
+| Surface                  | Perubahan                                                        |
+| ------------------------ | ---------------------------------------------------------------- |
+| **Chat input bar**       | Dropdown "Terminal: #1 dev shell ▾" — sync dengan right-dock tab |
+| **Chat header / status** | Saat agent run: pill `Agent → Terminal #2 (mysql>)`              |
+| **Tool call accordion**  | Badge `PTY` vs `FS` pada tiap tool (terminal_* vs readFile/git)  |
+| **Right dock**           | Highlight border pada tab terminal yang ter-bind                 |
 
 #### Prompt state display
 
@@ -145,14 +145,14 @@ Expose `currentPrompt` dari `getPromptInfo()` ke renderer (IPC poll atau event o
 
 ### 4.3 Files utama
 
-| Area | Path |
-| ---- | ---- |
-| Session resolver | `src/main/tools/terminal/terminal-session-resolver.ts` |
-| Agent context | `src/main/agent/runtime/context.ts`, `preparer.ts` |
-| IPC | `src/main/ipc/terminal-ipc.ts`, `packages/shared/src/types/ipc/terminal.d.ts` |
-| DB migration | `src/main/db/migrations/sql/011_chat_session_terminal_binding.sql` |
-| Chat UI | `src/renderer/src/components/chat/ChatInputBar.tsx`, `ChatTopBar.tsx` |
-| Store | `src/renderer/src/stores/chat-session-store.ts` |
+| Area             | Path                                                                          |
+| ---------------- | ----------------------------------------------------------------------------- |
+| Session resolver | `src/main/tools/terminal/terminal-session-resolver.ts`                        |
+| Agent context    | `src/main/agent/runtime/context.ts`, `preparer.ts`                            |
+| IPC              | `src/main/ipc/terminal-ipc.ts`, `packages/shared/src/types/ipc/terminal.d.ts` |
+| DB migration     | `src/main/db/migrations/sql/011_chat_session_terminal_binding.sql`            |
+| Chat UI          | `src/renderer/src/components/chat/ChatInputBar.tsx`, `ChatTopBar.tsx`         |
+| Store            | `src/renderer/src/stores/chat-session-store.ts`                               |
 
 ### 4.4 Kriteria sukses M1
 
@@ -179,11 +179,11 @@ Expose `currentPrompt` dari `getPromptInfo()` ke renderer (IPC poll atau event o
 
 #### Storage strategy (rekomendasi default)
 
-| Layer | Isi | Lokasi |
-| ----- | --- | ------ |
-| **Hot** | Last N KB scrollback per session | In-memory ring buffer (existing) |
-| **Warm** | Periodic flush setiap 30s atau 64KB | `~/.myagent/terminal-logs/{sessionId}.log` |
-| **Cold** | Metadata sesi | SQLite `terminal_sessions` extended columns |
+| Layer    | Isi                                 | Lokasi                                      |
+| -------- | ----------------------------------- | ------------------------------------------- |
+| **Hot**  | Last N KB scrollback per session    | In-memory ring buffer (existing)            |
+| **Warm** | Periodic flush setiap 30s atau 64KB | `~/.myagent/terminal-logs/{sessionId}.log`  |
+| **Cold** | Metadata sesi                       | SQLite `terminal_sessions` extended columns |
 
 Extended columns:
 
@@ -208,13 +208,13 @@ ALTER TABLE terminal_sessions ADD COLUMN playbook_id TEXT; -- M3 link
 
 ### 5.3 Files utama
 
-| Area | Path |
-| ---- | ---- |
-| PTY manager | `src/main/terminal/terminal-manager.ts` |
-| Log writer | `src/main/terminal/terminal-log-persister.ts` (baru) |
-| Migrations | `src/main/db/migrations/sql/012_terminal_session_metadata.sql` |
-| IPC | `terminal-ipc.ts` — `getScrollback`, `respawnSession` |
-| Renderer | `useXterm.ts`, `TerminalPane.tsx` |
+| Area        | Path                                                           |
+| ----------- | -------------------------------------------------------------- |
+| PTY manager | `src/main/terminal/terminal-manager.ts`                        |
+| Log writer  | `src/main/terminal/terminal-log-persister.ts` (baru)           |
+| Migrations  | `src/main/db/migrations/sql/012_terminal_session_metadata.sql` |
+| IPC         | `terminal-ipc.ts` — `getScrollback`, `respawnSession`          |
+| Renderer    | `useXterm.ts`, `TerminalPane.tsx`                              |
 
 ### 5.4 Kriteria sukses M2
 
@@ -241,6 +241,7 @@ User workflow tipikal:
 ```
 
 Agent sering:
+
 - Exit CLI dulu lalu improvisasi shell command
 - Minta credential
 - Tidak tahu bahwa prompt sudah di `mysql>`
@@ -288,14 +289,14 @@ Saat user pilih playbook di chat bar:
 
 ### 6.3 Files utama
 
-| Area | Path |
-| ---- | ---- |
+| Area            | Path                                           |
+| --------------- | ---------------------------------------------- |
 | Playbook loader | `src/main/services/playbook-service.ts` (baru) |
-| Types | `packages/shared/src/types/playbook.ts` (baru) |
-| Preparer | `src/main/agent/runtime/preparer.ts` |
-| System prompt | `src/main/services/system-prompt-service.ts` |
-| UI | `ChatInputBar.tsx`, playbook picker component |
-| Storage | `.workspace/playbooks/` (project-local) |
+| Types           | `packages/shared/src/types/playbook.ts` (baru) |
+| Preparer        | `src/main/agent/runtime/preparer.ts`           |
+| System prompt   | `src/main/services/system-prompt-service.ts`   |
+| UI              | `ChatInputBar.tsx`, playbook picker component  |
+| Storage         | `.workspace/playbooks/` (project-local)        |
 
 ### 6.4 Kriteria sukses M3
 
@@ -308,15 +309,15 @@ Saat user pilih playbook di chat bar:
 
 ## 7. Rencana Implementasi (PR DAG)
 
-| PR   | Milestone | Judul | Files utama | Depends |
-| ---- | --------- | ----- | ----------- | ------- |
-| PR-1 | M1 | Chat session terminal binding (DB + IPC) | migration, `chat-session-store`, `terminal-session-resolver` | — |
-| PR-2 | M1 | Terminal binding UI + agent context wire-up | `ChatInputBar`, `ChatTopBar`, `preparer.ts`, `agent-runtime.ts` | PR-1 |
-| PR-3 | M1 | Tool call badges (PTY vs FS) + prompt state display | `MessageItem`, terminal IPC events | PR-2 |
-| PR-4 | M2 | Terminal scrollback persister (file-backed) | `terminal-log-persister.ts`, `terminal-manager.ts` | PR-1 |
-| PR-5 | M2 | Session restore + respawn UX | `terminal-ipc`, `TerminalPane`, `useXterm` | PR-4 |
-| PR-6 | M3 | Playbook service + built-in templates | `playbook-service.ts`, `.workspace/playbooks/` | PR-2 |
-| PR-7 | M3 | Playbook picker UI + preparer injection | `ChatInputBar`, `preparer.ts` | PR-6 |
+| PR   | Milestone | Judul                                               | Files utama                                                     | Depends |
+| ---- | --------- | --------------------------------------------------- | --------------------------------------------------------------- | ------- |
+| PR-1 | M1        | Chat session terminal binding (DB + IPC)            | migration, `chat-session-store`, `terminal-session-resolver`    | —       |
+| PR-2 | M1        | Terminal binding UI + agent context wire-up         | `ChatInputBar`, `ChatTopBar`, `preparer.ts`, `agent-runtime.ts` | PR-1    |
+| PR-3 | M1        | Tool call badges (PTY vs FS) + prompt state display | `MessageItem`, terminal IPC events                              | PR-2    |
+| PR-4 | M2        | Terminal scrollback persister (file-backed)         | `terminal-log-persister.ts`, `terminal-manager.ts`              | PR-1    |
+| PR-5 | M2        | Session restore + respawn UX                        | `terminal-ipc`, `TerminalPane`, `useXterm`                      | PR-4    |
+| PR-6 | M3        | Playbook service + built-in templates               | `playbook-service.ts`, `.workspace/playbooks/`                  | PR-2    |
+| PR-7 | M3        | Playbook picker UI + preparer injection             | `ChatInputBar`, `preparer.ts`                                   | PR-6    |
 
 **Urutan eksekusi disarankan:** PR-1 → PR-2 → PR-3 (M1 complete) → PR-4 → PR-5 (M2) paralel PR-6 → PR-7 (M3).
 
@@ -324,34 +325,34 @@ Saat user pilih playbook di chat bar:
 
 ## 8. File Kunci Terdampak
 
-| Area | Path |
-| ---- | ---- |
-| PTY core | `src/main/terminal/terminal-manager.ts` |
-| Session resolve | `src/main/tools/terminal/terminal-session-resolver.ts` |
-| Terminal exec | `src/main/tools/terminal/terminal-exec-handler.ts` |
-| Output parser | `src/main/tools/terminal/terminal-output-parser.ts` |
-| Agent preparer | `src/main/agent/runtime/preparer.ts` |
-| Agent context | `src/main/agent/runtime/context.ts` |
-| System prompt | `src/main/services/system-prompt-service.ts` |
-| Terminal IPC | `src/main/ipc/terminal-ipc.ts` |
-| DB migrations | `src/main/db/migrations/sql/` |
-| Chat UI | `src/renderer/src/components/chat/` |
-| Terminal UI | `src/renderer/src/components/terminal/`, `hooks/terminal/useXterm.ts` |
-| Workspace layout | `src/renderer/src/hooks/shell/useWorkspaceLayout.ts` |
-| Tests | `src/main/ipc/__tests__/`, `src/main/tools/terminal/__tests__/` |
+| Area             | Path                                                                  |
+| ---------------- | --------------------------------------------------------------------- |
+| PTY core         | `src/main/terminal/terminal-manager.ts`                               |
+| Session resolve  | `src/main/tools/terminal/terminal-session-resolver.ts`                |
+| Terminal exec    | `src/main/tools/terminal/terminal-exec-handler.ts`                    |
+| Output parser    | `src/main/tools/terminal/terminal-output-parser.ts`                   |
+| Agent preparer   | `src/main/agent/runtime/preparer.ts`                                  |
+| Agent context    | `src/main/agent/runtime/context.ts`                                   |
+| System prompt    | `src/main/services/system-prompt-service.ts`                          |
+| Terminal IPC     | `src/main/ipc/terminal-ipc.ts`                                        |
+| DB migrations    | `src/main/db/migrations/sql/`                                         |
+| Chat UI          | `src/renderer/src/components/chat/`                                   |
+| Terminal UI      | `src/renderer/src/components/terminal/`, `hooks/terminal/useXterm.ts` |
+| Workspace layout | `src/renderer/src/hooks/shell/useWorkspaceLayout.ts`                  |
+| Tests            | `src/main/ipc/__tests__/`, `src/main/tools/terminal/__tests__/`       |
 
 ---
 
 ## 9. Keputusan Desain Terbuka
 
-| # | Pertanyaan | Opsi | Rekomendasi default |
-| - | ---------- | ---- | ------------------- |
-| 1 | Auto-spawn terminal untuk agent | Tetap spawn vs require bind | **Require bind** jika user punya ≥1 sesi aktif |
-| 2 | Scrollback storage | SQLite BLOB vs file | **File** per session (hemat DB, mudah tail) |
-| 3 | Restore PTY process | Reattach vs respawn | **Respawn** — jujur tentang limitation |
-| 4 | Playbook format | YAML vs JSON vs Markdown frontmatter | **YAML** di `.workspace/playbooks/` |
-| 5 | Prompt validation | Hard block vs soft warning | **Soft warning** — user bisa override |
-| 6 | Relasi Phase 08 | Terminal output optimizer | Phase 08 tetap orthogonal — kompresi output model, bukan moat UX |
+| #   | Pertanyaan                      | Opsi                                 | Rekomendasi default                                              |
+| --- | ------------------------------- | ------------------------------------ | ---------------------------------------------------------------- |
+| 1   | Auto-spawn terminal untuk agent | Tetap spawn vs require bind          | **Require bind** jika user punya ≥1 sesi aktif                   |
+| 2   | Scrollback storage              | SQLite BLOB vs file                  | **File** per session (hemat DB, mudah tail)                      |
+| 3   | Restore PTY process             | Reattach vs respawn                  | **Respawn** — jujur tentang limitation                           |
+| 4   | Playbook format                 | YAML vs JSON vs Markdown frontmatter | **YAML** di `.workspace/playbooks/`                              |
+| 5   | Prompt validation               | Hard block vs soft warning           | **Soft warning** — user bisa override                            |
+| 6   | Relasi Phase 08                 | Terminal output optimizer            | Phase 08 tetap orthogonal — kompresi output model, bukan moat UX |
 
 ---
 
@@ -396,23 +397,23 @@ Saat user pilih playbook di chat bar:
 
 ## 11. Relasi dengan Plan Lain
 
-| Dokumen | Relasi |
-| ------- | ------ |
-| `PRD.md` §1.1 | Sumber positioning; Phase 13 mengimplementasikan roadmap moat |
-| `plans/phase-08-terminal-output-optimizer.md` | Kompresi output terminal ke model — melengkapi, bukan menggantikan M1–M3 |
-| `plans/phase-12-codebase-structure-audit.md` | Filesystem audit (`rankFilesBySize`) tetap independen dari terminal state — contoh dual-channel architecture |
-| `plans/phase-3b-tool-memory-policy-guards.md` | Policy guards bisa extend untuk playbook-aware terminal rules |
+| Dokumen                                       | Relasi                                                                                                       |
+| --------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| `PRD.md` §1.1                                 | Sumber positioning; Phase 13 mengimplementasikan roadmap moat                                                |
+| `plans/phase-08-terminal-output-optimizer.md` | Kompresi output terminal ke model — melengkapi, bukan menggantikan M1–M3                                     |
+| `plans/phase-12-codebase-structure-audit.md`  | Filesystem audit (`rankFilesBySize`) tetap independen dari terminal state — contoh dual-channel architecture |
+| `plans/phase-3b-tool-memory-policy-guards.md` | Policy guards bisa extend untuk playbook-aware terminal rules                                                |
 
 ---
 
 ## 12. Ringkasan Prioritas
 
-| Prioritas | Item | Impact |
-| --------- | ---- | ------ |
-| **P0** | M1 Session Binding UX | Moat langsung terasa — user tahu agent di terminal mana |
-| **P1** | M2 Log Persistence | Kurangi friction login ulang setelah restart |
-| **P1** | M3 Interactive Playbooks | Onboarding workflow DB/SSH tanpa prompt panjang |
-| **P2** | PR-3 tool badges | Polish — clarity PTY vs filesystem |
+| Prioritas | Item                     | Impact                                                  |
+| --------- | ------------------------ | ------------------------------------------------------- |
+| **P0**    | M1 Session Binding UX    | Moat langsung terasa — user tahu agent di terminal mana |
+| **P1**    | M2 Log Persistence       | Kurangi friction login ulang setelah restart            |
+| **P1**    | M3 Interactive Playbooks | Onboarding workflow DB/SSH tanpa prompt panjang         |
+| **P2**    | PR-3 tool badges         | Polish — clarity PTY vs filesystem                      |
 
 ---
 

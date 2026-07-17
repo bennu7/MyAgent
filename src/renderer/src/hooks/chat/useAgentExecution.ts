@@ -18,6 +18,11 @@ interface AgentExecutionOptions {
   ) => void
   onOpenSettings: () => void
   refreshTokenBase?: () => void
+  /**
+   * Right-dock terminal for the active project. Used as fallback binding so the
+   * agent writes to the PTY the user is looking at (not a random first-active).
+   */
+  embeddedTerminalSessionId?: string | null
 }
 
 /**
@@ -31,7 +36,8 @@ export function useAgentExecution({
   setLiveToolCalls,
   replacePersistedToolCalls,
   onOpenSettings,
-  refreshTokenBase
+  refreshTokenBase,
+  embeddedTerminalSessionId = null
 }: AgentExecutionOptions) {
   const activeAgent = useAgentStore((s) => s.activeAgent)
   const activeProject = useProjectStore((s) => s.activeProject)
@@ -196,11 +202,19 @@ export function useAgentExecution({
         }
       })
 
+      // Phase 13: chat bind first, then the dock terminal the user is viewing.
+      // Without this, concurrent chats fall back to first_active and pile onto one PTY.
+      const chatBound =
+        useChatSessionStore.getState().sessions.find((s) => s.id === activeSessionId)
+          ?.bound_terminal_session_id ?? null
+      const terminalSessionId = chatBound || embeddedTerminalSessionId || undefined
+
       // Execute agent
       await window.api.agent.execute(agentId, userMsg.content, selectedModel, {
         projectId: activeProject?.id,
         messageId: userMsg.id,
         sessionId: activeSessionId,
+        terminalSessionId,
         images: ipcImages
       })
     } catch (err) {

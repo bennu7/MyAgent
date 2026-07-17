@@ -10,6 +10,8 @@ export interface ChatSessionRow {
   updated_at: string
   archived_at?: string | null
   selected_model?: string | null
+  /** Active PTY session id bound to this chat for agent terminal tools. */
+  bound_terminal_session_id?: string | null
 }
 
 export class ChatSessionService {
@@ -19,6 +21,11 @@ export class ChatSessionService {
         'SELECT * FROM chat_sessions WHERE project_id = ? AND is_archived = 0 ORDER BY updated_at DESC'
       )
       .all(projectId) as ChatSessionRow[]
+  }
+
+  getSession(sessionId: string): ChatSessionRow | undefined {
+    return db.prepare('SELECT * FROM chat_sessions WHERE id = ?').get(sessionId) as
+      ChatSessionRow | undefined
   }
 
   createSession(
@@ -74,6 +81,16 @@ export class ChatSessionService {
     db.prepare(
       'UPDATE chat_sessions SET selected_model = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?'
     ).run(model, sessionId)
+  }
+
+  /**
+   * Binds (or clears) the terminal PTY session used by agent terminal tools
+   * for this chat session.
+   */
+  updateBoundTerminal(sessionId: string, terminalSessionId: string | null): void {
+    db.prepare(
+      'UPDATE chat_sessions SET bound_terminal_session_id = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?'
+    ).run(terminalSessionId, sessionId)
   }
 }
 

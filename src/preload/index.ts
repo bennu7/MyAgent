@@ -46,6 +46,7 @@ const api = {
         projectId?: string
         messageId?: string
         sessionId?: string
+        terminalSessionId?: string
         maxSteps?: number
         images?: Array<{ mimeType: string; data: string; fileName?: string }>
       }
@@ -247,7 +248,9 @@ const api = {
     delete: (id: string) => ipcRenderer.invoke('chat-session:delete', { id }),
     rename: (id: string, title: string) => ipcRenderer.invoke('chat-session:rename', { id, title }),
     updateModel: (id: string, model: string | null) =>
-      ipcRenderer.invoke('chat-session:update-model', { id, model })
+      ipcRenderer.invoke('chat-session:update-model', { id, model }),
+    updateBoundTerminal: (id: string, terminalSessionId: string | null) =>
+      ipcRenderer.invoke('chat-session:update-bound-terminal', { id, terminalSessionId })
   },
   toolCall: {
     save: (data: {

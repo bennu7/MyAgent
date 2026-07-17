@@ -71,9 +71,16 @@ export function handleTerminalReadOutput(
 
   const lines = Number(args.lines ?? 100)
   const sessionIdArg = args.sessionId ? String(args.sessionId) : undefined
+  const boundTerminalSessionId = context.boundTerminalSessionId
+    ? String(context.boundTerminalSessionId)
+    : undefined
 
   try {
-    const sessionId = resolveSession(sessionIdArg, projectRoot)
+    const sessionId = resolveSession({
+      sessionId: sessionIdArg,
+      projectRoot,
+      boundTerminalSessionId
+    })
     const rawLines = terminalManager.readOutput(sessionId, lines)
     const outputLines = cleanTerminalOutputLines(rawLines)
     const session = terminalManager.getSession(sessionId)
@@ -111,9 +118,16 @@ export function handleTerminalSendInput(
   if (!projectRoot) return { error: 'Project root is not available' }
 
   const sessionIdArg = args.sessionId ? String(args.sessionId) : undefined
+  const boundTerminalSessionId = context.boundTerminalSessionId
+    ? String(context.boundTerminalSessionId)
+    : undefined
 
   try {
-    const sessionId = resolveSession(sessionIdArg, projectRoot)
+    const sessionId = resolveSession({
+      sessionId: sessionIdArg,
+      projectRoot,
+      boundTerminalSessionId
+    })
     const decodedInput = decodeCommandEscapes(input)
     terminalManager.write(sessionId, decodedInput)
     return {

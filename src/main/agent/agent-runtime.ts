@@ -41,6 +41,7 @@ class AgentRuntime {
       projectId,
       messageId,
       sessionId,
+      terminalSessionId,
       maxSteps: maxStepsInput,
       parentRunId,
       agentTier,
@@ -53,6 +54,7 @@ class AgentRuntime {
       projectId?: string
       messageId: string
       sessionId?: string
+      terminalSessionId?: string
       maxSteps?: number
       parentRunId?: string
       agentTier?: string
@@ -148,6 +150,7 @@ class AgentRuntime {
         projectId,
         messageId,
         sessionId,
+        terminalSessionId,
         maxStepsInput,
         parentRunId,
         agentTier,

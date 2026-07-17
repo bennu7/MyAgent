@@ -53,6 +53,11 @@ export interface AgentExecutionContext {
   messageId: string
   /** The optional session ID of the conversation thread. */
   sessionId?: string
+  /**
+   * Bound terminal PTY session for this chat (Phase 13).
+   * Terminal tools prefer this when the model omits sessionId.
+   */
+  boundTerminalSessionId?: string
   /** The maximum number of agent steps allowed. */
   maxSteps: number
   /** The project-aware system prompt generated for this run. */

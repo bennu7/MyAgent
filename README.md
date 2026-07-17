@@ -4,11 +4,11 @@
 
 MyAgent adalah desktop AI engineering workspace (Electron) yang membedakan diri lewat **terminal-attached AI**: agent menempel ke sesi PTY interaktif yang sudah kamu buka dan login — bukan spawn shell baru tiap perintah. Cocok untuk workflow `mysql>`, `psql`, SSH, REPL, dan shell persisten tanpa credential masuk ke model.
 
-| Moat utama | Bukan fokus utama |
-| ---------- | ----------------- |
-| Sesi terminal persisten + agent attach | Race jumlah model / multi-provider |
-| Login manual sekali, context tetap stay | Generic "chat dengan AI" |
-| Filesystem tools terpisah dari state terminal | Menjadi clone OpenCode |
+| Moat utama                                    | Bukan fokus utama                  |
+| --------------------------------------------- | ---------------------------------- |
+| Sesi terminal persisten + agent attach        | Race jumlah model / multi-provider |
+| Login manual sekali, context tetap stay       | Generic "chat dengan AI"           |
+| Filesystem tools terpisah dari state terminal | Menjadi clone OpenCode             |
 
 **Positioning lengkap & roadmap 3 fitur berikutnya:** [`PRD.md` §1.1](./PRD.md#11-product-positioning--terminal-attached-ai)
 

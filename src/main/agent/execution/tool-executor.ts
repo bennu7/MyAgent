@@ -635,7 +635,8 @@ export async function executeSingleToolCall({
         projectId: context.projectId,
         agentId: context.agentId,
         conversationId: context.messageId,
-        toolCallId: toolCall.id
+        toolCallId: toolCall.id,
+        boundTerminalSessionId: context.boundTerminalSessionId
       })
     }
 

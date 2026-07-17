@@ -26,6 +26,8 @@ export interface ChatSession {
   updated_at: string
   archived_at?: string | null
   selected_model?: string | null
+  /** Bound PTY session for agent terminal tools (Phase 13). */
+  bound_terminal_session_id?: string | null
 }
 
 interface ChatSessionState {
@@ -105,6 +107,9 @@ interface ChatSessionState {
 
   /** Updates the active model configuration for a specific chat session */
   updateSessionModel: (id: string, model: string | null) => Promise<void>
+
+  /** Binds (or clears) the terminal PTY used by agent tools for a chat session */
+  updateBoundTerminal: (id: string, terminalSessionId: string | null) => Promise<void>
 
   /** Sets the token usage for a specific session's last assistant response */
   setLastTokenUsage: (
@@ -323,6 +328,31 @@ export const useChatSessionStore = create<ChatSessionState>((set, get) => ({
       }
     })
     await window.api.chatSession.updateModel(id, model)
+  },
+
+  updateBoundTerminal: async (id, terminalSessionId) => {
+    let projectId = ''
+    for (const [pId, list] of Object.entries(get().sessionsByProject)) {
+      if (list.some((s) => s.id === id)) {
+        projectId = pId
+        break
+      }
+    }
+
+    set((state) => {
+      const patch = (s: ChatSession) =>
+        s.id === id ? { ...s, bound_terminal_session_id: terminalSessionId } : s
+      const updatedSessions = state.sessions.map(patch)
+      const updatedByProject = { ...state.sessionsByProject }
+      if (projectId && updatedByProject[projectId]) {
+        updatedByProject[projectId] = updatedByProject[projectId].map(patch)
+      }
+      return {
+        sessions: updatedSessions,
+        sessionsByProject: updatedByProject
+      }
+    })
+    await window.api.chatSession.updateBoundTerminal(id, terminalSessionId)
   },
 
   setLastTokenUsage: (sessionId, usage) => {

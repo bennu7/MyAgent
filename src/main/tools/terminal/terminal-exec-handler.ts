@@ -89,9 +89,16 @@ export async function handleTerminalExec(
 
   const userTimeoutMs = args.timeout ? Number(args.timeout) : undefined
   const sessionIdArg = args.sessionId ? String(args.sessionId) : undefined
+  const boundTerminalSessionId = context.boundTerminalSessionId
+    ? String(context.boundTerminalSessionId)
+    : undefined
 
   try {
-    const sessionId = resolveSession(sessionIdArg, projectRoot)
+    const sessionId = resolveSession({
+      sessionId: sessionIdArg,
+      projectRoot,
+      boundTerminalSessionId
+    })
 
     const limits = getCommandLimits(decodedCommand, userTimeoutMs)
     const timeoutMs = limits.timeoutMs
