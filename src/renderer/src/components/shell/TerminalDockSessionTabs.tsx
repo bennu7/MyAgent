@@ -10,6 +10,8 @@ interface TerminalSessionRow {
 interface Props {
   sessions: TerminalSessionRow[]
   activeSessionId: string | null
+  /** Chat-session bound PTY (Phase 13) — highlighted even if not the focused dock tab. */
+  boundSessionId?: string | null
   onSelectSession: (id: string) => void
   onAddSession: () => void
   onKillSession: (id: string) => void
@@ -28,6 +30,7 @@ function sessionLabel(session: TerminalSessionRow, index: number): string {
 export default function TerminalDockSessionTabs({
   sessions,
   activeSessionId,
+  boundSessionId = null,
   onSelectSession,
   onAddSession,
   onKillSession,
@@ -113,6 +116,7 @@ export default function TerminalDockSessionTabs({
       >
         {sessions.map((session, index) => {
           const isActive = session.id === activeSessionId
+          const isBound = !!boundSessionId && session.id === boundSessionId
           const isRenaming = renamingSessionId === session.id
           const label = sessionLabel(session, index)
 
@@ -127,11 +131,20 @@ export default function TerminalDockSessionTabs({
                 e.stopPropagation()
                 startRename(session, index)
               }}
+              title={isBound ? `${label} · bound to active chat` : label}
               className={cn(
                 'group flex shrink-0 items-center gap-1 rounded-full border px-2 py-1 text-[11px] font-medium transition-colors cursor-pointer select-none',
                 isActive
                   ? 'border-border/80 bg-muted/60 text-foreground shadow-sm'
-                  : 'border-transparent text-muted-foreground hover:border-border/50 hover:bg-muted/30 hover:text-foreground'
+                  : 'border-transparent text-muted-foreground hover:border-border/50 hover:bg-muted/30 hover:text-foreground',
+                // Bound + currently focused tab: blue border + blue tint bg
+                isBound &&
+                  isActive &&
+                  'ring-1 ring-sky-500/50 border-sky-500/50 bg-sky-500/15 text-foreground shadow-sm',
+                // Bound but another tab is focused: no blue bg — only a subtle border hint
+                isBound &&
+                  !isActive &&
+                  'ring-0 border-border/60 bg-transparent text-muted-foreground'
               )}
             >
               {isRenaming ? (

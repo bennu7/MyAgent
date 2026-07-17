@@ -1,3 +1,12 @@
+export {
+  getToolChannel,
+  extractTerminalToolMeta,
+  shortSessionId,
+  getToolChannelBadgeClass,
+  type ToolChannel,
+  type TerminalToolMeta
+} from './tool-channel'
+
 export function formatToolDuration(durationMs?: number): string | null {
   if (durationMs === undefined) return null
   if (durationMs < 1000) return `${durationMs} ms`

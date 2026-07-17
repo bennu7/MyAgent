@@ -23,6 +23,7 @@ import StickyUserMessage from './StickyUserMessage'
 import { ChatSearchBox } from './ChatSearchBox'
 import { useImageAttachments } from '../../hooks/chat/useImageAttachments'
 import { ImagePreviewDialog } from './ImagePreviewDialog'
+import AgentTerminalStatusPill from './AgentTerminalStatusPill'
 
 interface Props {
   onOpenSettings: () => void
@@ -34,6 +35,10 @@ interface Props {
   onOpenChangesPanel: () => void
   /** Active right-dock PTY for the current project (Phase 13 session binding). */
   embeddedTerminalSessionId?: string | null
+  /** Switch dock + terminal tab when user binds a terminal from the chat bar. */
+  onSelectBoundTerminal?: (terminalSessionId: string) => void
+  /** Open terminal dock when no PTYs exist for this project. */
+  onRequestTerminalDock?: () => void
 }
 
 export default function ChatPanel({
@@ -44,7 +49,9 @@ export default function ChatPanel({
   showRightDock,
   onToggleRightDock,
   onOpenChangesPanel,
-  embeddedTerminalSessionId = null
+  embeddedTerminalSessionId = null,
+  onSelectBoundTerminal,
+  onRequestTerminalDock
 }: Props): React.JSX.Element {
   const [isScrolled, setIsScrolled] = useState(false)
   const isNearBottomRef = React.useRef(true)
@@ -431,6 +438,11 @@ export default function ChatPanel({
             )}
 
             <div className="shell-chat-chrome-bottom">
+              {isLoading && (
+                <div className="flex items-center gap-2 px-3 pt-2 pb-0">
+                  <AgentTerminalStatusPill isRunning={isLoading} toolCalls={activeToolCalls} />
+                </div>
+              )}
               <ChatInputBar
                 input={input}
                 isLoading={isLoading || isManualCompacting}
@@ -458,6 +470,8 @@ export default function ChatPanel({
                 attachmentError={attachmentError}
                 projectPath={activeProject?.path}
                 onOpenChangesPanel={onOpenChangesPanel}
+                onSelectBoundTerminal={onSelectBoundTerminal}
+                onRequestTerminalDock={onRequestTerminalDock}
               />
             </div>
           </div>

@@ -1,5 +1,6 @@
 import AgentDropdown from '../dropdowns/AgentDropdown'
 import ModelDropdown from '../dropdowns/ModelDropdown'
+import TerminalBindingDropdown from '../dropdowns/TerminalBindingDropdown'
 import TokenUsageIndicator from './TokenUsageIndicator'
 import GitChangesBadge from './GitChangesBadge'
 import { useAgents } from '../../hooks/useStores'
@@ -33,7 +34,7 @@ interface Props {
   onInputChange: (val: string) => void
   onSend: (overrideValue?: string, attachmentsToSend?: ImageAttachment[]) => void
   onCancel: () => void
-  setOpenDropdown: (type: 'agent' | 'model' | null) => void
+  setOpenDropdown: (type: 'agent' | 'model' | 'terminal' | null) => void
   recommendedTier?: 'fast' | 'standard' | 'powerful' | null
   taskType?: string | null
   attachments: ImageAttachment[]
@@ -44,6 +45,10 @@ interface Props {
   attachmentError?: string | null
   projectPath?: string
   onOpenChangesPanel?: () => void
+  /** Switch right-dock to the selected bound terminal. */
+  onSelectBoundTerminal?: (terminalSessionId: string) => void
+  /** Open terminal dock when the project has no active PTYs. */
+  onRequestTerminalDock?: () => void
 }
 
 import { useState, useEffect, useRef, useCallback } from 'react'
@@ -75,7 +80,9 @@ export default function ChatInputBar({
   onAddFiles,
   attachmentError,
   projectPath,
-  onOpenChangesPanel
+  onOpenChangesPanel,
+  onSelectBoundTerminal,
+  onRequestTerminalDock
 }: Props): React.JSX.Element {
   const textareaRef = useRef<HTMLTextAreaElement>(null)
   const overlayRef = useRef<HTMLDivElement>(null)
@@ -397,6 +404,12 @@ export default function ChatInputBar({
 
           <AgentDropdown compact onOpen={() => setOpenDropdown('agent')} />
           <ModelDropdown compact onOpen={() => setOpenDropdown('model')} />
+          <TerminalBindingDropdown
+            compact
+            onOpen={() => setOpenDropdown('terminal')}
+            onSelectTerminal={onSelectBoundTerminal}
+            onRequestTerminalDock={onRequestTerminalDock}
+          />
           <TokenUsageIndicator
             modelName={selectedModel}
             availableModels={availableModels}

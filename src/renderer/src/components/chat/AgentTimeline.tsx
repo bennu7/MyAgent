@@ -20,7 +20,11 @@ import {
 import {
   formatToolDuration,
   formatResultSize,
-  getToolErrorSummary
+  getToolErrorSummary,
+  getToolChannel,
+  getToolChannelBadgeClass,
+  extractTerminalToolMeta,
+  shortSessionId
 } from '@renderer/lib/tool-metadata-utils'
 
 interface AgentTimelineProps {
@@ -196,6 +200,8 @@ const ToolCallCard = memo(function ToolCallCard({
   const errorSummary = getToolErrorSummary(toolCall.toolResult)
   const durationLabel = formatToolDuration(toolCall.durationMs)
   const sizeLabel = formatResultSize(toolCall.resultSizeBytes)
+  const channel = getToolChannel(toolCall.toolName)
+  const ptyMeta = channel === 'PTY' ? extractTerminalToolMeta(toolCall.toolResult) : {}
   const statusLabel =
     toolCall.status === 'executing'
       ? 'running'
@@ -204,6 +210,11 @@ const ToolCallCard = memo(function ToolCallCard({
         : toolCall.status === 'skipped'
           ? 'skipped'
           : 'completed'
+
+  const channelTitle =
+    channel === 'PTY' && ptyMeta.sessionId
+      ? `PTY session ${ptyMeta.sessionId}${ptyMeta.currentPrompt ? ` · ${ptyMeta.currentPrompt}` : ''}`
+      : channel
 
   return (
     <div className="rounded-md bg-foreground/[0.03] overflow-hidden transition-colors hover:bg-foreground/[0.05]">
@@ -222,6 +233,13 @@ const ToolCallCard = memo(function ToolCallCard({
         <StatusDot status={toolCall.status} />
         <span className="truncate text-[11.5px] font-mono font-medium text-foreground">
           {toolCall.toolName}
+        </span>
+        <span
+          className={`shrink-0 rounded border px-1 py-px text-[9px] font-semibold uppercase tracking-wide ${getToolChannelBadgeClass(channel)}`}
+          title={channelTitle}
+        >
+          {channel}
+          {channel === 'PTY' && ptyMeta.sessionId ? ` · ${shortSessionId(ptyMeta.sessionId)}` : ''}
         </span>
         <span className="ml-auto shrink-0 text-[10px] tabular-nums text-muted-foreground/55">
           {statusLabel}

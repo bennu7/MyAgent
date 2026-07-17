@@ -171,6 +171,12 @@ export default function AppShell({ onOpenSettings, isSettingsOpen }: Props): Rea
                   onToggleRightDock={toggleRightDock}
                   onOpenChangesPanel={() => void openRightDockToTab('changes')}
                   embeddedTerminalSessionId={embeddedSessionId}
+                  onSelectBoundTerminal={(terminalSessionId) => {
+                    selectSession(terminalSessionId)
+                  }}
+                  onRequestTerminalDock={() => {
+                    void openRightDockToTab('terminal')
+                  }}
                 />
               </div>
 

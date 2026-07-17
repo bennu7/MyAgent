@@ -5,6 +5,7 @@ import CodebaseHealthPane from './CodebaseHealthPane'
 import TerminalDockSessionTabs from './TerminalDockSessionTabs'
 import { cn } from '@renderer/lib/utils'
 import { useProjectStore } from '@renderer/stores/project-store'
+import { useChatSessionStore } from '@renderer/stores/chat-session-store'
 
 export type WorkspaceDockTab = 'changes' | 'terminal' | 'health'
 
@@ -48,6 +49,10 @@ export default function RightWorkspaceDock({
 }: Props): React.JSX.Element | null {
   const [changesCount, setChangesCount] = useState(0)
   const activeProject = useProjectStore((s) => s.activeProject)
+  const activeChatSessionId = useChatSessionStore((s) => s.activeSessionId)
+  const chatSessions = useChatSessionStore((s) => s.sessions)
+  const boundTerminalSessionId =
+    chatSessions.find((s) => s.id === activeChatSessionId)?.bound_terminal_session_id ?? null
 
   const handleChangesCount = useCallback((count: number) => {
     setChangesCount(count)
@@ -108,6 +113,7 @@ export default function RightWorkspaceDock({
           <TerminalDockSessionTabs
             sessions={sessions}
             activeSessionId={sessionId}
+            boundSessionId={boundTerminalSessionId}
             onSelectSession={onSelectSession}
             onAddSession={onAddTerminal}
             onKillSession={onKillTerminal}

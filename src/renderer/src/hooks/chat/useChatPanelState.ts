@@ -29,7 +29,7 @@ export function useChatPanelState({ loadHistory }: UseChatPanelStateProps) {
 
   const setSelectedModel = useSettingsStore((s) => s.setSelectedModel)
 
-  const [openDropdown, setOpenDropdown] = useState<'agent' | 'model' | null>(null)
+  const [openDropdown, setOpenDropdown] = useState<'agent' | 'model' | 'terminal' | null>(null)
 
   // Read per-session token usage from the store instead of local state
   const lastTokenUsage = useChatSessionStore(
