@@ -8,6 +8,7 @@ export interface ChatSessionRowIpc {
   archived_at?: string | null
   selected_model?: string | null
   bound_terminal_session_id?: string | null
+  playbook_id?: string | null
 }
 
 export interface ChatSessionIpc {
@@ -25,5 +26,6 @@ export interface ChatSessionIpc {
       id: string,
       terminalSessionId: string | null
     ) => Promise<{ success: boolean }>
+    updatePlaybook: (id: string, playbookId: string | null) => Promise<{ success: boolean }>
   }
 }

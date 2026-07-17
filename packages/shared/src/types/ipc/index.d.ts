@@ -15,6 +15,7 @@ import type { CustomProviderIpc } from './customProvider'
 import type { WorkspaceIpc } from './workspace'
 import type { GitIpc } from './git'
 import type { McpIpc } from './mcp'
+import type { PlaybookIpc } from './playbook'
 
 export type IpcApi = TerminalIpc &
   AgentIpc &
@@ -32,7 +33,8 @@ export type IpcApi = TerminalIpc &
   CustomProviderIpc &
   WorkspaceIpc &
   GitIpc &
-  McpIpc
+  McpIpc &
+  PlaybookIpc
 
 export * from './shared'
 

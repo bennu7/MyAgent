@@ -1,6 +1,7 @@
 import db from '../../db'
 import { conversationService } from '../../services/conversation-service'
 import { chatSessionService } from '../../services/chat-session-service'
+import { playbookService } from '../../services/playbook-service'
 import { buildResolvedToolGuidance, buildSystemPrompt } from '../../services/system-prompt-service'
 import { extractExplicitFileMentions, resolveSearchReadQuota } from './model-routing'
 import { resolveMaxAgentSteps } from './helpers'
@@ -158,9 +159,26 @@ export async function prepareAgentExecutionContext({
     useEnglish: useEnglishPrompt,
     taskType: quotaResolution.taskType
   })
+  // Phase 13 M3: inject interactive playbook guidance when selected on this chat.
+  let playbookGuidance = ''
+  if (sessionId && projectId && projectPath) {
+    try {
+      const chatSession = chatSessionService.getSession(sessionId)
+      const playbookId = chatSession?.playbook_id
+      if (playbookId) {
+        const playbook = playbookService.getById(projectPath, playbookId)
+        if (playbook) {
+          playbookGuidance = playbookService.buildGuidanceBlock(playbook, useEnglishPrompt)
+        }
+      }
+    } catch (e) {
+      console.warn('[AgentPreparer] Failed to load playbook guidance:', e)
+    }
+  }
+
   const systemPrompt = focusedRoot
-    ? `${baseSystemPrompt}${resolvedToolGuidance}${buildFocusedRootGuidance(focusedRoot, useEnglishPrompt)}`
-    : `${baseSystemPrompt}${resolvedToolGuidance}`
+    ? `${baseSystemPrompt}${resolvedToolGuidance}${playbookGuidance}${buildFocusedRootGuidance(focusedRoot, useEnglishPrompt)}`
+    : `${baseSystemPrompt}${resolvedToolGuidance}${playbookGuidance}`
 
   // ── 2. Load history and resolve allowed tools ─────────────
   const history = sessionId ? conversationService.loadHistory(sessionId, 100) : []

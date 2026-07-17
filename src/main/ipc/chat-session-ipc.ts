@@ -38,4 +38,13 @@ export function registerChatSessionIpcHandlers(): void {
       return { success: true }
     }
   )
+
+  ipcMain.handle(
+    'chat-session:update-playbook',
+    async (_, { id, playbookId }: { id: string; playbookId: string | null }) => {
+      if (!id) throw new Error('sessionId is required')
+      chatSessionService.updatePlaybook(id, playbookId ?? null)
+      return { success: true }
+    }
+  )
 }

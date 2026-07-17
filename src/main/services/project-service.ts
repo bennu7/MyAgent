@@ -1,6 +1,7 @@
 import db from '../db'
 import { mkdirSync, writeFileSync, existsSync } from 'fs'
 import { join } from 'path'
+import { playbookService } from './playbook-service'
 
 export class ProjectService {
   list(): any[] {
@@ -50,6 +51,13 @@ export class ProjectService {
         archFile,
         `# ${projectName} — Architecture\n\n> Dokumen ini diisi oleh Planner agent.\n\n## Overview\n\n(belum ada)\n`
       )
+    }
+
+    // Phase 13 M3: seed playbooks folder (no credentials — SOP only)
+    try {
+      playbookService.ensurePlaybooksDir(projectPath)
+    } catch {
+      /* optional at create time */
     }
   }
 }

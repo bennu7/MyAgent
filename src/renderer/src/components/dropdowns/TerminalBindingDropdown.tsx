@@ -166,7 +166,7 @@ export default function TerminalBindingDropdown({
       </button>
 
       {open && (
-        <div className="absolute bottom-[calc(100%+4px)] left-0 bg-panel border border-border rounded-lg p-1 min-w-[220px] max-h-[280px] overflow-y-auto z-100 shadow-md">
+        <div className="absolute bottom-[calc(100%+4px)] right-0 z-[200] w-[min(240px,calc(100vw-2rem))] max-h-[min(280px,50vh)] overflow-y-auto overflow-x-hidden bg-panel border border-border rounded-lg p-1 shadow-lg">
           <p className="text-[10px] text-muted-foreground tracking-widest uppercase px-2 py-1">
             Terminal for this chat
           </p>

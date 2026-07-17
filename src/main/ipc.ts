@@ -24,6 +24,7 @@ import { registerWorkspaceIpcHandlers } from './ipc/workspace-ipc'
 import { registerGitIpcHandlers } from './ipc/git-ipc'
 import { registerTokenUsageIpcHandlers } from './ipc/token-usage-ipc'
 import { registerMcpIpcHandlers } from './ipc/mcp-ipc'
+import { registerPlaybookIpcHandlers } from './ipc/playbook-ipc'
 
 import { buildSystemPrompt } from './services/system-prompt-service'
 import { rehydrateHistory, loadAvailableModels, summarizeRows } from './agent'
@@ -37,13 +38,12 @@ registerContext7Tools()
 registerVisionTools()
 registerMcpAgentTools()
 
-// Clean up any active sessions from previous runs/crashes
+// Orphan live rows from previous process (crash / hard kill) → restorable detached.
+// Graceful quit already detaches via terminalManager.destroyAll().
 try {
-  db.prepare(
-    "UPDATE terminal_sessions SET status = 'ended', ended_at = ? WHERE status = 'active'"
-  ).run(new Date().toISOString())
+  db.prepare("UPDATE terminal_sessions SET status = 'detached' WHERE status = 'active'").run()
 } catch (e) {
-  console.error('Failed to clean up active terminal sessions on startup:', e)
+  console.error('Failed to mark orphan terminal sessions as detached on startup:', e)
 }
 
 export function registerIpcHandlers(): void {
@@ -73,4 +73,5 @@ export function registerIpcHandlers(): void {
   registerGitIpcHandlers()
   registerTokenUsageIpcHandlers()
   registerMcpIpcHandlers()
+  registerPlaybookIpcHandlers()
 }

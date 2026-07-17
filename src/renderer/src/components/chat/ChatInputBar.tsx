@@ -1,6 +1,7 @@
 import AgentDropdown from '../dropdowns/AgentDropdown'
 import ModelDropdown from '../dropdowns/ModelDropdown'
 import TerminalBindingDropdown from '../dropdowns/TerminalBindingDropdown'
+import PlaybookDropdown from '../dropdowns/PlaybookDropdown'
 import TokenUsageIndicator from './TokenUsageIndicator'
 import GitChangesBadge from './GitChangesBadge'
 import { useAgents } from '../../hooks/useStores'
@@ -34,7 +35,7 @@ interface Props {
   onInputChange: (val: string) => void
   onSend: (overrideValue?: string, attachmentsToSend?: ImageAttachment[]) => void
   onCancel: () => void
-  setOpenDropdown: (type: 'agent' | 'model' | 'terminal' | null) => void
+  setOpenDropdown: (type: 'agent' | 'model' | 'terminal' | 'playbook' | null) => void
   recommendedTier?: 'fast' | 'standard' | 'powerful' | null
   taskType?: string | null
   attachments: ImageAttachment[]
@@ -410,6 +411,7 @@ export default function ChatInputBar({
             onSelectTerminal={onSelectBoundTerminal}
             onRequestTerminalDock={onRequestTerminalDock}
           />
+          <PlaybookDropdown compact onOpen={() => setOpenDropdown('playbook')} />
           <TokenUsageIndicator
             modelName={selectedModel}
             availableModels={availableModels}

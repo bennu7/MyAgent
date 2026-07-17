@@ -12,6 +12,8 @@ export interface ChatSessionRow {
   selected_model?: string | null
   /** Active PTY session id bound to this chat for agent terminal tools. */
   bound_terminal_session_id?: string | null
+  /** Active interactive playbook id (Phase 13 M3). */
+  playbook_id?: string | null
 }
 
 export class ChatSessionService {
@@ -91,6 +93,16 @@ export class ChatSessionService {
     db.prepare(
       'UPDATE chat_sessions SET bound_terminal_session_id = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?'
     ).run(terminalSessionId, sessionId)
+  }
+
+  /**
+   * Sets or clears the interactive playbook for this chat session.
+   * Playbooks never store credentials — only terminal state assumptions.
+   */
+  updatePlaybook(sessionId: string, playbookId: string | null): void {
+    db.prepare(
+      'UPDATE chat_sessions SET playbook_id = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?'
+    ).run(playbookId, sessionId)
   }
 }
 

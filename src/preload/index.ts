@@ -253,7 +253,17 @@ const api = {
     updateModel: (id: string, model: string | null) =>
       ipcRenderer.invoke('chat-session:update-model', { id, model }),
     updateBoundTerminal: (id: string, terminalSessionId: string | null) =>
-      ipcRenderer.invoke('chat-session:update-bound-terminal', { id, terminalSessionId })
+      ipcRenderer.invoke('chat-session:update-bound-terminal', { id, terminalSessionId }),
+    updatePlaybook: (id: string, playbookId: string | null) =>
+      ipcRenderer.invoke('chat-session:update-playbook', { id, playbookId })
+  },
+  playbook: {
+    list: (projectId: string) => ipcRenderer.invoke('playbook:list', { projectId }),
+    matchPrompt: (params: {
+      projectId: string
+      playbookId: string
+      terminalSessionId?: string | null
+    }) => ipcRenderer.invoke('playbook:match-prompt', params)
   },
   toolCall: {
     save: (data: {
