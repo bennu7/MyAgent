@@ -7,7 +7,7 @@ import GitChangesBadge from './GitChangesBadge'
 import { useAgents } from '../../hooks/useStores'
 import type { ImageAttachment } from '../../types/chat'
 import { ImageAttachmentStrip } from './ImageAttachmentStrip'
-import { Paperclip } from 'lucide-react'
+import { ArrowUp, Paperclip, Square } from 'lucide-react'
 import { useChatSessionStore } from '../../stores/chat-session-store'
 import { useGitChangesSummary } from '@renderer/hooks/shell/useGitChangesSummary'
 
@@ -117,6 +117,7 @@ export default function ChatInputBar({
   const queuedMessage = activeSessionId ? queuedMessagesBySession[activeSessionId] : undefined
   const isQueueFull = queuedMessage !== undefined
   const isCancelMode = isLoading && !input.trim() && attachments.length === 0
+  const canSend = !isQueueFull && (input.trim().length > 0 || attachments.length > 0)
 
   const handleAttachmentClick = () => {
     fileInputRef.current?.click()
@@ -245,6 +246,14 @@ export default function ChatInputBar({
     }
   }
 
+  const sendButtonLabel = isQueueFull
+    ? 'Queue is full'
+    : isCancelMode
+      ? 'Cancel execution'
+      : isLoading
+        ? 'Queue message'
+        : 'Send message'
+
   return (
     <div
       className={`shrink-0 px-4 py-3 border-t relative transition-shadow duration-200 ${
@@ -253,29 +262,28 @@ export default function ChatInputBar({
           : 'border-border bg-panel/40'
       }`}
     >
-      {/* Autocomplete Popover */}
+      {/* Slash command popover */}
       {showSlashMenu && (
-        <div className="absolute bottom-[calc(100%-8px)] left-4 right-4 z-50 bg-popover border border-border rounded-lg shadow-lg p-1.5 max-h-48 overflow-y-auto flex flex-col gap-0.5 animate-in fade-in slide-in-from-bottom-2 duration-200">
-          <div className="text-[10px] text-muted-foreground px-2.5 py-1.5 uppercase tracking-wider font-semibold border-b border-border/40 mb-1">
-            Slash Commands
+        <div className="absolute bottom-[calc(100%-8px)] left-4 right-4 z-50 flex max-h-56 flex-col gap-0.5 overflow-y-auto rounded-xl border border-border/70 bg-popover/95 p-1.5 shadow-xl shadow-black/10 backdrop-blur-md animate-in fade-in slide-in-from-bottom-2 duration-200">
+          <div className="mb-1 border-b border-border/40 px-2.5 py-1.5 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+            Slash commands
           </div>
           {filteredCommands.map((cmd, idx) => (
             <button
               key={cmd.name}
               type="button"
               onClick={() => handleSelectCommand(cmd.name)}
-              className={`w-full flex items-center gap-2.5 px-3 py-2 text-left rounded-md transition-all text-xs cursor-pointer ${
+              className={`w-full cursor-pointer rounded-lg px-3 py-2 text-left text-xs transition-colors ${
                 idx === selectedIndex
-                  ? 'bg-accent text-accent-foreground font-medium'
-                  : 'hover:bg-muted text-foreground'
+                  ? 'bg-accent text-accent-foreground'
+                  : 'text-foreground hover:bg-muted'
               }`}
             >
-              {/* <span className="text-sm shrink-k0">{cmd.icon}</span> */}
               <div className="flex-1 min-w-0">
-                <div className="font-semibold font-mono">{cmd.name}</div>
+                <div className="font-mono font-semibold">{cmd.name}</div>
                 <div
-                  className={`text-[10px] truncate ${
-                    idx === selectedIndex ? 'text-accent-foreground/80' : 'text-muted-foreground'
+                  className={`truncate text-[10px] ${
+                    idx === selectedIndex ? 'text-accent-foreground/75' : 'text-muted-foreground'
                   }`}
                 >
                   {cmd.description}
@@ -283,14 +291,34 @@ export default function ChatInputBar({
               </div>
             </button>
           ))}
+          <div className="mt-1 flex items-center gap-3 border-t border-border/40 px-2.5 pb-0.5 pt-1.5 text-[9px] text-muted-foreground/70 select-none">
+            <span className="flex items-center gap-1">
+              <kbd className="rounded border border-border/60 bg-muted/60 px-1 font-mono text-[8px]">
+                ↑↓
+              </kbd>
+              navigate
+            </span>
+            <span className="flex items-center gap-1">
+              <kbd className="rounded border border-border/60 bg-muted/60 px-1 font-mono text-[8px]">
+                ↵
+              </kbd>
+              select
+            </span>
+            <span className="flex items-center gap-1">
+              <kbd className="rounded border border-border/60 bg-muted/60 px-1 font-mono text-[8px]">
+                esc
+              </kbd>
+              dismiss
+            </span>
+          </div>
         </div>
       )}
 
       {/* Error message for attachments */}
       {attachmentError && (
-        <div className="text-xs text-destructive bg-destructive/10 border border-destructive/20 rounded-md px-3 py-1.5 mb-2 flex items-center gap-1.5 animate-in fade-in slide-in-from-top-1 duration-150">
+        <div className="mb-2 flex items-center gap-1.5 rounded-lg border border-destructive/20 bg-destructive/10 px-3 py-1.5 text-xs text-destructive animate-in fade-in slide-in-from-top-1 duration-150">
           <svg
-            className="w-3.5 h-3.5 shrink-0"
+            className="h-3.5 w-3.5 shrink-0"
             fill="none"
             viewBox="0 0 24 24"
             stroke="currentColor"
@@ -302,38 +330,43 @@ export default function ChatInputBar({
               d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"
             />
           </svg>
-          <span className="flex-1 min-w-0 truncate">{attachmentError}</span>
+          <span className="min-w-0 flex-1 truncate">{attachmentError}</span>
         </div>
       )}
 
-      {/* Image attachment preview strip */}
-      <ImageAttachmentStrip
-        attachments={attachments}
-        onRemove={onRemoveAttachment}
-        onPreview={onPreviewAttachment}
-      />
+      {/* Unified composer card: attachments, textarea, and toolbar in one surface.
+          NOTE: no overflow-hidden here — dropdown panels (model/agent/terminal/playbook)
+          open upward from the toolbar and must not be clipped. */}
+      <div className="relative w-full rounded-2xl border border-border/60 bg-background shadow-sm transition-all duration-200 hover:border-border focus-within:border-accent/50 focus-within:ring-[3px] focus-within:ring-accent/10">
+        {/* Image attachment preview strip — clipped wrapper keeps top corners round */}
+        <div className="overflow-hidden rounded-t-2xl">
+          <ImageAttachmentStrip
+            attachments={attachments}
+            onRemove={onRemoveAttachment}
+            onPreview={onPreviewAttachment}
+          />
+        </div>
 
-      {/* Textarea — auto-grow with custom overlay highlighting */}
-      <div className="relative w-full">
-        <MentionPickerPopover
-          isOpen={mentionPicker.isOpen}
-          items={mentionPicker.items}
-          selectedIndex={mentionPicker.selectedIndex}
-          isLoading={mentionPicker.isLoading}
-          caretCoords={mentionPicker.caretCoords}
-          onSelectItem={mentionPicker.selectItem}
-          textareaRef={textareaRef}
-        />
-        <div className="relative w-full rounded-lg border border-border/50 bg-background focus-within:border-muted-foreground transition-colors overflow-hidden">
-          {/* Visual highlight overlay */}
+        {/* Textarea — auto-grow with custom overlay highlighting */}
+        <div className="relative w-full">
+          <MentionPickerPopover
+            isOpen={mentionPicker.isOpen}
+            items={mentionPicker.items}
+            selectedIndex={mentionPicker.selectedIndex}
+            isLoading={mentionPicker.isLoading}
+            caretCoords={mentionPicker.caretCoords}
+            onSelectItem={mentionPicker.selectItem}
+            textareaRef={textareaRef}
+          />
+          {/* Visual highlight overlay — padding/typography must stay in sync with the textarea below */}
           <div
             ref={overlayRef}
-            className="absolute inset-0 pointer-events-none w-full p-2.5 text-foreground text-[13px] font-inherit leading-relaxed box-border whitespace-pre-wrap break-words overflow-y-auto overflow-x-hidden min-h-[80px] max-h-[200px]"
+            className="pointer-events-none absolute inset-0 box-border min-h-[72px] max-h-[200px] w-full overflow-y-auto overflow-x-hidden whitespace-pre-wrap break-words px-3.5 pb-2 pt-3 font-inherit text-[13px] leading-relaxed text-foreground"
             aria-hidden="true"
           >
             {renderMentionHighlightOverlayText(input)}
             {!input && (
-              <span className="text-muted-foreground/60 select-none pointer-events-none">
+              <span className="pointer-events-none select-none text-muted-foreground/60">
                 {isQueueFull
                   ? 'Queue is full. Please wait for the current task to finish...'
                   : isLoading
@@ -359,8 +392,91 @@ export default function ChatInputBar({
             rows={1}
             aria-keyshortcuts="Shift+Tab"
             style={{ color: 'transparent', caretColor: 'var(--foreground)' }}
-            className="w-full bg-transparent border-0 p-2.5 text-transparent text-[13px] resize-none outline-none font-inherit leading-relaxed box-border min-h-[80px] max-h-[200px] overflow-y-auto relative z-10"
+            className="relative z-10 box-border min-h-[72px] max-h-[200px] w-full resize-none overflow-y-auto border-0 bg-transparent px-3.5 pb-2 pt-3 font-inherit text-[13px] leading-relaxed text-transparent outline-none"
           />
+        </div>
+
+        {/* Toolbar: attach + context pickers on the left; git status and send on the right */}
+        <div className="flex min-w-0 items-center gap-1 px-2 pb-2">
+          <div className="flex min-w-0 flex-1 items-center gap-1">
+            <button
+              type="button"
+              onClick={handleAttachmentClick}
+              disabled={isLoading || isQueueFull}
+              aria-label="Attach image"
+              className="flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-lg text-muted-foreground transition-all duration-150 hover:bg-muted hover:text-foreground active:scale-95 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent"
+              title="Attach image"
+            >
+              <Paperclip size={15} />
+            </button>
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept="image/*"
+              multiple
+              className="hidden"
+              onChange={handleFileChange}
+            />
+
+            <div className="mx-1 h-4 w-px shrink-0 bg-border/60" aria-hidden="true" />
+
+            <AgentDropdown compact onOpen={() => setOpenDropdown('agent')} />
+            <ModelDropdown compact onOpen={() => setOpenDropdown('model')} />
+            <TerminalBindingDropdown
+              compact
+              onOpen={() => setOpenDropdown('terminal')}
+              onSelectTerminal={onSelectBoundTerminal}
+              onRequestTerminalDock={onRequestTerminalDock}
+            />
+            <PlaybookDropdown compact onOpen={() => setOpenDropdown('playbook')} />
+            <TokenUsageIndicator
+              modelName={selectedModel}
+              availableModels={availableModels}
+              usage={lastTokenUsage}
+              sessionBase={sessionTokenBase}
+              inputTokens={inputTokenEstimate}
+            />
+            {recommendedTier && (
+              <div className="hidden shrink-0 select-none items-center gap-1 rounded-full border border-accent/20 bg-accent/10 px-2 py-0.5 text-[10px] font-medium text-accent-foreground animate-in fade-in zoom-in-95 duration-200 sm:flex">
+                <span>Suggest:</span>
+                <span className="font-semibold capitalize">{recommendedTier}</span>
+                {taskType && (
+                  <span className="font-mono text-[9px] opacity-70">
+                    ({taskType.replace('_', ' ')})
+                  </span>
+                )}
+              </div>
+            )}
+          </div>
+
+          <div className="flex shrink-0 items-center gap-1.5">
+            {gitSummary && onOpenChangesPanel && (
+              <GitChangesBadge summary={gitSummary} onClick={onOpenChangesPanel} />
+            )}
+
+            <button
+              type="button"
+              onClick={isCancelMode ? onCancel : () => onSend(undefined, attachments)}
+              disabled={isQueueFull || (!isCancelMode && !canSend)}
+              aria-label={sendButtonLabel}
+              title={sendButtonLabel}
+              className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full transition-all duration-200 ${
+                isQueueFull
+                  ? 'cursor-not-allowed bg-muted text-muted-foreground/50'
+                  : isCancelMode
+                    ? 'cursor-pointer bg-destructive text-destructive-foreground shadow-sm hover:scale-105 hover:bg-destructive/90 active:scale-95'
+                    : canSend
+                      ? 'cursor-pointer bg-accent text-accent-foreground shadow-[0_2px_10px_-2px] shadow-accent/40 hover:scale-105 hover:bg-accent/90 active:scale-95'
+                      : 'cursor-not-allowed bg-muted text-muted-foreground/50'
+              }`}
+            >
+              {isCancelMode ? (
+                <Square size={11} fill="currentColor" stroke="none" />
+              ) : (
+                <ArrowUp size={16} strokeWidth={2.5} />
+              )}
+            </button>
+          </div>
         </div>
       </div>
 
@@ -380,117 +496,6 @@ export default function ChatInputBar({
         aria-live="polite"
       >
         {announcement}
-      </div>
-
-      {/* Toolbar: mode, model, usage on the left; git status and send on the right */}
-      <div className="flex items-center gap-2 mt-2 relative min-w-0">
-        <div className="flex items-center gap-1.5 min-w-0 flex-1">
-          <button
-            type="button"
-            onClick={handleAttachmentClick}
-            disabled={isLoading || isQueueFull}
-            className="flex items-center justify-center w-7 h-7 rounded-md border border-border/50 bg-background hover:bg-muted text-muted-foreground hover:text-foreground transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed shrink-0"
-            title="Lampirkan Gambar"
-          >
-            <Paperclip size={14} />
-          </button>
-          <input
-            ref={fileInputRef}
-            type="file"
-            accept="image/*"
-            multiple
-            className="hidden"
-            onChange={handleFileChange}
-          />
-
-          <AgentDropdown compact onOpen={() => setOpenDropdown('agent')} />
-          <ModelDropdown compact onOpen={() => setOpenDropdown('model')} />
-          <TerminalBindingDropdown
-            compact
-            onOpen={() => setOpenDropdown('terminal')}
-            onSelectTerminal={onSelectBoundTerminal}
-            onRequestTerminalDock={onRequestTerminalDock}
-          />
-          <PlaybookDropdown compact onOpen={() => setOpenDropdown('playbook')} />
-          <TokenUsageIndicator
-            modelName={selectedModel}
-            availableModels={availableModels}
-            usage={lastTokenUsage}
-            sessionBase={sessionTokenBase}
-            inputTokens={inputTokenEstimate}
-          />
-          {recommendedTier && (
-            <div className="hidden sm:flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-medium bg-accent/10 border border-accent/20 text-accent-foreground select-none animate-in fade-in zoom-in-95 duration-200 shrink-0">
-              <span>Suggest:</span>
-              <span className="capitalize font-semibold">{recommendedTier}</span>
-              {taskType && (
-                <span className="text-[9px] opacity-70 font-mono">
-                  ({taskType.replace('_', ' ')})
-                </span>
-              )}
-            </div>
-          )}
-        </div>
-
-        <div className="flex items-center gap-1.5 shrink-0">
-          {gitSummary && onOpenChangesPanel && (
-            <GitChangesBadge summary={gitSummary} onClick={onOpenChangesPanel} />
-          )}
-
-          <button
-            onClick={isCancelMode ? onCancel : () => onSend(undefined, attachments)}
-            disabled={
-              isQueueFull ? true : isCancelMode ? false : !input.trim() && attachments.length === 0
-            }
-            className={`flex items-center justify-center w-7 h-7 rounded-md border border-border/50 shrink-0 transition-colors ${
-              isQueueFull
-                ? 'bg-muted text-muted-foreground cursor-not-allowed'
-                : isCancelMode
-                  ? 'bg-destructive text-white cursor-pointer hover:bg-destructive/90'
-                  : input.trim() || attachments.length > 0
-                    ? 'bg-accent text-accent-foreground cursor-pointer hover:bg-accent/90'
-                    : 'bg-muted text-muted-foreground cursor-not-allowed'
-            }`}
-            title={
-              isQueueFull
-                ? 'Queue is full'
-                : isCancelMode
-                  ? 'Cancel execution'
-                  : isLoading
-                    ? 'Queue message'
-                    : 'Send message'
-            }
-          >
-            {isCancelMode ? (
-              <svg
-                width="13"
-                height="13"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth={2.5}
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              >
-                <rect x="3" y="3" width="18" height="18" rx="2" ry="2" />
-              </svg>
-            ) : (
-              <svg
-                width="13"
-                height="13"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth={2.5}
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              >
-                <line x1="22" y1="2" x2="11" y2="13" />
-                <polygon points="22 2 15 22 11 13 2 9 22 2" />
-              </svg>
-            )}
-          </button>
-        </div>
       </div>
     </div>
   )
