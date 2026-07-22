@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useRef, memo } from 'react'
+import React, { useState, useEffect, useMemo, useRef, useCallback, memo } from 'react'
 import {
   ChevronDown,
   ChevronRight,
@@ -38,7 +38,7 @@ interface AgentTimelineProps {
 interface TimelineStep {
   step: number
   reasoningParts: ReasoningPart[]
-  toolCall?: ToolCall
+  toolCalls: ToolCall[]
 }
 
 /**
@@ -268,24 +268,27 @@ const ToolCallCard = memo(function ToolCallCard({
 const StepRow = memo(function StepRow({
   step,
   reasoningParts,
-  toolCall,
+  toolCalls,
   isLast
 }: {
   step: number
   reasoningParts: ReasoningPart[]
-  toolCall?: ToolCall
+  toolCalls: ToolCall[]
   isLast: boolean
 }): React.JSX.Element {
-  const isExecuting = toolCall?.status === 'executing'
-  const isFailed = toolCall?.status === 'failed'
   const hasReasoning = reasoningParts.length > 0
+  const hasToolCalls = toolCalls.length > 0
+
+  // Aggregate status from all tool calls in this step
+  const isExecuting = toolCalls.some((tc) => tc.status === 'executing')
+  const isFailed = toolCalls.some((tc) => tc.status === 'failed')
 
   // Marker color reflects step status; reasoning-only steps stay muted.
   const markerClass = isExecuting
     ? 'bg-warning ring-warning/30 animate-pulse'
     : isFailed
       ? 'bg-destructive ring-destructive/30'
-      : toolCall
+      : hasToolCalls
         ? 'bg-success/80 ring-success/20'
         : 'bg-muted-foreground/40 ring-muted-foreground/15'
 
@@ -300,9 +303,9 @@ const StepRow = memo(function StepRow({
       {/* Step content */}
       <div className="flex-1 min-w-0 space-y-1.5">
         {/* Subtle step label, only visible when meaningful (multi-step or reasoning-only) */}
-        {(hasReasoning && !toolCall) || isExecuting ? (
+        {(hasReasoning && !hasToolCalls) || isExecuting ? (
           <div className="flex items-center gap-2 text-[10px] text-muted-foreground/60">
-            {hasReasoning && !toolCall && (
+            {hasReasoning && !hasToolCalls && (
               <span className="flex items-center gap-1">
                 <Brain className="size-2.5" aria-hidden />
                 <span className="font-mono tabular-nums">step {step}</span>
@@ -324,7 +327,13 @@ const StepRow = memo(function StepRow({
             ))}
           </div>
         )}
-        {toolCall && <ToolCallCard toolCall={toolCall} />}
+        {hasToolCalls && (
+          <div className="space-y-1">
+            {toolCalls.map((tc) => (
+              <ToolCallCard key={tc.id} toolCall={tc} />
+            ))}
+          </div>
+        )}
       </div>
     </div>
   )
@@ -363,7 +372,7 @@ function AgentTimelineInner({
     const ensureStep = (step: number): TimelineStep => {
       let entry = stepMap.get(step)
       if (!entry) {
-        entry = { step, reasoningParts: [], toolCall: undefined }
+        entry = { step, reasoningParts: [], toolCalls: [] }
         stepMap.set(step, entry)
       }
       return entry
@@ -373,7 +382,7 @@ function AgentTimelineInner({
       ensureStep(part.step).reasoningParts.push(part)
     }
     for (const tc of toolCalls) {
-      ensureStep(tc.step).toolCall = tc
+      ensureStep(tc.step).toolCalls.push(tc)
     }
 
     return [...stepMap.values()].sort((a, b) => a.step - b.step)
@@ -382,10 +391,27 @@ function AgentTimelineInner({
   const durationLabel = formatResponseDuration(responseDurationMs)
   const activityCount = timelineSteps.length
 
-  // Auto-scroll to bottom while running
+  // Auto-scroll to bottom while running, but only when the user is already near
+  // the bottom. Uses refs (not state) for scroll tracking to avoid re-rendering
+  // parent components such as message list diagrams.
   const listRef = useRef<HTMLDivElement>(null)
+  const isNearBottomRef = useRef(true)
+
+  const checkNearBottom = useCallback(() => {
+    const el = listRef.current
+    if (!el) return true
+    const thresholdPx = 60
+    return el.scrollHeight - el.scrollTop - el.clientHeight < thresholdPx
+  }, [])
+
+  const handleScroll = useCallback(() => {
+    isNearBottomRef.current = checkNearBottom()
+  }, [checkNearBottom])
+
   useEffect(() => {
     if (!hasRunningTool || !isOpen) return
+    if (!isNearBottomRef.current) return
+
     const frame = requestAnimationFrame(() => {
       listRef.current?.scrollTo({ top: listRef.current.scrollHeight, behavior: 'smooth' })
     })
@@ -464,13 +490,13 @@ function AgentTimelineInner({
       </CollapsibleTrigger>
 
       <CollapsibleContent>
-        <div ref={listRef} className="mt-1.5 ml-2 min-w-0 pl-3 pr-1">
+        <div ref={listRef} onScroll={handleScroll} className="mt-1.5 ml-2 min-w-0 pl-3 pr-1">
           {timelineSteps.map((entry, idx) => (
             <StepRow
               key={entry.step}
               step={entry.step}
               reasoningParts={entry.reasoningParts}
-              toolCall={entry.toolCall}
+              toolCalls={entry.toolCalls}
               isLast={idx === timelineSteps.length - 1}
             />
           ))}
